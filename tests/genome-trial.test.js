@@ -449,17 +449,34 @@ test('a refused preflight runs no ga, but its record names the sandbox so trial 
   assert.ok(!(SANDBOX in docker.state.sandboxes));
 });
 
-test('a record with no steps yet resumes in its sandbox but runs the fresh preflight again', async () => {
+test('a record with no steps yet starts from a fresh copy of the template', async () => {
   const ctx = trialWorkDir();
-  const good = SELECTS.taxon;
-  const docker = fakeDocker({ selects: { taxon: (sql, state) => (state.taxonLoaded ? good : (state.taxonLoaded = true, 'taxon_id\tgenetic_code_id\tcodes\n')) } });
+  const docker = fakeDocker({ selects: { taxon: (sql, state) => (state.taxonLoaded ? SELECTS.taxon : (state.taxonLoaded = true, 'taxon_id\tgenetic_code_id\tcodes\n')) } });
   await assert.rejects(trial(ctx, docker), /has no sres\.taxon row/);
-  const asked = docker.queries().length;
   const { record, restarted } = await trialRun(ctx, docker);
-  assert.equal(restarted, null);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list']);
-  assert.ok(['leftoverDatabases', 'releases', 'takenSourceIds'].every((q) => docker.queries().slice(asked).includes(q)));
+  assert.equal(restarted, `no step ran in ${SANDBOX}; starting from a fresh copy of ${TEMPLATE}`);
+  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX]);
   assert.equal(record.result, 'passed');
+});
+
+test('a preflight refused for a dirty template passes once the template is cleaned, in a fresh copy', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker({ selects: { leftoverDatabases: (sql, state) => (state.cleaned ? 'name\n' : `name\n${trialDb(PRIMARY)}\n`) } });
+  await assert.rejects(trial(ctx, docker), (e) => e.message.includes(`template ${TEMPLATE} is not clean`));
+  await assert.rejects(trial(ctx, docker), (e) => e.message.includes(`template ${TEMPLATE} is not clean`));
+  docker.state.cleaned = true;
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.match(restarted, /no step ran in .*; starting from a fresh copy of/);
+  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.equal(docker.queries().filter((q) => q === 'leftoverDatabases').length, 3);
+  assert.equal(record.result, 'passed');
+});
+
+test('a restart by a user whose name cannot make a sandbox name is refused as a trial error', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker();
+  await trial(ctx, docker);
+  await assert.rejects(trialRun(ctx, docker, { sandboxUser: 'a'.repeat(60) }), (e) => e instanceof PipelineError && /60 characters/.test(e.problem));
 });
 
 test('a sandbox recreated under the same name since the trial loaded is not resumed', async () => {

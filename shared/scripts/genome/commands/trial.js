@@ -437,6 +437,7 @@ function restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, 
   if (info.id !== previous.image.digest) return `image ${sandbox.image} is ${info.id}, not ${previous.image.digest} the trial started with`;
   if (previous.sandbox.template !== sandbox.template) return `template changed from ${previous.sandbox.template} to ${sandbox.template}`;
   const { database, createdAt } = previous.sandbox;
+  if (previous.steps.length === 0) return `no step ran in ${database}; starting from a fresh copy of ${sandbox.template}`;
   const listed = listedSandbox({ sandbox, proposalId, exec }, database);
   if (!listed) return `sandbox ${database} no longer exists`;
   if (listed.createdAt !== createdAt) return `sandbox ${database} was created again at ${listed.createdAt}; the trial loaded into the one created at ${createdAt}`;
@@ -446,7 +447,8 @@ function restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, 
 /** A restart by another user makes a sandbox of another name; the earlier one, still this proposal's, is dropped rather than orphaned. */
 function dropEarlierSandbox(previous, { sandbox, proposalId, sandboxUser, exec }) {
   const { database } = previous.sandbox;
-  if (database === sandboxName(sandboxUser, proposalId) || !listedSandbox({ sandbox, proposalId, exec }, database)) return null;
+  const ours = asPipelineError('sandbox', SANDBOX_NEXT, () => sandboxName(sandboxUser, proposalId));
+  if (database === ours || !listedSandbox({ sandbox, proposalId, exec }, database)) return null;
   asPipelineError('sandbox', `drop ${database} by hand once nothing uses it, then run trial again`,
     () => dropSandbox({ sandbox, database, proposalId, exec }));
   return database;
@@ -496,10 +498,9 @@ function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser }, { bui
   }
   const ctx = contextOf({ workDir, image: sandbox.image, gusConfig, user }, info.gusHome);
   currentDatabase(ctx, record.sandbox.database, { exec });
-  const unstarted = record.steps.length === 0;
   preflightReferenceData(ctx, {
     database: record.sandbox.database, template: record.sandbox.template, accession: build.accession, taxonId,
-    names: Object.values(record.trialDatabases), release: record.release, fresh: unstarted, sourceIds: unstarted ? fastaSourceIds(build, workDir) : []
+    names: Object.values(record.trialDatabases), release: record.release, fresh: !resuming, sourceIds: resuming ? [] : fastaSourceIds(build, workDir)
   }, { exec });
   return { record, ctx, restarted };
 }
