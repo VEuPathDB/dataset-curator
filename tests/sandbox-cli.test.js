@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listWithStatus, dropOrphan } from '../shared/scripts/sandbox.js';
@@ -81,5 +83,49 @@ describe('dropOrphan', () => {
     const all = fakeExec(sandboxes);
     const out = dropOrphan({ typeDir, sandbox, proposalId: 'A', user: 'bob', allUsers: true, exec: all.exec });
     assert.deepEqual(out.map((r) => r.database).sort(), [sandboxName('amy', 'A'), sandboxName('bob', 'A')].sort());
+  });
+});
+
+describe('dropOrphan proposal id', () => {
+  for (const bad of ['', 'a/b', 'a\\b', '..', '.']) {
+    it(`rejects ${JSON.stringify(bad)}`, () => {
+      const { typeDir, sandbox } = setup();
+      const { exec, calls } = fakeExec([]);
+      assert.throws(() => dropOrphan({ typeDir, sandbox, proposalId: bad, user: 'bob', exec }), /plain directory name/);
+      assert.equal(calls.length, 0);
+    });
+  }
+});
+
+describe('sandbox.js command line', () => {
+  const script = fileURLToPath(new URL('../shared/scripts/sandbox.js', import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+
+  it('prints usage and exits 1 without arguments', () => {
+    const r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Usage: node sandbox\.js/);
+  });
+
+  it('names an unknown type', () => {
+    const r = run('--workspace', tmpdir(), '--type', 'no-such-type', 'list');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /no-such-type/);
+  });
+
+  it('names env.json when there is no sandbox block', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sbx-cli-root-'));
+    const typeDir = join(root, 'annotated-genome-validation');
+    mkdirSync(typeDir);
+    writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {} }));
+    const r = run('--workspace', root, '--type', 'genome-assembly', 'list');
+    assert.equal(r.status, 1);
+    assert.ok(r.stderr.includes(join(typeDir, 'env.json')) && /"sandbox" block/.test(r.stderr));
+  });
+
+  it('rejects a bad proposal id before reading the workspace', () => {
+    const r = run('--workspace', tmpdir(), '--type', 'genome-assembly', 'drop', '../x');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /plain directory name/);
   });
 });

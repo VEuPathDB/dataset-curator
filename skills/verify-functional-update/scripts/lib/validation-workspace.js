@@ -134,7 +134,7 @@ function prepare(exec, t, dir, { refOf, place, rebuild = false }) {
   }
 }
 
-const badProposalId = (a) => typeof a !== 'string' || !a || /[/\\]/.test(a) || a === '.' || a === '..';
+export const badProposalId = (a) => typeof a !== 'string' || !a || /[/\\]/.test(a) || a === '.' || a === '..';
 
 /**
  * proposals/<proposalId>/: made from freshly fetched refs on first use and

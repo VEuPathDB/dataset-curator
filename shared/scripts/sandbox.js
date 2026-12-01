@@ -12,10 +12,14 @@ import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openSandboxEnv, listSandboxes, dropSandbox } from './lib/sandbox-db.js';
-import { workAreaOf } from './lib/validation-workspace.js';
+import { workAreaOf, badProposalId } from './lib/validation-workspace.js';
 
 const USAGE = `Usage: node sandbox.js --workspace <root> --type <datasetType> [--all-users] list
        node sandbox.js --workspace <root> --type <datasetType> [--all-users] drop <proposalId>`;
+
+function assertPlainProposalId(proposalId) {
+  if (badProposalId(proposalId)) throw new Error(`proposal id "${proposalId}" must be a plain directory name`);
+}
 
 const hasWorkspace = (typeDir, proposalId) => existsSync(dirname(workAreaOf(typeDir, proposalId)));
 
@@ -27,6 +31,7 @@ export function listWithStatus({ typeDir, sandbox, user = userInfo().username, a
 }
 
 export function dropOrphan({ typeDir, sandbox, proposalId, user = userInfo().username, allUsers = false, exec }) {
+  assertPlainProposalId(proposalId);
   if (hasWorkspace(typeDir, proposalId)) {
     throw new Error(`proposals/${proposalId}/ still exists under ${typeDir}; use mark-ready, request-revision or trial --undo to drop its sandbox`);
   }
@@ -43,6 +48,7 @@ function main() {
   const [command, proposalId] = positionals;
   const valid = (command === 'list' && positionals.length === 1) || (command === 'drop' && positionals.length === 2);
   if (!values.workspace || !values.type || !valid) { console.error(USAGE); process.exit(1); }
+  if (command === 'drop') assertPlainProposalId(proposalId);
   const { typeDir, sandbox } = openSandboxEnv({ root: values.workspace, datasetType: values.type });
   const allUsers = values['all-users'];
   if (command === 'list') {
