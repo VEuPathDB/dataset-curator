@@ -1,11 +1,10 @@
 import { basename, join } from 'node:path';
 import { partitionName } from '../../genome/genome-build.js';
-import { preprocessedProblems, readPreprocessed } from './preprocess.js';
+import { preprocessedProblems, readPreprocessed, RERUN_TRIAL } from './preprocess.js';
 import { isFeaturesClass, isSequenceClass, partitionOf, roleOf } from './entries.js';
 
 const RECORDS = ['genomeBuild', 'trial', 'functional'];
 const AMEND_AGAIN = 're-run amend-proposal.js';
-const RERUN_TRIAL = 'the data loader runs genome-pipeline.js trial --undo, then trial';
 
 /** The records and the problems shared by every location, read once per delivery into the cache collectPreprocessed hands each call. */
 function checkedRecords(workArea, report, cache) {

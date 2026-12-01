@@ -7,7 +7,7 @@ import { readPreprocessed, preprocessedProblems } from '../shared/scripts/datase
 import { genomeWorkArea, editJson, ACCESSION, FETCH_URLS } from './genome-work-area.js';
 
 const shaOf = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
-const RERUN_TRIAL = 'the data loader runs genome-pipeline.js trial --undo, then trial';
+const RERUN_TRIAL = 'run genome-pipeline.js trial again';
 
 test('readPreprocessed reads the four records and the sha256 of the three a delivery depends on', () => {
   const workArea = genomeWorkArea();

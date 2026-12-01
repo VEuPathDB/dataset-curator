@@ -7,7 +7,7 @@ import { readTrialRecord, trialPaths } from '../../genome/trial/record.js';
 import { checkFunctionalCurrent, functionalPaths, readFunctionalRecord } from '../../genome/functional/record.js';
 
 const COMMAND = 'verify';
-const RERUN_TRIAL = 'the data loader runs genome-pipeline.js trial --undo, then trial';
+export const RERUN_TRIAL = 'run genome-pipeline.js trial again';
 
 function readFetchRecord(workArea) {
   const { fetchJson } = workPaths(workArea);
