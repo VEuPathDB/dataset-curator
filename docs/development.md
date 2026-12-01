@@ -612,7 +612,7 @@ has an error finding.
   digest, sandbox database and template, release, per-step attempts (each with its
   `AlgInvocationId`, container name and log under `trial/logs/`), `outputs`
   (the sha256 of each partition's `transcriptInfoAndIds`, recorded when its
-  copy succeeds), QA findings, profile, `undone` and a derived `result`:
+  copy succeeds), QA findings, profile and a derived `result`:
   `passed` when every step is done, QA ran and no finding is an error,
   `failed` on an error finding or a failed step, otherwise `incomplete`.
   `TRIAL_SCHEMA_VERSION` in `trial/record.js` (now 3) is its contract; an
@@ -646,18 +646,14 @@ Recovery:
   `--undo` first runs `docker ps --filter name=curator-trial-` and refuses,
   naming the container, while one of this trial's containers is running:
   wait for it or `docker rm -f` it.
-- **Invocation rows.** A hard-killed run's `core.algorithminvocation` row keeps
-  `row_alg_invocation_id` 1, so Undo cannot remove it. That table is checked
-  apart from the blocking leftover check; such rows are a warning finding that
-  gives the manual delete (`core.algorithmparam`, then
-  `core.algorithminvocation`, where `algorithm_invocation_id` is the ID).
 - **Leftover databases.** Preflight refuses when an
   `sres.externaldatabase` named `curatorTrial_<accession>_*` exists, because
-  InsertExternalDatabase would reuse it and its Undo would delete nothing.
+  InsertExternalDatabase would reuse it: the template copy is not clean.
 - **Sequences already loaded.** `dots.nasequenceimp.source_id` is unique across
   the database, so preflight looks up every final FASTA header ID and refuses,
   naming the external database that holds them, before anything is committed.
-  A bridge database that already has this genome cannot take a trial of it.
+  When the template already holds this genome, so does every copy of it, and
+  the trial cannot run.
 - **Profiling source.** `pg_stat_statements` is queried by the schema its
   extension lives in, since a GUS login's `search_path` need not include it.
   When it fails, the profile falls back to `pg_stat_user_tables` and records
@@ -713,7 +709,7 @@ functional attribute, so this is how `product`, `Note`, `Dbxref`, `gene`,
 |---|---|
 | `genome-pipeline.js` | CLI: argument parsing and printing for the six commands |
 | `commands/` | `fetch`, `survey`, `build`, `finalize`, `trial`, `functional` |
-| `commands/trial.js` | Preflight, the lock, `runTrial`, QA, Undo and `runTrialUndo` |
+| `commands/trial.js` | Preflight, the lock, `runTrial`, QA and `dropTrial` (the sandbox lifecycle) |
 | `commands/functional.js` | `runFunctional`: build GFF3s in, `final/function/` and `functional.json` out |
 | `genome-build.js` | `readGenomeBuild` and `partitionName`, shared by `trial` and `functional` |
 | `functional/ids.js` | Gene, transcript and protein IDs through `Parent` |
@@ -724,10 +720,13 @@ functional attribute, so this is how `product`, `Note`, `Dbxref`, `gene`,
 | `functional/record.js` | `functional.json` contract |
 | `trial/gus.js` | The one Docker seam: `docker run` arguments, `ga` runs into a log, `selectRows`, image inspect |
 | `trial/selectRows.pl` | Read-only SELECT runner inside the image |
-| `trial/steps.js` | Step list from `genome-build.json` and the Undo plan |
+| `trial/steps.js` | Step list from `genome-build.json` |
 | `trial/record.js` | `trial.json` contract, resume checks, invocation ID recovery |
-| `trial/model-image.js` | Schema fingerprint and the per-database GUS::Model image |
+| `trial/model-image.js` | Schema fingerprint and the per-template GUS::Model image |
 | `trial/qa.js` | QA SELECTs, findings and profiling |
+| `lib/sandbox-db.js`, `lib/tools/sandboxAdmin.pl` | Sandbox names, `gus.config` copy, create, drop and list through `postgres` |
+| `dataset-types/sandboxes.js` | `sandboxDisposal`: what mark-ready and request-revision drop |
+| `sandbox.js` | CLI: list sandboxes and drop orphans |
 | `commands/inputs.js` | Loading fetched inputs, the ISF map, `ids.tsv` and `partitions.tsv` as `PipelineError`s |
 | `plan-build.js` | `planBuild`: the in-memory build phases `survey` previews and `build` writes |
 | `record.js` | Record contract: schema version, generator, file names |
