@@ -10,6 +10,7 @@ import { readDatasetClass, CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/d
 import { extractPresenterName } from '../shared/scripts/lib/presenter-file.js';
 import { handoffNote } from '../shared/scripts/lib/artifacts.js';
 import { loaded, alignTo } from './helpers.js';
+import { hasSandbox } from '../shared/scripts/dataset-types/meta.js';
 
 const fixtures = new URL('./fixtures/', import.meta.url).pathname;
 const proposal = (acc) => join(fixtures, 'proposals', acc);
@@ -1086,4 +1087,10 @@ test('render emits UnannotatedGenome from the manifest alone', (t) => {
   writeFileSync(join(dir, 'curated', 'presenter.json'), JSON.stringify(genome.derivePresenter(dir)));
   rmSync(join(dir, 'inputs'), { recursive: true });
   assert.match(genome.renderPresenter(dir, { build: '02' }), /datasetInjector\.UnannotatedGenome"\/>/);
+});
+
+test('hasSandbox is true only for types that declare a sandbox', () => {
+  assert.equal(hasSandbox('genome-assembly'), true);
+  assert.equal(hasSandbox('bulk-rnaseq'), false);
+  assert.equal(hasSandbox('nope'), false);
 });

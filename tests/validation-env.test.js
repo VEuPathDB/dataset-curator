@@ -158,3 +158,14 @@ test('an env.json host that ssh would read as an option is refused', (t) => {
   const base = { schemaVersion: 2, repos: {}, executables: {} };
   assert.match(readEnvJson(envDir(t, { ...base, staging: { host: '-oProxyCommand=x', root: '/s' } })).error, /"staging" host must not start with "-"/);
 });
+
+const SANDBOX = { image: 'gus_isf:local', gusConfig: '/x/gus.config', template: 'unidb_rebuild02_isftest' };
+const SANDBOX_ERROR = /"sandbox" must be \{ "image", "gusConfig": "<absolute path>", "template" \}/;
+
+test('env.json sandbox block is optional and validated', (t) => {
+  const base = { schemaVersion: 2, repos: {}, executables: {} };
+  assert.deepEqual(readEnvJson(envDir(t, { ...base, sandbox: SANDBOX })).values, { ...base, sandbox: SANDBOX });
+  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { ...SANDBOX, gusConfig: 'gus.config' } })).error, SANDBOX_ERROR);
+  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { ...SANDBOX, template: 'uni db; drop' } })).error, SANDBOX_ERROR);
+  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { gusConfig: SANDBOX.gusConfig, template: SANDBOX.template } })).error, SANDBOX_ERROR);
+});

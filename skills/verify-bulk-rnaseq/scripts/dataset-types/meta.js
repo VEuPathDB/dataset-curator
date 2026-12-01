@@ -10,7 +10,7 @@ export const CHIPSEQ_STRATEGY_OF = {
 };
 
 export const DATASET_TYPE_META = {
-  'genome-assembly': { validationWorkspace: 'annotated-genome-validation', hasValidators: true },
+  'genome-assembly': { validationWorkspace: 'annotated-genome-validation', hasValidators: true, sandbox: true },
   'bulk-rnaseq': { validationWorkspace: 'rnaseq-validation', hasValidators: true },
   dnaseq: { validationWorkspace: 'dnaseq-validation', libraryStrategies: ['WGS'] },
   /** Submitters often label input libraries WGS. */
@@ -23,5 +23,8 @@ export const DATASET_TYPE_NAMES = Object.keys(DATASET_TYPE_META);
 
 /** True for a type whose proposals have validators (and so need a validation report before mark-ready). */
 export const hasValidators = (name) => isDatasetTypeName(name) && DATASET_TYPE_META[name].hasValidators === true;
+
+/** True for a type whose trial load runs in a per-proposal sandbox database. */
+export const hasSandbox = (name) => isDatasetTypeName(name) && DATASET_TYPE_META[name].sandbox === true;
 
 export const isDatasetTypeName = (name) => Object.hasOwn(DATASET_TYPE_META, name);
