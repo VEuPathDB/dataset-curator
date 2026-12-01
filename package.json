@@ -897,6 +897,10 @@
     "scripts/genome/trial/steps.js": [
       "verify-genome"
     ],
+    "scripts/sandbox.js": [
+      "verify-genome",
+      "load-proposals"
+    ],
     "scripts/lib/sandbox-db.js": [
       "verify-genome",
       "load-proposals"

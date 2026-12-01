@@ -1,0 +1,85 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { listWithStatus, dropOrphan } from '../shared/scripts/sandbox.js';
+import { sandboxName, SANDBOX_ADMIN_MOUNT } from '../shared/scripts/lib/sandbox-db.js';
+
+const IMAGE_JSON = JSON.stringify([{ Id: 'sha256:abc', Config: { Env: ['GUS_HOME=/gus'] } }]);
+const comment = (proposalId, user) => JSON.stringify({ curator: 'sandbox', proposalId, user, createdAt: '2026-11-30T00:00:00.000Z' });
+
+function fakeExec(sandboxes, dropReply = 'dropped\n') {
+  const calls = [];
+  const exec = (cmd, args) => {
+    calls.push(args);
+    if (args[0] === 'image') return IMAGE_JSON;
+    const action = args[args.indexOf(SANDBOX_ADMIN_MOUNT) + 1];
+    if (action === 'list') return sandboxes.map(([id, user]) => `${sandboxName(user, id)}\t${comment(id, user)}\n`).join('');
+    return dropReply;
+  };
+  return { exec, calls };
+}
+
+const adminCalls = (calls) => calls.filter((a) => a[0] === 'run').map((a) => a.slice(a.indexOf(SANDBOX_ADMIN_MOUNT) + 1));
+
+function setup(presentIds = []) {
+  const typeDir = mkdtempSync(join(tmpdir(), 'sbx-cli-'));
+  for (const id of presentIds) mkdirSync(join(typeDir, 'proposals', id), { recursive: true });
+  return { typeDir, sandbox: { image: 'gus_isf:local', gusConfig: '/abs/gus.config', template: 'tpl' } };
+}
+
+describe('listWithStatus', () => {
+  it('marks a sandbox workspace when proposals/<id>/ exists and orphan when it does not', () => {
+    const { typeDir, sandbox } = setup(['A']);
+    const { exec } = fakeExec([['A', 'bob'], ['B', 'bob']]);
+    const rows = listWithStatus({ typeDir, sandbox, user: 'bob', exec });
+    assert.deepEqual(rows.map((r) => [r.proposalId, r.status]), [['A', 'workspace'], ['B', 'orphan']]);
+  });
+
+  it('only the caller unless allUsers', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec } = fakeExec([['A', 'bob'], ['A', 'amy']]);
+    assert.equal(listWithStatus({ typeDir, sandbox, user: 'bob', exec }).length, 1);
+    assert.equal(listWithStatus({ typeDir, sandbox, user: 'bob', allUsers: true, exec }).length, 2);
+  });
+});
+
+describe('dropOrphan', () => {
+  it('refuses while proposals/<id>/ exists', () => {
+    const { typeDir, sandbox } = setup(['A']);
+    const { exec, calls } = fakeExec([['A', 'bob']]);
+    assert.throws(() => dropOrphan({ typeDir, sandbox, proposalId: 'A', user: 'bob', exec }), /proposals\/A\/ still exists/);
+    assert.ok(!adminCalls(calls).some((c) => c[0] === 'drop'));
+  });
+
+  it('drops an orphan with the drop <name> <id> action', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec, calls } = fakeExec([['A', 'bob']]);
+    const out = dropOrphan({ typeDir, sandbox, proposalId: 'A', user: 'bob', exec });
+    assert.deepEqual(out, [{ database: sandboxName('bob', 'A'), result: 'dropped' }]);
+    assert.deepEqual(adminCalls(calls).filter((c) => c[0] === 'drop'), [['drop', sandboxName('bob', 'A'), 'A']]);
+  });
+
+  it('reports absent honestly', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec } = fakeExec([['A', 'bob']], 'absent\n');
+    assert.equal(dropOrphan({ typeDir, sandbox, proposalId: 'A', user: 'bob', exec })[0].result, 'absent');
+  });
+
+  it('returns nothing when no sandbox carries the id', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec } = fakeExec([['B', 'bob']]);
+    assert.deepEqual(dropOrphan({ typeDir, sandbox, proposalId: 'A', user: 'bob', exec }), []);
+  });
+
+  it('drops another user only with allUsers', () => {
+    const { typeDir, sandbox } = setup();
+    const sandboxes = [['A', 'bob'], ['A', 'amy']];
+    const own = fakeExec(sandboxes);
+    assert.equal(dropOrphan({ typeDir, sandbox, proposalId: 'A', user: 'bob', exec: own.exec }).length, 1);
+    const all = fakeExec(sandboxes);
+    const out = dropOrphan({ typeDir, sandbox, proposalId: 'A', user: 'bob', allUsers: true, exec: all.exec });
+    assert.deepEqual(out.map((r) => r.database).sort(), [sandboxName('amy', 'A'), sandboxName('bob', 'A')].sort());
+  });
+});
