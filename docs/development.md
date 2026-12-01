@@ -568,13 +568,16 @@ with the `gus_isf` image, one `docker run` per GUS step: `InsertExternalDatabase
 (`PRINT_TRANSCRIPT_IDS`) never commits and its output is copied to
 `final/<partition>/transcriptInfoAndIds`; run 2 (`SET_TRANSCRIPT_IDS`) commits.
 QA SELECTs then compare what loaded with the build GFF3 and the file, and the
-steps are profiled. The sandbox and its rows are kept for the validators.
+steps are profiled. The sandbox and its rows are kept so the data loader can
+inspect them during review.
 `trial --undo` drops the sandbox and clears `trial.json`. It exits 1 when QA
 has an error finding.
 
 - **Sandbox.** `env.json` (per type directory) has an optional
   `sandbox: { image, gusConfig, template }` block (`lib/validation-env.js`);
-  `gusConfig` is an absolute path. `trial` takes no `--image`, `--gusConfig` or
+  `gusConfig` is an absolute path to a file (checked before any docker run,
+  as is its `dbiDsn`, so a bad config never leaves a database behind). `sandboxAdmin.pl`
+  reports failures only as fixed `sandboxAdmin:` lines. `trial` takes no `--image`, `--gusConfig` or
   `--keep`. It checks that the template has `IS_TEMPLATE` true (it never sets
   it), connects to `postgres` to `CREATE DATABASE ... TEMPLATE`, and names the
   copy `<user>_sbx_<id>_<hash>` (`lib/sandbox-db.js`; the hash is 8 hex of the
@@ -589,8 +592,10 @@ has an error finding.
   starts from a fresh copy and prints `Restarted: <reason>`. `trial --undo`,
   `mark-ready --workspace` and `request-revision --workspace` drop the sandbox
   (`verification-ops.js`, `sandboxDisposal`); those two commands require
-  `--workspace` for a type with a sandbox. A failed drop leaves the ticket
-  changed and prints the `--undo` command to run by hand.
+  `--workspace` for a type with a sandbox, and request-revision refuses a root
+  without `proposals/<id>/` before any ticket call. A drop reports `dropped`,
+  `absent` or no trial record; a live `trial/.lock` refuses it. A failed drop
+  leaves the ticket changed and prints the `--undo` command to run by hand.
 - **`sandbox.js`.** `node scripts/sandbox.js --workspace <root> --type
   <datasetType> list [--all-users]` lists sandboxes on the template's server
   with `workspace` or `orphan` status; `drop <proposalId>` drops orphans only

@@ -78,11 +78,20 @@ node scripts/genome/genome-pipeline.js finalize --workDir <work> --apiCommonData
 
 **The trial runs in the proposal's sandbox.** `trial` copies the template into
 a database named `<user>_sbx_<id>_<hash>`, loads the genome into it and keeps
-it for the validators:
+it so the data loader can inspect it during review:
 
 ```bash
 node scripts/genome/genome-pipeline.js trial --workDir <work> --taxonId <taxon id>
 ```
+
+**`trial` is long-running.** Copying the template takes minutes and the ISF
+load can take hours. Run `trial` and `trial --undo` with the Bash tool's
+`run_in_background`, then wait for the exit notification; never in the
+foreground, where the timeout kills Node and leaves the container running and
+the lock behind. Never start a second `trial` for the proposal while one is
+running. If a run reports that a container `… is still running` or that
+`trial/.lock` `is stale`, show the user the message and follow its `Next:`
+step; never remove a container or a lock without the user's say-so.
 
 `<taxon id>` is the proposal's NCBI taxon id. The image, `gus.config` and
 template come from `env.json`; `--image`, `--gusConfig` and `--keep` are
@@ -95,10 +104,13 @@ template, or a sandbox that is gone starts from a fresh copy and prints
 node scripts/genome/genome-pipeline.js trial --workDir <work> --undo
 ```
 
-mark-ready and request-revision drop it too. `node scripts/sandbox.js
---workspace <root> --type genome-assembly list [--all-users]` shows the
-sandboxes and `drop <PROPOSAL>` removes an orphan (one whose `proposals/<PROPOSAL>/`
-is gone).
+mark-ready and request-revision drop it too. You may run `node
+scripts/sandbox.js --workspace <root> --type genome-assembly list
+[--all-users]`, which shows the sandboxes and marks orphans (those whose
+`proposals/<PROPOSAL>/` is gone). Run `node scripts/sandbox.js --workspace
+<root> --type genome-assembly drop <PROPOSAL>` only for a proposal id the data
+loader names, and add `--all-users` to it only when the data loader explicitly
+says to.
 
 When the trial passes, run:
 
@@ -176,6 +188,8 @@ the project file.
 
 - The shared procedure says never push. The one exception: the amendment's
   publish-proposal and merge-proposal push only `proposal/<PROPOSAL>`.
-- Never write to any database other than the proposal's sandbox; never read the gus.config.
+- Write to no database except through `trial`, `trial --undo`, mark-ready,
+  request-revision, and `sandbox.js drop` for a proposal id the data loader
+  names (`--all-users` only on their explicit say-so). Never read the gus.config.
 - Never pass a `--workDir` other than the proposal's work area.
 - Never choose `orthomclAbbrev` or family props on the user's behalf.
