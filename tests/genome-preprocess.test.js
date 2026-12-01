@@ -53,15 +53,20 @@ test('readPreprocessed refuses an unknown schema version and an incomplete fetch
 
 const problemsOf = (workArea) => preprocessedProblems(readPreprocessed(workArea), workArea);
 
-test('a fresh work area, or one whose trial rows were kept, has no problems', () => {
+test('a fresh work area has no problems', () => {
   assert.deepEqual(problemsOf(genomeWorkArea()), []);
-  assert.deepEqual(problemsOf(genomeWorkArea({ trial: { undone: false, kept: true } })), []);
+});
+
+test('a trial record that names no sandbox is a problem', () => {
+  const workArea = genomeWorkArea();
+  const records = readPreprocessed(workArea);
+  const { sandbox, ...bare } = records.trial;
+  assert.deepEqual(preprocessedProblems({ ...records, trial: bare }, workArea), ['trial/trial.json names no sandbox; run genome-pipeline.js trial again']);
 });
 
 test('a trial that did not pass, or ran on another build, is a problem', () => {
   assert.deepEqual(problemsOf(genomeWorkArea({ trial: { result: 'failed' } })), [`trial/trial.json: the trial result is "failed", not "passed"; ${RERUN_TRIAL}`]);
   assert.deepEqual(problemsOf(genomeWorkArea({ trial: { genomeBuild: { sha256: 'old' } } })), [`trial/trial.json is for an older genome-build.json; ${RERUN_TRIAL}`]);
-  assert.deepEqual(problemsOf(genomeWorkArea({ trial: { undone: false } })), ['trial/trial.json: the trial rows are neither undone nor kept; the data loader runs genome-pipeline.js trial --undo']);
 });
 
 test('a final file the trial did not load, or a transcriptInfoAndIds it did not produce, is a problem', () => {

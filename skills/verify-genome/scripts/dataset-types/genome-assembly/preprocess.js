@@ -63,6 +63,6 @@ export function preprocessedProblems(records, workArea) {
     }
   }
   problems.push(...checkFunctionalCurrent(functional, workArea, sha256.genomeBuild).map((p) => `${p}; run genome-pipeline.js functional again`));
-  if (!trial.undone && !trial.kept) problems.push('trial/trial.json: the trial rows are neither undone nor kept; the data loader runs genome-pipeline.js trial --undo');
+  if (!trial.sandbox) problems.push('trial/trial.json names no sandbox; run genome-pipeline.js trial again');
   return problems;
 }

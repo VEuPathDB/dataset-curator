@@ -8,7 +8,7 @@ import { parseDatasetClass } from '../shared/scripts/lib/dataset-classes.js';
 import { collectPreprocessed } from '../shared/scripts/lib/preprocessed.js';
 import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
 import { fixtures } from './helpers.js';
-import { genomeWorkArea, amendedProposal, editJson, PARTITIONS } from './genome-work-area.js';
+import { genomeWorkArea, amendedProposal, editJson, PARTITIONS, SANDBOX } from './genome-work-area.js';
 
 const classes = readFileSync(join(fixtures, 'classes.xml'), 'utf-8');
 const classOf = (className) => parseDatasetClass(classes, className);
@@ -41,13 +41,13 @@ test('the genome hook delivers each partition\'s files and each functional file 
     'FungiDB/tfakST-1/dbxref/uniprot_from_annotation/2024-04-01/final/mapping.txt': from('final/function/dbxref_simple/uniprot_from_annotation/mapping.txt'),
     'FungiDB/tfakST-1/dbxref/ensemblgenomes_gn_from_annotation/2024-04-01/final/mapping.txt': from('final/function/dbxref_simple/ensemblgenomes_gn_from_annotation/mapping.txt')
   });
-  const summary = { ...d.report.preprocess, database: 'UniDB_test', release: '20261105T000000', generator: '4.0.0' };
+  const summary = { ...d.report.preprocess, database: SANDBOX.database, template: 'unidb_rebuild02_isftest', release: '20261105T000000', generator: '4.0.0' };
   assert.deepEqual(Object.values(provenance), d.locations.map(() => summary));
 });
 
 test('the hook refuses a work area that changed since validation, naming it once per delivery, and a report without preprocessing', () => {
   const d = delivering();
-  editJson(join(d.workArea, 'trial/trial.json'), (r) => ({ ...r, kept: true }));
+  editJson(join(d.workArea, 'trial/trial.json'), (r) => ({ ...r, startedAt: '2026-11-06T00:00:00.000Z' }));
   assert.throws(() => collect(d), (e) => (e.message.match(/the work area changed since validation; validate again/g) ?? []).length === 1);
   assert.throws(() => collect(delivering(), { proposalTree: 't' }), /the verification report records no preprocessing; validate again/);
 });
@@ -84,7 +84,7 @@ test('the hook keeps nothing between deliveries: a stale work area refuses every
   const d = delivering();
   const path = join(d.workArea, 'trial/trial.json');
   const original = readFileSync(path, 'utf-8');
-  editJson(path, (r) => ({ ...r, kept: true }));
+  editJson(path, (r) => ({ ...r, startedAt: '2026-11-06T00:00:00.000Z' }));
   const stale = /the work area changed since validation; validate again/;
   assert.throws(() => collect(d), stale);
   assert.throws(() => collect(d), stale);
