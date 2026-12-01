@@ -64,21 +64,63 @@ test('recorded reads the sandbox database from trial.json, null without a record
   assert.equal(sandboxDisposal({ root: genomeWorkspace({}), proposalId: 'P' }).recorded('genome-assembly'), null);
 });
 
-test('drop calls sandboxAdmin drop for the recorded database and returns its name', async () => {
+test('drop calls sandboxAdmin drop for the recorded database and says whether it was there', async () => {
   const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
-  const calls = [];
-  const exec = (cmd, args) => { calls.push(args); return args[0] === 'image' ? IMAGE_JSON : 'dropped\n'; };
-  const disposal = sandboxDisposal({ root: genomeWorkspace({ sandbox: { database: SANDBOX_DB } }), proposalId: 'P', exec });
-  assert.equal(await disposal.drop('genome-assembly'), SANDBOX_DB);
-  assert.deepEqual(calls.at(-1).slice(-3), ['drop', SANDBOX_DB, 'P']);
+  for (const result of ['dropped', 'absent']) {
+    const calls = [];
+    const exec = (cmd, args) => { calls.push(args); return args[0] === 'image' ? IMAGE_JSON : `${result}\n`; };
+    const disposal = sandboxDisposal({ root: genomeWorkspace({ sandbox: { database: SANDBOX_DB } }), proposalId: 'P', exec });
+    assert.deepEqual(await disposal.drop('genome-assembly'), { database: SANDBOX_DB, result });
+    assert.deepEqual(calls.at(-1).slice(-3), ['drop', SANDBOX_DB, 'P']);
+  }
 });
 
-test('drop with nothing recorded returns null and runs nothing', async () => {
+test('drop with nothing recorded names the record it looked for and runs nothing', async () => {
   const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
   const calls = [];
   const disposal = sandboxDisposal({ root: genomeWorkspace(null), proposalId: 'P', exec: (...a) => calls.push(a) });
-  assert.equal(await disposal.drop('genome-assembly'), null);
+  assert.deepEqual(await disposal.drop('genome-assembly'), { database: null, result: 'unrecorded', recordPath: disposal.recordPath('genome-assembly') });
   assert.deepEqual(calls, []);
+});
+
+test('drop refuses while a trial holds trial/.lock, and runs nothing', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  for (const trial of [{ sandbox: { database: SANDBOX_DB } }, null]) {
+    const root = genomeWorkspace(trial);
+    writeFileSync(join(root, 'annotated-genome-validation', 'proposals', 'P', 'preprocess', 'trial', '.lock'), '{}');
+    const calls = [];
+    const disposal = sandboxDisposal({ root, proposalId: 'P', exec: (...a) => calls.push(a) });
+    await assert.rejects(disposal.drop('genome-assembly'), { message: 'a trial is running for P (trial/.lock); wait for it or remove a stale lock' });
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('drop refuses a sandbox.gusConfig that is not a file before running anything', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  const root = genomeWorkspace({ sandbox: { database: SANDBOX_DB } });
+  rmSync(join(root, 'annotated-genome-validation', 'template.gus.config'));
+  const calls = [];
+  const disposal = sandboxDisposal({ root, proposalId: 'P', exec: (...a) => calls.push(a) });
+  await assert.rejects(disposal.drop('genome-assembly'), /env\.json: "sandbox\.gusConfig" names .* which is not a file/);
+  assert.deepEqual(calls, []);
+});
+
+test('assertWorkspace refuses a root with no proposals/<id>/ for a sandbox type only', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  const root = genomeWorkspace(null);
+  sandboxDisposal({ root, proposalId: 'P' }).assertWorkspace('genome-assembly');
+  const typeDir = join(root, 'annotated-genome-validation');
+  assert.throws(() => sandboxDisposal({ root, proposalId: 'Q' }).assertWorkspace('genome-assembly'),
+    { message: `no validation workspace for Q under ${typeDir}; check --workspace` });
+  sandboxDisposal({ root: '/nowhere', proposalId: 'Q' }).assertWorkspace('bulk-rnaseq');
+});
+
+test('describeSandboxDrop says what happened, honestly', async () => {
+  const { describeSandboxDrop } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  assert.equal(describeSandboxDrop(null), null);
+  assert.deepEqual(describeSandboxDrop({ database: SANDBOX_DB, result: 'dropped' }), { line: `Dropped sandbox: ${SANDBOX_DB}` });
+  assert.deepEqual(describeSandboxDrop({ database: SANDBOX_DB, result: 'absent' }), { line: `Sandbox ${SANDBOX_DB} was already gone` });
+  assert.deepEqual(describeSandboxDrop({ database: null, result: 'unrecorded', recordPath: '/w/trial/trial.json' }), { note: 'no trial record at /w/trial/trial.json; no sandbox dropped' });
 });
 
 test('recorded refuses a trial.json that is not a JSON object, naming the file', async () => {

@@ -12,7 +12,7 @@ import { loadConfig } from './lib/config.js';
 import { createGit } from './lib/git-ops.js';
 import { createTicketClient } from './lib/ticket/index.js';
 import { requestRevision } from './lib/verification-ops.js';
-import { sandboxDisposal } from './dataset-types/sandboxes.js';
+import { sandboxDisposal, describeSandboxDrop } from './dataset-types/sandboxes.js';
 
 const USAGE = 'Usage: node request-revision.js [--workspace <root>] <proposal> "<reason>"';
 
@@ -27,7 +27,9 @@ async function main() {
   });
   if (result.notice) console.error(`Note: ${result.notice}`);
   console.log(`Ticket: ${result.ticket.url} (revision)`);
-  if (result.droppedSandbox) console.log(`Dropped sandbox: ${result.droppedSandbox}`);
+  const dropped = describeSandboxDrop(result.sandboxDrop);
+  if (dropped?.line) console.log(dropped.line);
+  if (dropped?.note) console.error(`Note: ${dropped.note}`);
   if (result.dropError) console.error(`Warning: ${result.dropError}`);
 }
 

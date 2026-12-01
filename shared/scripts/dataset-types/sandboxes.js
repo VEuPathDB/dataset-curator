@@ -7,11 +7,13 @@ import { typeDirOf, workAreaOf } from '../lib/validation-workspace.js';
 // Literal path, so only a skill that carries sandbox-db reaches it; the others get a plain error.
 const loadSandboxDb = () => import('../lib/sandbox-db.js');
 
-function workAreaFor(root, datasetType, proposalId) {
+function typeDirFor(root, datasetType) {
   const t = typeDirOf(root, datasetType);
   if (t.error) throw new Error(t.error);
-  return workAreaOf(t.typeDir, proposalId);
+  return t.typeDir;
 }
+
+const workAreaFor = (root, datasetType, proposalId) => workAreaOf(typeDirFor(root, datasetType), proposalId);
 
 const recordPathFor = (root, datasetType, proposalId) => join(workAreaFor(root, datasetType, proposalId), 'trial', 'trial.json');
 
@@ -24,17 +26,39 @@ function recordedDatabase(file) {
   return record.sandbox?.database ?? null;
 }
 
+/**
+ * drop resolves to null for a type without a sandbox, else { database, result }: result is
+ * 'dropped', 'absent' (already gone) or 'unrecorded' (no trial record, with its recordPath).
+ */
 export function sandboxDisposal({ root, proposalId, exec }) {
   const workArea = (datasetType) => workAreaFor(root, datasetType, proposalId);
   const recordPath = (datasetType) => recordPathFor(root, datasetType, proposalId);
   const recorded = (datasetType) => (hasSandbox(datasetType) ? recordedDatabase(recordPath(datasetType)) : null);
+  const assertWorkspace = (datasetType) => {
+    if (!hasSandbox(datasetType)) return;
+    const typeDir = typeDirFor(root, datasetType);
+    if (!existsSync(join(typeDir, 'proposals', proposalId))) {
+      throw new Error(`no validation workspace for ${proposalId} under ${typeDir}; check --workspace`);
+    }
+  };
   const drop = async (datasetType) => {
+    if (!hasSandbox(datasetType)) return null;
+    if (existsSync(join(workArea(datasetType), 'trial', '.lock'))) {
+      throw new Error(`a trial is running for ${proposalId} (trial/.lock); wait for it or remove a stale lock`);
+    }
     const database = recorded(datasetType);
-    if (!database) return null;
+    if (!database) return { database: null, result: 'unrecorded', recordPath: recordPath(datasetType) };
     const { dropSandbox, openSandboxEnv } = await loadLazy(loadSandboxDb, import.meta.url, 'sandbox databases');
     const { sandbox } = openSandboxEnv({ root, datasetType });
-    dropSandbox({ sandbox, database, proposalId, exec });
-    return database;
+    return { database, result: dropSandbox({ sandbox, database, proposalId, exec }) };
   };
-  return { applies: hasSandbox, workArea, recordPath, recorded, drop };
+  return { applies: hasSandbox, workArea, recordPath, recorded, assertWorkspace, drop };
+}
+
+/** What mark-ready and request-revision print for a drop: a stdout line, or a note. */
+export function describeSandboxDrop(drop) {
+  if (!drop) return null;
+  if (drop.result === 'dropped') return { line: `Dropped sandbox: ${drop.database}` };
+  if (drop.result === 'absent') return { line: `Sandbox ${drop.database} was already gone` };
+  return { note: `no trial record at ${drop.recordPath}; no sandbox dropped` };
 }

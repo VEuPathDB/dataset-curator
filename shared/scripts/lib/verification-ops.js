@@ -42,19 +42,19 @@ const sandboxRequired = (datasetType, command) =>
   new Error(`--workspace is required for ${datasetType}: ${command} drops the proposal's sandbox database (ask the data loader which one)`);
 
 /**
- * Drops the proposal's sandbox (sandboxDisposal). A failure comes back as dropFailure,
- * naming the database, or the trial record when that is unreadable, and how to drop it by hand.
+ * Drops the proposal's sandbox (sandboxDisposal); sandboxDrop is what its drop resolved to. A failure
+ * comes back as dropFailure, naming the database, or the trial record when that is unreadable, and how to drop it by hand.
  */
 async function dropSandboxOf(sandbox, datasetType, ticketStatus) {
-  if (!sandbox) return { droppedSandbox: null, dropFailure: null };
+  if (!sandbox) return { sandboxDrop: null, dropFailure: null };
   try {
-    return { droppedSandbox: await sandbox.drop(datasetType), dropFailure: null };
+    return { sandboxDrop: await sandbox.drop(datasetType), dropFailure: null };
   } catch (e) {
     let database = null;
     try { database = sandbox.recorded(datasetType); } catch { database = null; }
     const name = database ?? `the sandbox named in ${sandbox.recordPath(datasetType)}`;
-    const dropFailure = `${name} was not dropped: ${e.message}; the ticket is already ${ticketStatus}, so drop it by hand with genome-pipeline.js trial --workDir ${sandbox.workArea(datasetType)} --undo`;
-    return { droppedSandbox: null, dropFailure };
+    const dropFailure = `${name} was not dropped: ${e.message}; the ticket is already ${ticketStatus}, so drop it by hand with scripts/genome/genome-pipeline.js trial --workDir ${sandbox.workArea(datasetType)} --undo`;
+    return { sandboxDrop: null, dropFailure };
   }
 }
 
@@ -63,9 +63,10 @@ async function dropSandboxOf(sandbox, datasetType, ticketStatus) {
  * sets the ticket `revision` (one already there keeps it). The ticket comes from
  * the proposal on origin/master, else (an unmerged draft) from the working tree.
  * For a merged proposal whose type has a sandbox, sandbox (sandboxDisposal) is
- * required before any ticket call, and drops the sandbox once the ticket is at
- * revision; a failed drop comes back as dropError. proposals/<id>/ stays.
- * Returns { ticket, status, notice, droppedSandbox, dropError }.
+ * required, and its root must hold proposals/<id>/, before any ticket call; it
+ * drops the sandbox once the ticket is at revision; a failed drop comes back as
+ * dropError. proposals/<id>/ stays.
+ * Returns { ticket, status, notice, sandboxDrop, dropError }.
  */
 export async function requestRevision({ git, ticket, repoPath, proposalId, reason, sandbox, warn = (m) => console.error(m) }) {
   const why = (reason ?? '').trim();
@@ -73,7 +74,10 @@ export async function requestRevision({ git, ticket, repoPath, proposalId, reaso
   git.fetch();
   const onMaster = readOnRef(git, 'origin/master', proposalId);
   if (onMaster) announce(proposalId, onMaster);
-  if (onMaster && hasSandbox(onMaster.datasetType) && !sandbox) throw sandboxRequired(onMaster.datasetType, 'request-revision');
+  if (onMaster && hasSandbox(onMaster.datasetType)) {
+    if (!sandbox) throw sandboxRequired(onMaster.datasetType, 'request-revision');
+    sandbox.assertWorkspace(onMaster.datasetType);
+  }
   const ref = onMaster ? onMaster.ticket : readWorkingTreeTicket(join(repoPath, PROPOSALS_DIR, proposalId, MANIFEST_FILENAME), warn);
   if (!ref) throw new Error(`No ticket found for ${proposalId} in the working tree or on origin/master`);
   const { status, notice } = resolveDraft(git, ticket, proposalId, await ticket.getStatus(ref), Boolean(onMaster), 'no revision is requested');
@@ -82,8 +86,8 @@ export async function requestRevision({ git, ticket, repoPath, proposalId, reaso
   }
   await ticket.commentOnce(ref, `Needs revision: ${why}`);
   if (status !== 'revision') await ticket.setStatus(ref, 'revision');
-  const { droppedSandbox, dropFailure } = onMaster ? await dropSandboxOf(sandbox, onMaster.datasetType, 'at revision') : { droppedSandbox: null, dropFailure: null };
-  return { ticket: ref, status: 'revision', notice, droppedSandbox, dropError: dropFailure };
+  const { sandboxDrop, dropFailure } = onMaster ? await dropSandboxOf(sandbox, onMaster.datasetType, 'at revision') : { sandboxDrop: null, dropFailure: null };
+  return { ticket: ref, status: 'revision', notice, sandboxDrop, dropError: dropFailure };
 }
 
 /**
@@ -175,7 +179,7 @@ async function currentDelivery(git, ticket, ref, delivery, datasetType, proposal
  * For a proposal with dataset entries it also needs the current delivery
  * (delivery.read) and posts its record; entries are checked against classes.xml
  * at the delivery's againstCommit (its against ref for an older record; origin/master when there is no delivery).
- * Returns { ticket, status, notice, report, disposed, disposeError, noWorkspaceUnder, droppedSandbox }.
+ * Returns { ticket, status, notice, report, disposed, disposeError, noWorkspaceUnder, sandboxDrop }.
  */
 export async function markReady({ git, ticket, proposalId, note, workspace, delivery, sandbox }) {
   const { ticket: ref, manifest } = verifiableTicket(git, proposalId, 'it is not marked ready');
@@ -218,7 +222,7 @@ export async function markReady({ git, ticket, proposalId, note, workspace, deli
   if (prepared) await ticket.comment(ref, formatDeliveryComment(prepared.record, prepared.sha));
   await ticket.setStatus(ref, 'ready');
   const byHand = `remove it by hand (git -C <base> worktree remove <path>, then git -C <base> branch -D ${verifyBranch(proposalId)})`;
-  const { droppedSandbox, dropFailure } = await dropSandboxOf(sandbox, manifest.datasetType, 'ready');
+  const { sandboxDrop, dropFailure } = await dropSandboxOf(sandbox, manifest.datasetType, 'ready');
   let disposed = null;
   let disposeError = dropFailure && (where ? `${dropFailure}; ${where.dir} was kept for that, so afterwards ${byHand}` : dropFailure);
   if (!dropFailure) {
@@ -229,5 +233,5 @@ export async function markReady({ git, ticket, proposalId, note, workspace, deli
     }
   }
   const noWorkspaceUnder = disposal && !disposed && !disposeError ? where.typeDir : null;
-  return { ticket: ref, status: 'ready', notice, report, disposed, disposeError, noWorkspaceUnder, droppedSandbox };
+  return { ticket: ref, status: 'ready', notice, report, disposed, disposeError, noWorkspaceUnder, sandboxDrop };
 }

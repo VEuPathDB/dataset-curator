@@ -450,7 +450,7 @@ test('requestRevision needs no --workspace for a type without a sandbox', async 
   const { repo, git } = setupMerged();
   const result = await requestRevision({ git, ticket: stubTicket({ status: 'verifying' }), repoPath: repo, proposalId: 'PRJNA000002', reason: 'r' });
   assert.equal(result.status, 'revision');
-  assert.equal(result.droppedSandbox, null);
+  assert.equal(result.sandboxDrop, null);
   assert.equal(result.dropError, null);
 });
 

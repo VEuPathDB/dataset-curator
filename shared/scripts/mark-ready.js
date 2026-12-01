@@ -14,7 +14,7 @@ import { createGit } from './lib/git-ops.js';
 import { createTicketClient } from './lib/ticket/index.js';
 import { markReady } from './lib/verification-ops.js';
 import { verifyWorkspaceDisposal, deliveryReader } from './lib/validation-workspace.js';
-import { sandboxDisposal } from './dataset-types/sandboxes.js';
+import { sandboxDisposal, describeSandboxDrop } from './dataset-types/sandboxes.js';
 
 const USAGE = 'Usage: node mark-ready.js [--workspace <root>] [--discard-changes] <proposal> ["<note>"]';
 
@@ -34,7 +34,9 @@ async function main() {
   if (result.notice) console.error(`Note: ${result.notice}`);
   if (result.report) console.log(`Report: ${result.report.verdict} (${Object.entries(result.report.tools).map(([n, v]) => `${n} ${v}`).join(', ')})`);
   console.log(`Ticket: ${result.ticket.url} (${ticket.statusOption('ready')})`);
-  if (result.droppedSandbox) console.log(`Dropped sandbox: ${result.droppedSandbox}`);
+  const dropped = describeSandboxDrop(result.sandboxDrop);
+  if (dropped?.line) console.log(dropped.line);
+  if (dropped?.note) console.error(`Note: ${dropped.note}`);
   if (result.disposed) console.log(`Removed: ${result.disposed}`);
   if (result.noWorkspaceUnder) console.error(`Note: no validation workspace for ${proposalId} under ${result.noWorkspaceUnder}`);
   if (result.disposeError) console.error(`Warning: ${result.disposeError}`);
