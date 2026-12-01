@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -37,6 +37,10 @@ describe('sandboxName', () => {
     assert.ok(name.startsWith('jbrestel_sbx_'));
     assert.match(name, /_[0-9a-f]{8}$/);
     assert.equal(name.slice(-8), sandboxName('jbrestel', 'x'.repeat(100)).slice(-8));
+  });
+
+  it('throws when the user prefix alone exceeds the limit', () => {
+    assert.throws(() => sandboxName('a'.repeat(60), 'x'), /60 characters.*63/);
   });
 
   it('always yields a valid sandbox name', () => {
@@ -91,5 +95,16 @@ describe('writeSandboxGusConfig', () => {
     writeSandboxGusConfig(src, dest, 'j_sbx_a_x');
     assert.equal(statSync(dest).mode & 0o777, 0o600);
     assert.match(readFileSync(dest, 'utf8'), /dbname=j_sbx_a_x;/);
+  });
+
+  it('keeps mode 0600 when overwriting a looser existing file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sbx-'));
+    const src = join(dir, 'src.config');
+    const dest = join(dir, 'gus.config');
+    writeFileSync(src, TEMPLATE);
+    writeFileSync(dest, 'old', { mode: 0o644 });
+    writeSandboxGusConfig(src, dest, 'j_sbx_a_x');
+    assert.equal(statSync(dest).mode & 0o777, 0o600);
+    assert.deepEqual(readdirSync(dir).sort(), ['gus.config', 'src.config']);
   });
 });

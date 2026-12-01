@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const MAX_NAME_LENGTH = 63;
@@ -18,8 +18,13 @@ export function sandboxName(user, proposalId) {
   if (owner === '' || /^[0-9]/.test(owner)) owner = `u${owner}`;
   const hash = createHash('sha256').update(String(proposalId)).digest('hex').slice(0, 8);
   const fixed = `${owner}_sbx_`.length + `_${hash}`.length;
-  const id = clean(proposalId).slice(0, Math.max(0, MAX_NAME_LENGTH - fixed));
-  return `${owner}_sbx_${id}_${hash}`;
+  if (fixed > MAX_NAME_LENGTH) {
+    throw new Error(`Sandbox user prefix is ${owner.length} characters; the name limit is ${MAX_NAME_LENGTH} bytes`);
+  }
+  const id = clean(proposalId).slice(0, MAX_NAME_LENGTH - fixed);
+  const name = `${owner}_sbx_${id}_${hash}`;
+  if (!isSandboxName(name)) throw new Error(`Cannot build a valid sandbox name (${name.length} bytes)`);
+  return name;
 }
 
 export function isSandboxName(name) {
@@ -45,6 +50,10 @@ export function writeSandboxGusConfig(sourcePath, destPath, database) {
   const text = sandboxGusConfigText(readFileSync(sourcePath, 'utf8'), database, sourcePath);
   mkdirSync(dirname(destPath), { recursive: true });
   const temp = `${destPath}.tmp-${process.pid}`;
-  writeFileSync(temp, text, { mode: 0o600 });
-  renameSync(temp, destPath);
+  try {
+    writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
+    renameSync(temp, destPath);
+  } finally {
+    rmSync(temp, { force: true });
+  }
 }
