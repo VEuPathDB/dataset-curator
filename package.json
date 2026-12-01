@@ -896,6 +896,20 @@
     ],
     "scripts/genome/trial/steps.js": [
       "verify-genome"
+    ],
+    "scripts/lib/sandbox-db.js": [
+      "verify-genome",
+      "load-proposals"
+    ],
+    "scripts/lib/tools/sandboxAdmin.pl": [
+      "verify-genome",
+      "load-proposals"
+    ],
+    "scripts/dataset-types/sandboxes.js": [
+      "load-proposals",
+      "verify-bulk-rnaseq",
+      "verify-genome",
+      "verify-functional-update"
     ]
   }
 }

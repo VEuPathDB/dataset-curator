@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -30,4 +30,52 @@ test('a carried module loads', async () => {
   const loader = await import(`${pathToFileURL(importer).href}?ok`);
   assert.equal((await loadLazy(loader.load, pathToFileURL(importer).href, 'dataset type x')).v, 7);
   rmSync(dir, { recursive: true, force: true });
+});
+
+const SANDBOX_DB = 'j_sbx_p_0123abcd';
+const IMAGE_JSON = JSON.stringify([{ Id: 'sha256:1', Config: { Env: ['GUS_HOME=/gus'], Labels: {} } }]);
+
+function genomeWorkspace(trial) {
+  const root = mkdtempSync(join(tmpdir(), 'sbx-reg-'));
+  const typeDir = join(root, 'annotated-genome-validation');
+  mkdirSync(join(typeDir, 'proposals', 'P', 'preprocess', 'trial'), { recursive: true });
+  writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox: { image: 'img:1', gusConfig: '/abs/gus.config', template: 't' } }));
+  if (trial) writeFileSync(join(typeDir, 'proposals', 'P', 'preprocess', 'trial', 'trial.json'), JSON.stringify(trial));
+  return root;
+}
+
+test('a type without a sandbox neither applies nor loads sandbox-db', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  const calls = [];
+  const disposal = sandboxDisposal({ root: '/nowhere', proposalId: 'P', exec: (...a) => calls.push(a) });
+  assert.equal(disposal.applies('bulk-rnaseq'), false);
+  assert.equal(disposal.recorded('bulk-rnaseq'), null);
+  assert.equal(await disposal.drop('bulk-rnaseq'), null);
+  assert.deepEqual(calls, []);
+});
+
+test('recorded reads the sandbox database from trial.json, null without a record or sandbox', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  const withRecord = sandboxDisposal({ root: genomeWorkspace({ sandbox: { database: SANDBOX_DB } }), proposalId: 'P' });
+  assert.equal(withRecord.applies('genome-assembly'), true);
+  assert.equal(withRecord.recorded('genome-assembly'), SANDBOX_DB);
+  assert.equal(sandboxDisposal({ root: genomeWorkspace(null), proposalId: 'P' }).recorded('genome-assembly'), null);
+  assert.equal(sandboxDisposal({ root: genomeWorkspace({}), proposalId: 'P' }).recorded('genome-assembly'), null);
+});
+
+test('drop calls sandboxAdmin drop for the recorded database and returns its name', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  const calls = [];
+  const exec = (cmd, args) => { calls.push(args); return args[0] === 'image' ? IMAGE_JSON : 'dropped\n'; };
+  const disposal = sandboxDisposal({ root: genomeWorkspace({ sandbox: { database: SANDBOX_DB } }), proposalId: 'P', exec });
+  assert.equal(await disposal.drop('genome-assembly'), SANDBOX_DB);
+  assert.deepEqual(calls.at(-1).slice(-3), ['drop', SANDBOX_DB, 'P']);
+});
+
+test('drop with nothing recorded returns null and runs nothing', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  const calls = [];
+  const disposal = sandboxDisposal({ root: genomeWorkspace(null), proposalId: 'P', exec: (...a) => calls.push(a) });
+  assert.equal(await disposal.drop('genome-assembly'), null);
+  assert.deepEqual(calls, []);
 });
