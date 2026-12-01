@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
 import { FUNCTIONAL_GFF3, functionalWorkDir } from './genome-functional-helpers.js';
 import { CM, fakeApiCommonData, fetchedWorkDir, gffLine, perlMissing, tempDir, writeRecipe } from './genome-helpers.js';
 
@@ -53,25 +52,29 @@ test('survey, build and finalize run from the command line', { skip: perlMissing
   assert.match(r.stdout, /^Wrote .*genome-build\.json$/m);
 });
 
-test('trial takes --image, --gusConfig, --taxonId and --keep, or --undo in place of the last two', () => {
+test('trial takes --taxonId, or --undo; the sandbox replaces --image, --gusConfig and --keep', () => {
   const dir = tempDir('cli-');
-  let r = cli('trial', '--workDir', dir, '--undo', '--keep');
+  let r = cli('trial', '--workDir', dir, '--undo', '--taxonId', '284813');
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /trial --undo takes no --keep or --taxonId\.\nUsage:/);
-  r = cli('trial', '--workDir', dir, '--undo', '--taxonId', '284813');
-  assert.match(r.stderr, /trial --undo takes no --keep or --taxonId\.\nUsage:/);
+  assert.match(r.stderr, /trial --undo takes no --taxonId\.\nUsage:/);
+  for (const retired of [['--image', 'x'], ['--gusConfig', 'x'], ['--keep']]) {
+    r = cli('trial', '--workDir', dir, '--taxonId', '284813', ...retired);
+    assert.equal(r.status, 1, retired[0]);
+    assert.match(r.stderr, new RegExp(`trial does not take ${retired[0]}\\.\\nUsage:`));
+  }
   r = cli('fetch', 'GCA_000000001.1', '--workDir', dir, '--image', 'gus_isf:local');
   assert.match(r.stderr, /fetch does not take --image\.\nUsage:/);
   r = cli('trial', '--workDir', dir);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^Error: trial: --image: is required\nNext: pass --image/);
-  r = cli('trial', '--workDir', dir, '--image', 'gus_isf:local', '--gusConfig', join(dir, 'gus.config'), '--taxonId', '284813');
-  assert.match(r.stderr, /^Error: trial: .*gus\.config: is missing/);
-  r = cli('trial', '--workDir', dir, '--image', 'gus_isf:local', '--gusConfig', CLI, '--taxonId', 'ecun');
   assert.match(r.stderr, /^Error: trial: --taxonId: must be an NCBI taxon id/);
-  r = cli('trial', '--workDir', dir, '--image', 'gus_isf:local', '--gusConfig', CLI, '--undo');
-  assert.match(r.stderr, /^Error: trial: .*trial\.json: is missing; there is nothing to undo/);
-  assert.match(cli().stderr, /node genome-pipeline\.js trial --workDir <dir> --image <name> --gusConfig <file> --undo/);
+  r = cli('trial', '--workDir', dir, '--taxonId', '284813');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^Error: trial: .*: is not a proposal work area/);
+  r = cli('trial', '--workDir', dir, '--undo');
+  assert.match(r.stderr, /^Error: trial: .*: is not a proposal work area/);
+  assert.match(cli().stderr, /node genome-pipeline\.js trial --workDir <dir> --taxonId <ncbi taxon id>\n/);
+  assert.match(cli().stderr, /node genome-pipeline\.js trial --workDir <dir> --undo/);
+  assert.doesNotMatch(cli().stderr, /--gusConfig|--keep|--image/);
 });
 
 test('functional takes only --workDir, prints a line per dataset, and exits 1 on an error finding', () => {

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { openVerifyWorkspace, openLoadWorkspace, verifyWorkspaceDisposal, resetLoadWorkspaces, openDeliveryDir, deliveryReader, removeDeliveries } from '../shared/scripts/lib/validation-workspace.js';
+import { openVerifyWorkspace, openLoadWorkspace, verifyWorkspaceDisposal, resetLoadWorkspaces, openDeliveryDir, deliveryReader, removeDeliveries, workAreaContext, workAreaOf } from '../shared/scripts/lib/validation-workspace.js';
 import { DATASET_TYPES, initToolRemote, advanceRemote, validationRoot, commitIn, headOf, branchOf } from './helpers.js';
 
 test('each dataset type names its validation workspace directory', () => {
@@ -413,3 +413,14 @@ for (const suffix of ['.next', '.old']) {
     assert.ok(existsSync(join(leftover, 'workspace')));
   });
 }
+
+test('workAreaContext inverts workAreaOf', () => {
+  const typeDir = join(tmpdir(), 'root', 'annotated-genome-validation');
+  assert.deepEqual(workAreaContext(workAreaOf(typeDir, 'P')), { root: join(tmpdir(), 'root'), typeDir, proposalId: 'P' });
+});
+
+test('workAreaContext refuses a directory that is not a proposal work area', () => {
+  assert.throws(() => workAreaContext('/tmp/x'), /\/tmp\/x is not a proposal work area/);
+  assert.throws(() => workAreaContext('/r/unknown-validation/proposals/P/preprocess'), /not a proposal work area/);
+  assert.throws(() => workAreaContext('/r/annotated-genome-validation/proposals/P/other'), /not a proposal work area/);
+});

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, resolve, dirname, delimiter } from 'node:path';
+import { basename, join, resolve, dirname, delimiter } from 'node:path';
 import { defaultExec, failureOutput } from './tools/exec.js';
 import { readEnvJson, ASK } from './validation-env.js';
 import { validationWorkspaceFor, validationWorkspaceNames } from '../dataset-types/validators.js';
@@ -283,6 +283,17 @@ export const DELIVERY_RECORD = 'delivery.json';
 
 /** Where preprocessing writes for a proposal; prepare-delivery copies a type's preprocessedFiles from here. */
 export const workAreaOf = (typeDir, proposalId) => join(typeDir, 'proposals', proposalId, 'preprocess');
+
+/** The inverse of workAreaOf: { root, typeDir, proposalId } for <root>/<validation workspace>/proposals/<id>/preprocess. */
+export function workAreaContext(workDir) {
+  const proposalDir = dirname(resolve(workDir));
+  const proposalId = basename(proposalDir);
+  const typeDir = dirname(dirname(proposalDir));
+  const isWorkArea = basename(resolve(workDir)) === 'preprocess' && basename(dirname(proposalDir)) === 'proposals'
+    && validationWorkspaceNames().includes(basename(typeDir)) && !badProposalId(proposalId);
+  if (!isWorkArea) throw new Error(`${workDir} is not a proposal work area (<root>/<validation workspace>/proposals/<id>/preprocess)`);
+  return { root: dirname(typeDir), typeDir, proposalId };
+}
 
 /** <type dir>/delivery/<proposalId>/ and the env.json hosts prepare-delivery needs; throws naming what is missing. */
 export function openDeliveryDir({ root, datasetType, proposalId }) {

@@ -8,17 +8,17 @@ import {
 } from '../shared/scripts/genome/trial/model-image.js';
 import { PipelineError, sha256, sha256File } from '../shared/scripts/genome/workdir.js';
 import { tempDir } from './genome-helpers.js';
-import { DATABASE, fakeDocker, GUS_HOME, IMAGE, IMAGE_ID, INSPECT_BASE, modelInspect, SELECTS, USER } from './genome-trial-helpers.js';
+import { fakeDocker, GUS_HOME, IMAGE, IMAGE_ID, INSPECT_BASE, modelInspect, SELECTS, TEMPLATE, USER } from './genome-trial-helpers.js';
 
 const TABLES = '1\tAlgorithm\t1\n2\tAlgorithmImplementation\t1\n56\tExternalNASequence\t3';
 const COLUMNS = 'core\talgorithm\talgorithm_id\tinteger\ncore\talgorithm\tname\tcharacter varying\ndots\tnafeatureimp\tna_feature_id\tbigint';
 const FINGERPRINT = sha256(`${TABLES}\n--columns--\n${COLUMNS}`);
-const TAG = `gus_isf-model:unidb_shu_m-${FINGERPRINT.slice(0, 12)}`;
+const TAG = `gus_isf-model:${TEMPLATE}-${FINGERPRINT.slice(0, 12)}`;
 const SUFFIX = 'a1b2c3d4';
 const CONTAINER = `gus_isf-model-build-${FINGERPRINT.slice(0, 12)}-${SUFFIX}`;
 const baseCtx = () => ({ workDir: tempDir('trial-work-'), image: IMAGE, gusHome: GUS_HOME, gusConfig: '/home/me/gus.config', user: USER });
 const logOf = (ctx) => join(ctx.workDir, 'trial/logs/modelImage.log');
-const ensure = (docker, ctx, options = {}) => ensureModelImage(ctx, DATABASE, { exec: docker.exec, logPath: logOf(ctx), suffix: SUFFIX, ...options });
+const ensure = (docker, ctx, options = {}) => ensureModelImage(ctx, TEMPLATE, { exec: docker.exec, logPath: logOf(ctx), suffix: SUFFIX, ...options });
 const currentLabels = () => ({ [SELECT_ROWS_LABEL]: sha256File(SELECT_ROWS_SCRIPT), [BASE_IMAGE_LABEL]: IMAGE_ID });
 
 test('schemaFingerprint hashes the tables in id order and the GUS schemas columns', () => {
@@ -35,8 +35,9 @@ test('schemaFingerprint throws when either query returned no rows', () => {
   assert.throws(() => schemaFingerprint(tables, []), PipelineError);
 });
 
-test('modelTag lower-cases the database name for Docker and keeps 12 characters of the fingerprint', () => {
-  assert.equal(modelTag('UniDB_shu_m', FINGERPRINT), TAG);
+test('modelTag names the template, lower-cased for Docker, and keeps 12 characters of the fingerprint', () => {
+  assert.equal(modelTag(TEMPLATE, FINGERPRINT), TAG);
+  assert.equal(modelTag('UniDB_shu_m', 'abcdef0123456789'), 'gus_isf-model:unidb_shu_m-abcdef012345');
   assert.equal(modelTag('My DB!', 'abcdef0123456789'), 'gus_isf-model:my_db_-abcdef012345');
 });
 
@@ -74,7 +75,7 @@ test('a missing model image is generated in the base image with bld GUS/Model, l
 test('the build container name carries a random suffix unless one is given', () => {
   const docker = fakeDocker();
   const ctx = baseCtx();
-  ensureModelImage(ctx, DATABASE, { exec: docker.exec, logPath: logOf(ctx) });
+  ensureModelImage(ctx, TEMPLATE, { exec: docker.exec, logPath: logOf(ctx) });
   const name = docker.calls.find((c) => c.args[0] === 'run' && c.args[1] === '--name').args[2];
   assert.match(name, new RegExp(`^gus_isf-model-build-${FINGERPRINT.slice(0, 12)}-[0-9a-f]{8}$`));
   assert.notEqual(name, CONTAINER);

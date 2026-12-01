@@ -7,32 +7,23 @@ import {
   takenSourceIdsSql
 } from '../shared/scripts/genome/commands/trial.js';
 import { PipelineError } from '../shared/scripts/genome/workdir.js';
-import { tempDir } from './genome-helpers.js';
 import {
-  ACCESSION, DATABASE, fakeDocker, GUS_HOME, IMAGE, IMAGE_ID, MAP_IN_IMAGE, ORGANELLE, PRIMARY, RELEASE, RELEASES_LOADED, TAXON_ID, trialBuild,
-  trialDb, trialWorkDir, USER
+  ACCESSION, fakeDocker, GUS_HOME, IMAGE, IMAGE_ID, MAP_IN_IMAGE, ORGANELLE, PRIMARY, RELEASE, RELEASES_LOADED, SANDBOX, TAXON_ID, TEMPLATE,
+  trialBuild, trialDb, trialWorkDir, USER
 } from './genome-trial-helpers.js';
 
 const names = [trialDb(PRIMARY), trialDb(ORGANELLE)];
 const ctxOf = ({ workDir, gusConfig }) => contextOf({ workDir, image: IMAGE, gusConfig, user: USER }, GUS_HOME);
 const refuses = (fn, problem) => assert.throws(fn, (e) => e instanceof PipelineError && (problem instanceof RegExp ? problem.test(e.problem) : e.problem === problem));
 const preflight = (ctx, docker, extra = {}) =>
-  preflightReferenceData(ctx, { database: DATABASE, accession: ACCESSION, taxonId: TAXON_ID, names, release: RELEASE, fresh: true, ...extra }, { exec: docker.exec });
+  preflightReferenceData(ctx, {
+    database: SANDBOX, template: TEMPLATE, accession: ACCESSION, taxonId: TAXON_ID, names, release: RELEASE, fresh: true, ...extra
+  }, { exec: docker.exec });
+const DIRTY = `template ${TEMPLATE} is not clean`;
 
-test('checkTrialOptions needs an image, an existing gus.config file and, except for --undo, a taxon ID', () => {
-  const { gusConfig } = trialWorkDir();
-  refuses(() => checkTrialOptions({ gusConfig, taxonId: TAXON_ID }), 'is required');
-  refuses(() => checkTrialOptions({ image: IMAGE, taxonId: TAXON_ID }), 'is required');
-  refuses(() => checkTrialOptions({ image: IMAGE, gusConfig: '/nowhere/gus.config', taxonId: TAXON_ID }), 'is missing');
-  for (const taxonId of [undefined, Number.NaN, 0, 2.5]) refuses(() => checkTrialOptions({ image: IMAGE, gusConfig, taxonId }), 'must be an NCBI taxon id');
-  checkTrialOptions({ image: IMAGE, gusConfig, taxonId: TAXON_ID });
-  checkTrialOptions({ image: IMAGE, gusConfig }, { undo: true });
-});
-
-test('a gus.config that is a directory is refused before any docker run, since Docker would create an empty one', () => {
-  const directory = tempDir('trial-config-dir-');
-  refuses(() => checkTrialOptions({ image: IMAGE, gusConfig: directory, taxonId: TAXON_ID }), 'is not a file');
-  refuses(() => checkTrialOptions({ image: IMAGE, gusConfig: directory }, { undo: true }), 'is not a file');
+test('checkTrialOptions needs an NCBI taxon ID', () => {
+  for (const taxonId of [undefined, Number.NaN, 0, 2.5]) refuses(() => checkTrialOptions({ taxonId }), 'must be an NCBI taxon id');
+  checkTrialOptions({ taxonId: TAXON_ID });
 });
 
 test('imageInfo refuses an image that is not local or sets no GUS_HOME', () => {
@@ -50,12 +41,10 @@ test('checkImageMap refuses an image whose ISF map differs from the one genome-b
     'differs from the ISF map genome-build.json was built against');
 });
 
-test('currentDatabase asks the database its name and refuses one other than expected', () => {
+test('currentDatabase asks the database its name and refuses one other than the sandbox', () => {
   const ctx = ctxOf(trialWorkDir());
-  assert.equal(currentDatabase(ctx, null, { exec: fakeDocker().exec }), DATABASE);
-  assert.equal(currentDatabase(ctx, DATABASE, { exec: fakeDocker().exec }), DATABASE);
-  refuses(() => currentDatabase(ctx, DATABASE, { exec: fakeDocker({ selects: { database: 'name\nother_db\n' } }).exec }),
-    'names database other_db, but the trial loaded into UniDB_shu_m');
+  assert.equal(currentDatabase(ctx, TEMPLATE, { exec: fakeDocker().exec }), TEMPLATE);
+  refuses(() => currentDatabase(ctx, SANDBOX, { exec: fakeDocker().exec }), `names database ${TEMPLATE}, not the sandbox ${SANDBOX}`);
 });
 
 test('preflightReferenceData passes with SO_RSRC, the taxon and its genetic code, and nothing left from an earlier trial', () => {
@@ -71,7 +60,7 @@ test('preflightReferenceData refuses missing reference data', () => {
   refuses(run({ soRelease: 'n\n0\n' }), 'has no SO_RSRC release');
   refuses(run({ taxon: 'taxon_id\tgenetic_code_id\tcodes\n' }), 'has no sres.taxon row for NCBI taxon 284813');
   refuses(run({ taxon: 'taxon_id\tgenetic_code_id\tcodes\n91245\t\\N\t0\n' }), 'has no genetic code for NCBI taxon 284813');
-  refuses(run({ releases: RELEASES_LOADED }), new RegExp(`^already has release ${RELEASE} of ${trialDb(PRIMARY)}`));
+  refuses(run({ releases: RELEASES_LOADED }), new RegExp(`^already has release ${RELEASE} of ${trialDb(PRIMARY)}.*: ${DIRTY}`));
 });
 
 test('leftoverDatabasesSql compares a prefix literally, so _ and % are never wildcards', () => {
@@ -86,11 +75,12 @@ test('leftoverDatabasesSql compares a prefix literally, so _ and % are never wil
   assert.ok(leftoverDatabasesSql("GCA_0'1").includes("= 'curatorTrial_GCA_0''1_'"));
 });
 
-test('a fresh preflight refuses a leftover trial database of this accession, even with no release row', () => {
+test('a leftover trial database in a fresh sandbox means the template is not clean, even with no release row', () => {
   const leftover = `name\n${trialDb(PRIMARY)}\n`;
   const docker = fakeDocker({ selects: { leftoverDatabases: leftover } });
   assert.throws(() => preflight(ctxOf(trialWorkDir()), docker),
-    (e) => e instanceof PipelineError && e.problem.startsWith(`already has trial database ${trialDb(PRIMARY)}`) && /trial --undo/.test(e.next));
+    (e) => e instanceof PipelineError && e.problem.startsWith(`already has trial database ${trialDb(PRIMARY)}`) && e.message.includes(DIRTY)
+      && !/--undo/.test(e.next));
   assert.deepEqual(docker.queries(), ['soRelease', 'taxon', 'leftoverDatabases']);
 });
 
@@ -118,7 +108,7 @@ test('a fresh preflight refuses sequence IDs another load already holds, naming 
   const taken = 'source_id\tname\nCM000001.1\tcuratorTrial_ecunGB-M1_primary_genome_RSRC\nCM000003.1\t\\N\n';
   const docker = fakeDocker({ selects: { takenSourceIds: taken } });
   refuses(() => preflight(ctxOf(trialWorkDir()), docker, { sourceIds: ['CM000001.1', 'CM000003.1'] }),
-    "already has 2 of this genome's 2 sequence IDs (CM000001.1, CM000003.1) in curatorTrial_ecunGB-M1_primary_genome_RSRC, no external database");
+    `already has 2 of this genome's 2 sequence IDs (CM000001.1, CM000003.1) in curatorTrial_ecunGB-M1_primary_genome_RSRC, no external database: template ${TEMPLATE} already holds them`);
   assert.deepEqual(docker.queries(), ['soRelease', 'taxon', 'leftoverDatabases', 'releases', 'takenSourceIds']);
 });
 
