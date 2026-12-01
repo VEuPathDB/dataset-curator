@@ -161,9 +161,20 @@ describe('openSandboxEnv', () => {
   };
 
   it('returns the type dir and sandbox block', () => {
-    const sandbox = { image: 'gus_isf:local', gusConfig: '/abs/gus.config', template: 'unidb_rebuild02_isftest' };
+    const gusConfig = join(mkdtempSync(join(tmpdir(), 'sbx-cfg-')), 'gus.config');
+    writeFileSync(gusConfig, TEMPLATE);
+    const sandbox = { image: 'gus_isf:local', gusConfig, template: 'unidb_rebuild02_isftest' };
     const { root, typeDir } = workspace({ ...ENV, sandbox });
     assert.deepEqual(openSandboxEnv({ root, datasetType: 'genome-assembly' }), { typeDir, sandbox });
+  });
+
+  it('refuses a sandbox.gusConfig that is missing or not a file, naming env.json and the key', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sbx-cfg-'));
+    for (const gusConfig of [join(dir, 'absent.config'), dir]) {
+      const { root, typeDir } = workspace({ ...ENV, sandbox: { image: 'gus_isf:local', gusConfig, template: 't' } });
+      assert.throws(() => openSandboxEnv({ root, datasetType: 'genome-assembly' }),
+        (err) => err.message.includes(join(typeDir, 'env.json')) && err.message.includes('"sandbox.gusConfig"') && err.message.includes(gusConfig));
+    }
   });
 
   it('names env.json when there is no sandbox block', () => {
@@ -236,14 +247,38 @@ describe('ensureSandbox', () => {
     assert.equal(result.created, true);
   });
 
-  it('reports a template with open sessions and how to fix it', () => {
+  it('reports a template with open sessions and how to fix it, without a doubled prefix', () => {
     const { typeDir, sandbox } = setup();
-    const line = 'sandboxAdmin: template unidb_rebuild02_isftest has 1 open session(s)';
-    const { exec } = fakeExec({ istemplate: 't\n', drop: 'absent\n', create: () => { throw execError(`${line}\n`); } });
+    const line = 'template unidb_rebuild02_isftest has 1 open session(s)';
+    const { exec } = fakeExec({ istemplate: 't\n', drop: 'absent\n', create: () => { throw execError(`sandboxAdmin: ${line}\n`); } });
     assert.throws(
       () => ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: true, user: USER, exec, now: NOW }),
-      (err) => err.message.includes(line) && err.message.includes('close its sessions'),
+      (err) => err.message.startsWith(`sandbox create failed: ${line}`) && !err.message.includes('sandboxAdmin:') && err.message.includes('close its sessions'),
     );
+  });
+
+  it('validates the template gus.config before it runs anything, so no database is created', () => {
+    const { typeDir, sandbox } = setup();
+    writeFileSync(sandbox.gusConfig, 'dbVendor=Postgres\ndatabasePassword=SENTINEL\n');
+    const { exec, calls } = fakeExec({ list: '', istemplate: 't\n', drop: 'absent\n' });
+    for (const fresh of [true, false]) {
+      assert.throws(
+        () => ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh, user: USER, exec, now: NOW }),
+        (err) => err.message.includes(sandbox.gusConfig) && /dbiDsn/.test(err.message) && !err.message.includes('SENTINEL'),
+      );
+    }
+    assert.deepEqual(calls, []);
+  });
+
+  it('says docker could not start the container when docker itself fails (exit 125-127)', () => {
+    for (const status of [125, 126, 127]) {
+      const { typeDir, sandbox } = setup();
+      const { exec } = fakeExec({ list: () => { throw Object.assign(execError('docker: Error response from daemon: SENTINEL\n'), { status }); } });
+      assert.throws(
+        () => ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: false, user: USER, exec, now: NOW }),
+        (err) => err.message === 'sandbox list failed: docker could not start the sandbox admin container; check sandbox.image and sandbox.gusConfig',
+      );
+    }
   });
 
   it('never leaks what a failed connection printed', () => {

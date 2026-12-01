@@ -9,6 +9,12 @@ my $IDENTIFIER = qr/\A[A-Za-z_][A-Za-z0-9_]{0,62}\z/;
 
 sub fail { die 'sandboxAdmin: ' . join('', @_) =~ s/\s+/ /gr =~ s/\s+\z//r . "\n" }
 
+sub loadModule {
+  my ($module) = @_;
+  (my $file = "$module.pm") =~ s{::}{/}g;
+  eval { require $file; 1 } or fail("the image cannot load $module");
+}
+
 sub checkName {
   my ($name) = @_;
   fail("$name is not a sandbox name") unless defined $name && length($name) <= 63 && $name =~ $SANDBOX_NAME;
@@ -30,7 +36,7 @@ sub maintenanceDsn {
 sub decodeComment {
   my ($text) = @_;
   return undef unless defined $text;
-  require JSON::PP;
+  loadModule('JSON::PP');
   my $comment = eval { JSON::PP->new->decode($text) };
   return ref $comment eq 'HASH' && ($comment->{curator} // '') eq 'sandbox' ? $comment : undef;
 }
@@ -38,8 +44,8 @@ sub decodeComment {
 sub connectMaintenance {
   fail('GUS_HOME is not set') unless $ENV{GUS_HOME};
   unshift @INC, "$ENV{GUS_HOME}/lib/perl";
-  require DBI;
-  require GUS::Supported::GusConfig;
+  loadModule('DBI');
+  loadModule('GUS::Supported::GusConfig');
   my $config = eval { GUS::Supported::GusConfig->new() } or fail('could not read the mounted gus.config');
   my $dsn = maintenanceDsn($config->getDbiDsn());
   my $dbh = eval {
@@ -106,7 +112,7 @@ sub list {
   my ($dbh) = @_;
   my $rows = $dbh->selectall_arrayref(
     q{SELECT datname, shobj_description(oid, 'pg_database') FROM pg_database ORDER BY datname});
-  require JSON::PP;
+  loadModule('JSON::PP');
   my $json = JSON::PP->new->canonical;
   for my $row (@$rows) {
     my $comment = decodeComment($row->[1]);
@@ -126,6 +132,16 @@ sub main {
   my $spec = $ACTIONS{$action // ''} or fail('unknown action ', $action // '(none)');
   fail("$action takes $spec->{argc} argument(s)") unless @args == $spec->{argc};
   $spec->{check}->(@args);
+  # Anything not raised by fail() could hold the dsn or login, so it becomes a fixed line.
+  eval { runAction($action, $spec, @args); 1 } or do {
+    my $error = $@;
+    die $error if $error =~ /\AsandboxAdmin: /;
+    fail("$action failed unexpectedly");
+  };
+}
+
+sub runAction {
+  my ($action, $spec, @args) = @_;
   my $dbh = connectMaintenance();
   eval { $spec->{run}->($dbh, @args); 1 } or do {
     my $error = $@;

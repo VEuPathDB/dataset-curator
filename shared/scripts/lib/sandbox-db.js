@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,8 +52,13 @@ export function sandboxGusConfigPath(typeDir, proposalId) {
   return join(typeDir, 'proposals', proposalId, 'sandbox', 'gus.config');
 }
 
+const configTextFor = (sourcePath, database) => sandboxGusConfigText(readFileSync(sourcePath, 'utf8'), database, sourcePath);
+
 export function writeSandboxGusConfig(sourcePath, destPath, database) {
-  const text = sandboxGusConfigText(readFileSync(sourcePath, 'utf8'), database, sourcePath);
+  writeConfigText(configTextFor(sourcePath, database), destPath);
+}
+
+function writeConfigText(text, destPath) {
   mkdirSync(dirname(destPath), { recursive: true });
   const temp = `${destPath}.tmp-${process.pid}`;
   try {
@@ -67,6 +72,10 @@ export function writeSandboxGusConfig(sourcePath, destPath, database) {
 export const SANDBOX_ADMIN_SCRIPT = fileURLToPath(new URL('./tools/sandboxAdmin.pl', import.meta.url));
 export const SANDBOX_ADMIN_MOUNT = '/opt/curator/sandboxAdmin.pl';
 const REFUSED = "the database refused the connection; check the sandbox gus.config's server and login";
+const NO_CONTAINER = 'docker could not start the sandbox admin container; check sandbox.image and sandbox.gusConfig';
+// docker run exits 125 when the daemon refuses the run, 126/127 when the command cannot be invoked or found.
+const DOCKER_FAILURES = new Set([125, 126, 127]);
+const ADMIN_PREFIX = 'sandboxAdmin: ';
 const HINTS = [
   [/open session\(s\)/, 'close its sessions (psql, DBeaver, a running load) and run again'],
   [/session\(s\) connected to/, 'close those sessions and run again'],
@@ -77,10 +86,15 @@ export function openSandboxEnv({ root, datasetType }) {
   if (t.error) throw new Error(t.error);
   const env = readEnvJson(t.typeDir);
   if (env.error) throw new Error(env.error);
-  if (!env.values.sandbox) {
-    throw new Error(`${join(t.typeDir, ENV_FILENAME)} has no "sandbox" block; add { "image", "gusConfig", "template" }`);
-  }
+  const envPath = join(t.typeDir, ENV_FILENAME);
+  if (!env.values.sandbox) throw new Error(`${envPath} has no "sandbox" block; add { "image", "gusConfig", "template" }`);
+  const { gusConfig } = env.values.sandbox;
+  if (!isFile(gusConfig)) throw new Error(`${envPath}: "sandbox.gusConfig" names ${gusConfig}, which is not a file`);
   return { typeDir: t.typeDir, sandbox: env.values.sandbox };
+}
+
+function isFile(path) {
+  try { return statSync(path).isFile(); } catch { return false; }
 }
 
 function adminContext(sandbox, exec) {
@@ -102,8 +116,8 @@ function runAdmin({ sandbox, gusHome, exec }, action, ...args) {
     return exec('docker', dockerArgs);
   } catch (e) {
     if (e.code === 'ENOENT') throw new Error('docker is not on PATH; install Docker or put it on PATH');
-    const lines = String(e.stderr ?? '').split('\n').filter((line) => line.startsWith('sandboxAdmin:'));
-    const reason = lines.length ? lines.join('; ') : REFUSED;
+    const lines = String(e.stderr ?? '').split('\n').filter((line) => line.startsWith(ADMIN_PREFIX)).map((line) => line.slice(ADMIN_PREFIX.length));
+    const reason = lines.length ? lines.join('; ') : DOCKER_FAILURES.has(e.status) ? NO_CONTAINER : REFUSED;
     const hint = HINTS.find(([pattern]) => pattern.test(reason));
     throw new Error(`sandbox ${action} failed: ${reason}${hint ? `; ${hint[1]}` : ''}`);
   }
@@ -137,9 +151,10 @@ function checkTemplate(ctx) {
 export function ensureSandbox({ typeDir, sandbox, proposalId, fresh, user = userInfo().username, exec = defaultExec, now = () => new Date().toISOString() }) {
   const database = sandboxName(user, proposalId);
   const gusConfig = sandboxGusConfigPath(typeDir, proposalId);
+  const configText = configTextFor(sandbox.gusConfig, database);
   const ctx = adminContext(sandbox, exec);
   const done = (createdAt, created) => {
-    writeSandboxGusConfig(sandbox.gusConfig, gusConfig, database);
+    writeConfigText(configText, gusConfig);
     return { database, gusConfig, template: sandbox.template, createdAt, created };
   };
 

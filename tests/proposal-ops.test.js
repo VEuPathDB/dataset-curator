@@ -1963,7 +1963,8 @@ function sandboxRoot(t, trialText) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const typeDir = join(root, 'annotated-genome-validation');
   mkdirSync(join(typeDir, 'proposals/GCA_000001.1/preprocess/trial'), { recursive: true });
-  writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox: { image: 'img:1', gusConfig: '/abs/gus.config', template: 't' } }));
+  writeFileSync(join(typeDir, 'template.gus.config'), 'dbiDsn=dbi:Pg:dbname=t\n');
+  writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox: { image: 'img:1', gusConfig: join(typeDir, 'template.gus.config'), template: 't' } }));
   writeFileSync(join(typeDir, 'proposals/GCA_000001.1/preprocess/trial/trial.json'), trialText);
   return { root, record: join(typeDir, 'proposals/GCA_000001.1/preprocess/trial/trial.json'), work: join(typeDir, 'proposals/GCA_000001.1/preprocess') };
 }
