@@ -152,7 +152,7 @@ delivery record on the ticket and moves it to `Ready to load`. Genome assembly p
 Then
 `node scripts/mark-ready.js --workspace <root> <PROPOSAL> "<what was checked>"`
 (RNA-seq, DNA-seq and genome assemblies with dataset entries read the delivery record, so `--workspace` is required) or
-`node scripts/request-revision.js <PROPOSAL> "<reason>"`.
+`node scripts/request-revision.js [--workspace <root>] <PROPOSAL> "<reason>"` (genome assemblies on master require `--workspace`).
 
 ### Step 3: Dry run each Ready to load proposal again
 
