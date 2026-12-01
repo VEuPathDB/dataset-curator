@@ -114,13 +114,45 @@ Validation checks the shape (strings, an absolute path, a plain identifier for
 
 ### Naming
 
-`curator_sbx_<id>`, where `<id>` is the proposal id lowercased, with every
-character outside `[a-z0-9_]` replaced by `_`. If the name would exceed 63
-bytes, it is cut and an 8-hex-character hash of the full proposal id is
-appended. The proposal id itself is recorded in the database comment
-(`COMMENT ON DATABASE`) so a listing can map a sandbox back to its proposal
-without relying on the name alone. The module only drops databases whose name
-has the `curator_sbx_` prefix.
+`<user>_sbx_<id>_<hash>`:
+
+- `<user>`: the login name of whoever runs the skill (`os.userInfo().username`).
+- `<id>`: the proposal id.
+- `<hash>`: the first 8 hex characters of sha256 of the raw proposal id.
+
+`<user>` and `<id>` are each cleaned the same way:
+
+- lowercased;
+- every character outside `[a-z0-9]` replaced by `_`;
+- runs of `_` collapsed to one;
+- leading and trailing `_` trimmed.
+
+An empty cleaned user, or one that starts with a digit, gets a `u` prefix.
+
+The name may be lowercase and readable, but it is not trusted:
+
+- **Collisions.** Cleaning can map two ids to the same text (`GCA_1.2` and
+  `GCA_1_2`). The hash keeps them apart, so it is always appended, not only
+  on truncation.
+- **Length.** When the name would exceed 63 bytes, `<id>` is cut, never the
+  prefix or the hash.
+- **Quoting.** The name is checked against `^[a-z][a-z0-9_]{0,62}$` before
+  use, and is still double-quoted in SQL.
+
+The database comment (`COMMENT ON DATABASE`) records the raw proposal id, the
+creating user and the creation time. A listing uses it to map each sandbox back
+to its proposal without relying on the name.
+
+Each sandbox's name is recorded in the trial record. Disposal drops the name the
+record holds, so mark-ready run by a different loader drops the right database
+and doesn't recompute the name from its own user. The module drops a database
+only when:
+
+- its name has the form `<something>_sbx_<...>_<8 hex>`, and
+- its comment's proposal id matches the proposal being disposed.
+
+Orphan listing shows the caller's own sandboxes by default. A flag shows every
+user's.
 
 ### Sandbox gus.config
 
@@ -196,7 +228,7 @@ write to, and the skill created it. SKILL.md's "Never run `trial`" rule and the
 hand-off where the loader runs the trial are replaced: Claude runs it, then
 reports QA findings and the ID prompts as before. The rule that Claude never
 reads gus.config or credentials stays, and so does the rule that Claude writes
-to no database other than a `curator_sbx_` sandbox.
+to no database other than a sandbox the skill created (`<user>_sbx_…`).
 
 ### Disposal
 
