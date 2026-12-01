@@ -2,8 +2,8 @@
 /**
  * mark-ready.js - Records that a person verified a merged proposal: sets its
  * ticket to Ready to load, the only status load accepts, with an optional note,
- * then posts the delivery record and removes the proposal's validation
- * workspace (never its delivery/). Refuses first while a
+ * then posts the delivery record, drops the proposal's sandbox database when its
+ * type has one, and removes the proposal's validation workspace (never its delivery/). Refuses first while a
  * worktree there holds uncommitted or unpushed work, unless --discard-changes.
  *
  * Usage: node mark-ready.js [--workspace <root>] [--discard-changes] <proposal> ["<note>"]
@@ -14,6 +14,7 @@ import { createGit } from './lib/git-ops.js';
 import { createTicketClient } from './lib/ticket/index.js';
 import { markReady } from './lib/verification-ops.js';
 import { verifyWorkspaceDisposal, deliveryReader } from './lib/validation-workspace.js';
+import { sandboxDisposal } from './dataset-types/sandboxes.js';
 
 const USAGE = 'Usage: node mark-ready.js [--workspace <root>] [--discard-changes] <proposal> ["<note>"]';
 
@@ -28,10 +29,12 @@ async function main() {
   const ticket = createTicketClient(config);
   const workspace = values.workspace ? verifyWorkspaceDisposal({ root: values.workspace, proposalId, discardChanges: values['discard-changes'] }) : undefined;
   const delivery = values.workspace ? deliveryReader({ root: values.workspace, proposalId }) : undefined;
-  const result = await markReady({ git: createGit(config.repoPath), ticket, proposalId, note, workspace, delivery });
+  const sandbox = values.workspace ? sandboxDisposal({ root: values.workspace, proposalId }) : undefined;
+  const result = await markReady({ git: createGit(config.repoPath), ticket, proposalId, note, workspace, delivery, sandbox });
   if (result.notice) console.error(`Note: ${result.notice}`);
   if (result.report) console.log(`Report: ${result.report.verdict} (${Object.entries(result.report.tools).map(([n, v]) => `${n} ${v}`).join(', ')})`);
   console.log(`Ticket: ${result.ticket.url} (${ticket.statusOption('ready')})`);
+  if (result.droppedSandbox) console.log(`Dropped sandbox: ${result.droppedSandbox}`);
   if (result.disposed) console.log(`Removed: ${result.disposed}`);
   if (result.noWorkspaceUnder) console.error(`Note: no validation workspace for ${proposalId} under ${result.noWorkspaceUnder}`);
   if (result.disposeError) console.error(`Warning: ${result.disposeError}`);

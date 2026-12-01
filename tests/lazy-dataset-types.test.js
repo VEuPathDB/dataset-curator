@@ -79,3 +79,24 @@ test('drop with nothing recorded returns null and runs nothing', async () => {
   assert.equal(await disposal.drop('genome-assembly'), null);
   assert.deepEqual(calls, []);
 });
+
+test('recorded refuses a trial.json that is not a JSON object, naming the file', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  for (const [text, why] of [['{ not json', /is not valid JSON/], ['null', /is not a trial record/]]) {
+    const root = genomeWorkspace(null);
+    const file = join(root, 'annotated-genome-validation', 'proposals', 'P', 'preprocess', 'trial', 'trial.json');
+    writeFileSync(file, text);
+    const disposal = sandboxDisposal({ root, proposalId: 'P' });
+    assert.equal(disposal.recordPath('genome-assembly'), file);
+    assert.throws(() => disposal.recorded('genome-assembly'), (e) => e.constructor === Error && e.message.startsWith(file) && why.test(e.message));
+  }
+});
+
+test('workArea and recordPath name the proposal\'s preprocess area and its trial record', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  const root = genomeWorkspace(null);
+  const disposal = sandboxDisposal({ root, proposalId: 'P' });
+  const workArea = join(root, 'annotated-genome-validation', 'proposals', 'P', 'preprocess');
+  assert.equal(disposal.workArea('genome-assembly'), workArea);
+  assert.equal(disposal.recordPath('genome-assembly'), join(workArea, 'trial', 'trial.json'));
+});
