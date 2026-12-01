@@ -1,10 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  dropSandbox,
+  ensureSandbox,
   isSandboxName,
+  listSandboxes,
+  openSandboxEnv,
+  SANDBOX_ADMIN_MOUNT,
+  SANDBOX_ADMIN_SCRIPT,
   sandboxGusConfigPath,
   sandboxGusConfigText,
   sandboxName,
@@ -106,5 +112,198 @@ describe('writeSandboxGusConfig', () => {
     writeSandboxGusConfig(src, dest, 'j_sbx_a_x');
     assert.equal(statSync(dest).mode & 0o777, 0o600);
     assert.deepEqual(readdirSync(dir).sort(), ['gus.config', 'src.config']);
+  });
+});
+
+const GUS_HOME = '/gus';
+const NOW = () => '2026-12-01T00:00:00.000Z';
+const PROPOSAL = 'GCA_000091225.2';
+const USER = 'jbrestel';
+const DATABASE = sandboxName(USER, PROPOSAL);
+const IMAGE_JSON = JSON.stringify([{ Id: 'sha256:abc', Config: { Env: [`GUS_HOME=${GUS_HOME}`] } }]);
+
+function commentOf(proposalId, user) {
+  return JSON.stringify({ curator: 'sandbox', proposalId, user, createdAt: '2026-11-30T00:00:00.000Z' });
+}
+
+const execError = (stderr) => Object.assign(new Error('Command failed'), { status: 1, stdout: '', stderr });
+
+/** replies maps an action to stdout, or to a function that may throw. */
+function fakeExec(replies = {}) {
+  const calls = [];
+  const exec = (cmd, args) => {
+    calls.push({ cmd, args });
+    if (args[0] === 'image') return IMAGE_JSON;
+    const action = args[args.indexOf(SANDBOX_ADMIN_MOUNT) + 1];
+    const reply = replies[action] ?? '';
+    return typeof reply === 'function' ? reply(args) : reply;
+  };
+  return { exec, calls };
+}
+
+const actionOf = ({ args }) => (args[0] === 'image' ? 'inspect' : args[args.indexOf(SANDBOX_ADMIN_MOUNT) + 1]);
+
+function setup() {
+  const typeDir = mkdtempSync(join(tmpdir(), 'sbx-type-'));
+  const gusConfig = join(typeDir, 'template.gus.config');
+  writeFileSync(gusConfig, TEMPLATE);
+  return { typeDir, sandbox: { image: 'gus_isf:local', gusConfig, template: 'unidb_rebuild02_isftest' } };
+}
+
+describe('openSandboxEnv', () => {
+  const ENV = { schemaVersion: 2, repos: {}, executables: {} };
+  const workspace = (env) => {
+    const root = mkdtempSync(join(tmpdir(), 'sbx-root-'));
+    const typeDir = join(root, 'annotated-genome-validation');
+    mkdirSync(typeDir);
+    writeFileSync(join(typeDir, 'env.json'), JSON.stringify(env));
+    return { root, typeDir };
+  };
+
+  it('returns the type dir and sandbox block', () => {
+    const sandbox = { image: 'gus_isf:local', gusConfig: '/abs/gus.config', template: 'unidb_rebuild02_isftest' };
+    const { root, typeDir } = workspace({ ...ENV, sandbox });
+    assert.deepEqual(openSandboxEnv({ root, datasetType: 'genome-assembly' }), { typeDir, sandbox });
+  });
+
+  it('names env.json when there is no sandbox block', () => {
+    const { root, typeDir } = workspace(ENV);
+    assert.throws(() => openSandboxEnv({ root, datasetType: 'genome-assembly' }), (err) => err.message.includes(join(typeDir, 'env.json')) && /sandbox/.test(err.message));
+  });
+});
+
+describe('ensureSandbox', () => {
+  it('fresh: checks the template, drops any old sandbox, creates, and writes the gus.config', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec, calls } = fakeExec({ istemplate: 't\n', drop: 'absent\n', create: '' });
+    const result = ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: true, user: USER, exec, now: NOW });
+
+    assert.deepEqual(calls.map(actionOf), ['inspect', 'istemplate', 'drop', 'create']);
+    for (const { args } of calls.slice(1)) {
+      assert.equal(args[0], 'run');
+      assert.ok(args.join(' ').includes('--pull never'));
+      assert.ok(args.join(' ').includes('--network host'));
+      assert.ok(args.includes(`type=bind,src=${sandbox.gusConfig},dst=${GUS_HOME}/config/gus.config,readonly`));
+      assert.ok(args.includes(`type=bind,src=${SANDBOX_ADMIN_SCRIPT},dst=${SANDBOX_ADMIN_MOUNT},readonly`));
+    }
+    const create = calls[3].args.slice(calls[3].args.indexOf(SANDBOX_ADMIN_MOUNT) + 1);
+    assert.deepEqual(create.slice(0, 3), ['create', DATABASE, sandbox.template]);
+    assert.deepEqual(JSON.parse(create[3]), { curator: 'sandbox', proposalId: PROPOSAL, user: USER, createdAt: NOW() });
+    const drop = calls[2].args.slice(calls[2].args.indexOf(SANDBOX_ADMIN_MOUNT) + 1);
+    assert.deepEqual(drop, ['drop', DATABASE, PROPOSAL]);
+
+    const gusConfig = join(typeDir, 'proposals', PROPOSAL, 'sandbox', 'gus.config');
+    assert.deepEqual(result, { database: DATABASE, gusConfig, template: sandbox.template, createdAt: NOW(), created: true });
+    assert.match(readFileSync(gusConfig, 'utf8'), new RegExp(`dbname=${DATABASE};`));
+  });
+
+  it('refuses a template whose IS_TEMPLATE flag is off, without creating', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec, calls } = fakeExec({ istemplate: 'f\n' });
+    assert.throws(
+      () => ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: true, user: USER, exec, now: NOW }),
+      (err) => err.message.includes('IS_TEMPLATE true') && err.message.includes(sandbox.template),
+    );
+    assert.ok(!calls.map(actionOf).includes('create'));
+  });
+
+  it('refuses a missing template, naming it', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec, calls } = fakeExec({ istemplate: 'missing\n' });
+    assert.throws(
+      () => ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: true, user: USER, exec, now: NOW }),
+      (err) => err.message.includes(sandbox.template),
+    );
+    assert.ok(!calls.map(actionOf).includes('create'));
+  });
+
+  it('not fresh: reuses a listed sandbox', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec, calls } = fakeExec({ list: `${DATABASE}\t${commentOf(PROPOSAL, USER)}\n` });
+    const result = ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: false, user: USER, exec, now: NOW });
+    assert.ok(!calls.map(actionOf).includes('create'));
+    assert.ok(!calls.map(actionOf).includes('drop'));
+    assert.equal(result.created, false);
+    assert.equal(result.database, DATABASE);
+    assert.equal(result.createdAt, '2026-11-30T00:00:00.000Z');
+  });
+
+  it('not fresh: creates when none is listed', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec, calls } = fakeExec({ list: '', istemplate: 't\n' });
+    const result = ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: false, user: USER, exec, now: NOW });
+    assert.deepEqual(calls.map(actionOf), ['inspect', 'list', 'istemplate', 'create']);
+    assert.equal(result.created, true);
+  });
+
+  it('reports a template with open sessions and how to fix it', () => {
+    const { typeDir, sandbox } = setup();
+    const line = 'sandboxAdmin: template unidb_rebuild02_isftest has 1 open session(s)';
+    const { exec } = fakeExec({ istemplate: 't\n', drop: 'absent\n', create: () => { throw execError(`${line}\n`); } });
+    assert.throws(
+      () => ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: true, user: USER, exec, now: NOW }),
+      (err) => err.message.includes(line) && err.message.includes('close its sessions'),
+    );
+  });
+
+  it('never leaks what a failed connection printed', () => {
+    const { typeDir, sandbox } = setup();
+    writeFileSync(sandbox.gusConfig, TEMPLATE);
+    assert.ok(readFileSync(sandbox.gusConfig, 'utf8').includes('SENTINEL'));
+    const { exec } = fakeExec({ istemplate: () => { throw execError('DBI connect(dbname=postgres;host=h) failed: SENTINEL\nat line 3\n'); } });
+    assert.throws(
+      () => ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: true, user: USER, exec, now: NOW }),
+      (err) => !err.message.includes('SENTINEL') && !err.message.includes('dbname=')
+        && err.message.includes("the database refused the connection; check the sandbox gus.config's server and login"),
+    );
+  });
+});
+
+describe('dropSandbox', () => {
+  it('returns what the script printed', () => {
+    const { sandbox } = setup();
+    for (const out of ['absent', 'dropped']) {
+      const { exec, calls } = fakeExec({ drop: `${out}\n` });
+      assert.equal(dropSandbox({ sandbox, database: DATABASE, proposalId: PROPOSAL, exec }), out);
+      assert.deepEqual(calls.at(-1).args.slice(-3), ['drop', DATABASE, PROPOSAL]);
+    }
+  });
+
+  it('refuses a name that is not a sandbox before running anything', () => {
+    const { sandbox } = setup();
+    const { exec, calls } = fakeExec();
+    assert.throws(() => dropSandbox({ sandbox, database: 'unidb_rebuild02_isftest', proposalId: PROPOSAL, exec }), /unidb_rebuild02_isftest/);
+    assert.equal(calls.length, 0);
+  });
+
+  it('refuses unexpected output', () => {
+    const { sandbox } = setup();
+    const { exec } = fakeExec({ drop: 'maybe\n' });
+    assert.throws(() => dropSandbox({ sandbox, database: DATABASE, proposalId: PROPOSAL, exec }), /unexpected/);
+  });
+});
+
+describe('listSandboxes', () => {
+  const other = sandboxName('alice', 'P2');
+  const out = `${DATABASE}\t${commentOf(PROPOSAL, USER)}\n${other}\t${commentOf('P2', 'alice')}\n`;
+
+  it('keeps only the caller\'s sandboxes by default', () => {
+    const { sandbox } = setup();
+    const { exec } = fakeExec({ list: out });
+    assert.deepEqual(listSandboxes({ sandbox, user: USER, exec }), [
+      { database: DATABASE, proposalId: PROPOSAL, user: USER, createdAt: '2026-11-30T00:00:00.000Z' },
+    ]);
+  });
+
+  it('keeps every user\'s with allUsers', () => {
+    const { sandbox } = setup();
+    const { exec } = fakeExec({ list: out });
+    assert.deepEqual(listSandboxes({ sandbox, user: USER, allUsers: true, exec }).map((s) => s.database), [DATABASE, other]);
+  });
+
+  it('returns nothing for empty output', () => {
+    const { sandbox } = setup();
+    const { exec } = fakeExec({ list: '' });
+    assert.deepEqual(listSandboxes({ sandbox, user: USER, exec }), []);
   });
 });
