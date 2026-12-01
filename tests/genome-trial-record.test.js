@@ -110,6 +110,8 @@ test('a trial.json missing steps or another required field is refused: delete it
   }
   writeFileSync(path, JSON.stringify({ ...fresh(), sandbox: { ...SANDBOX_RECORD, database: 'unidb_rebuild02_isftest' } }));
   assert.throws(() => readTrialRecord(path), (e) => /malformed sandbox/.test(e.problem));
+  writeFileSync(path, JSON.stringify({ ...fresh(), sandbox: { database: SANDBOX, template: TEMPLATE } }));
+  assert.throws(() => readTrialRecord(path), (e) => /malformed sandbox/.test(e.problem));
   writeFileSync(path, JSON.stringify({ ...fresh(), steps: [{ kind: 'sequences' }] }));
   assert.throws(() => readTrialRecord(path), (e) => /malformed steps/.test(e.problem));
   writeFileSync(path, JSON.stringify({ ...fresh(), image: { name: 'x', digest: null } }));

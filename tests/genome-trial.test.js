@@ -438,12 +438,62 @@ test('resume with sandbox gone starts fresh', async () => {
   assert.ok(SANDBOX in docker.state.sandboxes);
 });
 
-test('a refused preflight writes nothing and runs no ga', async () => {
+test('a refused preflight runs no ga, but its record names the sandbox so trial --undo drops it', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker({ selects: { taxon: 'taxon_id\tgenetic_code_id\tcodes\n' } });
   await assert.rejects(trial(ctx, docker), /has no sres\.taxon row for NCBI taxon 284813/);
-  assert.equal(existsSync(join(ctx.workDir, 'trial')), false);
   assert.deepEqual(docker.gaCalls(), []);
+  const saved = readRecord(ctx.workDir);
+  assert.deepEqual([saved.sandbox.database, saved.steps, saved.result], [SANDBOX, [], 'incomplete']);
+  assert.deepEqual(await drop(ctx, docker), { dropped: SANDBOX });
+  assert.ok(!(SANDBOX in docker.state.sandboxes));
+});
+
+test('a record with no steps yet resumes in its sandbox but runs the fresh preflight again', async () => {
+  const ctx = trialWorkDir();
+  const good = SELECTS.taxon;
+  const docker = fakeDocker({ selects: { taxon: (sql, state) => (state.taxonLoaded ? good : (state.taxonLoaded = true, 'taxon_id\tgenetic_code_id\tcodes\n')) } });
+  await assert.rejects(trial(ctx, docker), /has no sres\.taxon row/);
+  const asked = docker.queries().length;
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.equal(restarted, null);
+  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list']);
+  assert.ok(['leftoverDatabases', 'releases', 'takenSourceIds'].every((q) => docker.queries().slice(asked).includes(q)));
+  assert.equal(record.result, 'passed');
+});
+
+test('a sandbox recreated under the same name since the trial loaded is not resumed', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trial(ctx, docker), /exited 255/);
+  docker.state.sandboxes[SANDBOX].createdAt = '2026-11-05T11:00:00.000Z';
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.equal(restarted, `sandbox ${SANDBOX} was created again at 2026-11-05T11:00:00.000Z; the trial loaded into the one created at ${START.toISOString()}`);
+  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list', ...FRESH_SANDBOX]);
+  assert.deepEqual(record.steps.map((s) => s.key), [...FORWARD, 'qa']);
+});
+
+test('a restart by another user drops the earlier sandbox of this proposal before creating its own', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker();
+  await trial(ctx, docker);
+  const { record, restarted } = await trialRun(ctx, docker, { sandboxUser: 'loader2' });
+  assert.equal(restarted, `trial already finished; dropped the earlier sandbox ${SANDBOX}`);
+  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list', 'drop', ...FRESH_SANDBOX]);
+  assert.ok(!(SANDBOX in docker.state.sandboxes));
+  assert.ok(record.sandbox.database in docker.state.sandboxes);
+  assert.ok(record.sandbox.database.startsWith('loader2_sbx_'));
+});
+
+test('a changed template starts fresh', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trial(ctx, docker), /exited 255/);
+  writeFileSync(join(ctx.typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox: { ...ctx.sandbox, template: 'other_template' } }));
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.equal(restarted, `template changed from ${TEMPLATE} to other_template`);
+  assert.equal(record.sandbox.template, 'other_template');
+  assert.equal(docker.state.createdFrom, 'other_template');
 });
 
 test('a leftover trial database in a fresh sandbox says the template is not clean, before any ga', async () => {

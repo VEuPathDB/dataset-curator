@@ -50,7 +50,7 @@ function missingField(record) {
     loaded: isObject(record.loaded),
     image: isObject(record.image) && typeof record.image.digest === 'string',
     sandbox: isObject(record.sandbox) && typeof record.sandbox.database === 'string' && record.sandbox.database === record.database
-      && typeof record.sandbox.template === 'string',
+      && typeof record.sandbox.template === 'string' && typeof record.sandbox.createdAt === 'string',
     release: typeof record.release === 'string',
     taxonId: record.taxonId != null,
     trialDatabases: isObject(record.trialDatabases),
