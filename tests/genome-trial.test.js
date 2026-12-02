@@ -593,7 +593,7 @@ test('QA runs scoped to the trial release and records only info findings for a c
   assert.equal(record.steps.at(-1).key, 'qa');
   assert.equal(record.steps.at(-1).status, 'done');
   assert.deepEqual(record.findings.map((f) => [f.check, f.severity]), [['isfTime', 'info'], ['isfProfile', 'info'], ['isfTime', 'info'], ['isfProfile', 'info']]);
-  assert.equal(record.findings[0].message, `isfPrint:${PRIMARY}: 1 s, 0.5 s per gene`);
+  assert.equal(record.findings[0].message, `isfPrint:${PRIMARY}: 1 s wall, 0.032 s in the database over 3 statements, 0.5 s per gene`);
   const genes = docker.calls.find((c) => c.input?.startsWith('-- trial:genes')).input;
   assert.match(genes, /IN \(501\)$/);
   assert.match(docker.calls.filter((c) => c.input?.startsWith('-- trial:releases')).at(-1).input, new RegExp(`IN \\('${trialDb(PRIMARY)}'\\)`));

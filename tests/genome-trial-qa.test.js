@@ -130,7 +130,16 @@ test('profileDiff ranks queries by calls and by total time over the ISF run', ()
   const diff = profileDiff('pg_stat_statements', parseTsv(statementsAt(1)), parseTsv(statementsAt(2)));
   const ontology = { query: 'select name, ontology_term_id from SRES.ontologyterm where external_database_release_id=$1', calls: 2, totalMs: 2 };
   const insert = { query: 'INSERT INTO DoTS.NAFeatureImp (na_feature_id, subclass_view) VALUES ($1, $2)', calls: 1, totalMs: 30 };
-  assert.deepEqual(diff, { source: 'pg_stat_statements', byCalls: [ontology, insert], byTotalTime: [insert, ontology] });
+  assert.deepEqual(diff, { source: 'pg_stat_statements', statements: 3, dbSeconds: 0.032, byCalls: [ontology, insert], byTotalTime: [insert, ontology] });
+});
+
+test('profileDiff totals cover every changed statement, not only the top rows', () => {
+  const many = (k) => 'queryid\tcalls\ttotal_exec_time\tquery\n'
+    + Array.from({ length: 12 }, (_, i) => `${i}\t${k * (i + 1)}\t${k * 10}\tq${i}`).join('\n') + '\n';
+  const diff = profileDiff('pg_stat_statements', parseTsv(many(1)), parseTsv(many(2)));
+  assert.equal(diff.byCalls.length, 10);
+  assert.equal(diff.statements, 78);
+  assert.equal(diff.dbSeconds, 0.12);
 });
 
 test('profileDiff falls back to scans and inserts per table, leaving out tables that did nothing of the kind', () => {
@@ -146,7 +155,7 @@ test('profileEntry adds seconds per gene; profileFindings reports time and the b
   assert.equal(profileEntry({ source: 'pg_stat_user_tables', byScans: [], byInserts: [] }, { seconds: 3, genes: 0 }).secondsPerGene, null);
   const findings = profileFindings({ [`isfPrint:${PRIMARY}`]: entry });
   assert.deepEqual(findings.map((f) => [f.check, f.severity, f.count]), [['isfTime', 'info', 1], ['isfProfile', 'info', 2]]);
-  assert.equal(findings[0].message, `isfPrint:${PRIMARY}: 1 s, 0.5 s per gene`);
+  assert.equal(findings[0].message, `isfPrint:${PRIMARY}: 1 s wall, 0.032 s in the database over 3 statements, 0.5 s per gene`);
   assert.equal(findings[1].sample[0], '30 ms in 1 calls: INSERT INTO DoTS.NAFeatureImp (na_feature_id, subclass_view) VALUES ($1, $2)');
   assert.equal(findings[1].message, `isfPrint:${PRIMARY}: busiest queries by total time (pg_stat_statements)`);
 });
