@@ -245,10 +245,9 @@ allowed set (`PUBLIC` excepted). `--exit-on-error` is the backstop.
 **Data the trial reads must be present.** After the restore, the build fails
 if any table in the configuration's `nonEmpty` list has no rows:
 `sres.taxon`, `sres.ontologyterm`, `sres.ontologyrelationship`,
-`sres.geneticcode`, and the `core.*` tables. Which `core.*` tables go in the
-list is decided from the first build: those with rows in the source. The list
-is written out explicitly so that review shows it. (Claude's call; a glob over
-`core.*` would fail on a table that is legitimately empty.)
+`sres.geneticcode`, and `core.*`. The glob covers every table in the `core`
+schema, because GUS needs them all (`core.projectinfo`, `core.groupinfo`, …).
+(John, 2026-12-02.) The failure names each empty table.
 
 **Not trimmed yet:** the `dots` data (2 GB, including `dots.aasequenceimp`,
 which the trial seq-scans) and `webready` (0.75 GB). These are candidates only
