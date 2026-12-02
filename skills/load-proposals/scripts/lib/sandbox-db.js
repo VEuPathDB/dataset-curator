@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,14 +88,26 @@ export function openSandboxEnv({ root, datasetType }) {
   const env = readEnvJson(t.typeDir);
   if (env.error) throw new Error(env.error);
   const envPath = join(t.typeDir, ENV_FILENAME);
-  if (!env.values.sandbox) throw new Error(`${envPath} has no "sandbox" block; add { "image", "gusConfig", "template" } and, if needed, "role"`);
-  const { gusConfig } = env.values.sandbox;
-  if (!isFile(gusConfig)) throw new Error(`${envPath}: "sandbox.gusConfig" names ${gusConfig}, which is not a file`);
+  if (!env.values.sandbox) throw new Error(`${envPath} has no "sandbox" block; add { "image", "templateImage" }`);
   return { typeDir: t.typeDir, sandbox: env.values.sandbox };
 }
 
-function isFile(path) {
-  try { return statSync(path).isFile(); } catch { return false; }
+export const TEMPLATE_LABEL = 'org.veupathdb.isf-template.';
+const TEMPLATE_LABEL_NAMES = ['database', 'login', 'gusUser', 'project'];
+const REBUILD_TEMPLATE = 'rebuild it with scripts/isf-template/buildIsfTemplateImage.bash';
+
+export function templateImageInfo(ref, { exec }) {
+  const info = inspectImage(ref, { exec });
+  if (!info) throw new Error(`Docker image ${ref} not found; build it with scripts/isf-template/buildIsfTemplateImage.bash, or fix "sandbox.templateImage" in env.json`);
+  const values = {};
+  for (const name of TEMPLATE_LABEL_NAMES) {
+    values[name] = info.labels[`${TEMPLATE_LABEL}${name}`];
+    if (!values[name]) throw new Error(`Docker image ${ref} has no label ${TEMPLATE_LABEL}${name}; ${REBUILD_TEMPLATE}`);
+  }
+  if (['gus_r', 'gus_w'].includes(values.login)) {
+    throw new Error(`Docker image ${ref} labels its login as ${values.login}; the login must be its own role, not gus_r or gus_w; ${REBUILD_TEMPLATE}`);
+  }
+  return { id: info.id, ...values };
 }
 
 function adminContext(sandbox, exec) {

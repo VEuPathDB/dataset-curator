@@ -14,6 +14,8 @@ import {
   sandboxGusConfigPath,
   sandboxGusConfigText,
   sandboxName,
+  TEMPLATE_LABEL,
+  templateImageInfo,
   writeSandboxGusConfig,
 } from '../shared/scripts/lib/sandbox-db.js';
 
@@ -161,26 +163,52 @@ describe('openSandboxEnv', () => {
   };
 
   it('returns the type dir and sandbox block', () => {
-    const gusConfig = join(mkdtempSync(join(tmpdir(), 'sbx-cfg-')), 'gus.config');
-    writeFileSync(gusConfig, TEMPLATE);
-    const sandbox = { image: 'gus_isf:local', gusConfig, template: 'unidb_rebuild02_isftest' };
+    const sandbox = { image: 'gus_isf:local', templateImage: 'isf-template:rebuild02' };
     const { root, typeDir } = workspace({ ...ENV, sandbox });
     assert.deepEqual(openSandboxEnv({ root, datasetType: 'genome-assembly' }), { typeDir, sandbox });
   });
 
-  it('refuses a sandbox.gusConfig that is missing or not a file, naming env.json and the key', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'sbx-cfg-'));
-    for (const gusConfig of [join(dir, 'absent.config'), dir]) {
-      const { root, typeDir } = workspace({ ...ENV, sandbox: { image: 'gus_isf:local', gusConfig, template: 't' } });
-      assert.throws(() => openSandboxEnv({ root, datasetType: 'genome-assembly' }),
-        (err) => err.message.includes(join(typeDir, 'env.json')) && err.message.includes('"sandbox.gusConfig"') && err.message.includes(gusConfig));
-    }
+  it('names env.json and the new shape when there is no sandbox block', () => {
+    const { root, typeDir } = workspace(ENV);
+    assert.throws(() => openSandboxEnv({ root, datasetType: 'genome-assembly' }),
+      (err) => err.message.includes(join(typeDir, 'env.json')) && err.message.includes('{ "image", "templateImage" }'));
+  });
+});
+
+describe('templateImageInfo', () => {
+  const labels = (over = {}) => ({
+    [`${TEMPLATE_LABEL}database`]: 'unidb', [`${TEMPLATE_LABEL}login`]: 'isf_user',
+    [`${TEMPLATE_LABEL}gusUser`]: 'gus_user', [`${TEMPLATE_LABEL}project`]: 'PlasmoDB', ...over,
+  });
+  const inspecting = (l) => () => JSON.stringify([{ Id: 'sha256:abc', Config: { Env: [], Labels: l } }]);
+  const REBUILD = 'rebuild it with scripts/isf-template/buildIsfTemplateImage.bash';
+
+  it('reads the four labels and the image id', () => {
+    assert.deepEqual(templateImageInfo('tpl:1', { exec: inspecting(labels()) }),
+      { id: 'sha256:abc', database: 'unidb', login: 'isf_user', gusUser: 'gus_user', project: 'PlasmoDB' });
   });
 
-  it('names env.json when there is no sandbox block', () => {
-    const { root, typeDir } = workspace(ENV);
-    assert.throws(() => openSandboxEnv({ root, datasetType: 'genome-assembly' }), (err) => err.message.includes(join(typeDir, 'env.json')) && /sandbox/.test(err.message));
+  it('refuses a missing image, naming the build script and env.json key', () => {
+    const exec = () => { throw Object.assign(new Error('x'), { stderr: 'Error: No such image: tpl:1' }); };
+    assert.throws(() => templateImageInfo('tpl:1', { exec }),
+      { message: 'Docker image tpl:1 not found; build it with scripts/isf-template/buildIsfTemplateImage.bash, or fix "sandbox.templateImage" in env.json' });
   });
+
+  for (const name of ['database', 'login', 'gusUser', 'project']) {
+    it(`refuses an image without the ${name} label`, () => {
+      const l = labels();
+      delete l[`${TEMPLATE_LABEL}${name}`];
+      assert.throws(() => templateImageInfo('tpl:1', { exec: inspecting(l) }),
+        { message: `Docker image tpl:1 has no label ${TEMPLATE_LABEL}${name}; ${REBUILD}` });
+    });
+  }
+
+  for (const login of ['gus_r', 'gus_w']) {
+    it(`refuses the shared login ${login}`, () => {
+      assert.throws(() => templateImageInfo('tpl:1', { exec: inspecting(labels({ [`${TEMPLATE_LABEL}login`]: login })) }),
+        { message: `Docker image tpl:1 labels its login as ${login}; the login must be its own role, not gus_r or gus_w; ${REBUILD}` });
+    });
+  }
 });
 
 describe('ensureSandbox', () => {
