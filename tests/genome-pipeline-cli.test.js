@@ -112,6 +112,8 @@ test('after a trial the CLI names the sandbox and how to connect to it, and neve
   assert.ok(lines.every((line) => !line.includes(FAKE_PASSWORD)));
   const restarted = trialLines({ ...result, restarted: 'trial already finished' }, ctx.workDir);
   assert.equal(restarted[2], 'Restarted: trial already finished');
+  const started = trialLines({ ...result, connect: { ...result.connect, started: { was: 'exited', port: 49999 } } }, ctx.workDir);
+  assert.deepEqual(started.slice(1, 3), [lines[1], `Started sandbox ${SANDBOX} again (it was exited); port 49999`]);
 });
 
 test('trial --undo reports the removed container, a legacy server sandbox, or that there was nothing', () => {

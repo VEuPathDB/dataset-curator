@@ -139,7 +139,7 @@ export function currentDatabase(ctx, expected, { exec }) {
 
 /**
  * The global rows the trial reads (SO, taxon, genetic code), and, for a fresh trial, no database, release or sequence an earlier load
- * left. A fresh sandbox is a copy of the template, so anything found there came from the template.
+ * left. A fresh sandbox is a new container of the template image, so anything found there came from the template.
  */
 export function preflightReferenceData(ctx, { database, templateImage, accession, taxonId, names, release, fresh, sourceIds = [] }, { exec }) {
   const select = (sql) => selectRows(ctx, sql, { exec, mounted: true });
@@ -442,7 +442,10 @@ function restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, 
   if (info.id !== previous.image.digest) return `image ${sandbox.image} is ${info.id}, not ${previous.image.digest} the trial started with`;
   const { container, createdAt } = previous.sandbox;
   if (previous.sandbox.templateImage !== template.id) return `template image changed from ${previous.sandbox.templateImage} to ${template.id}`;
-  if (previous.sandbox.host !== host) return `sandbox ${container} is on host ${previous.sandbox.host}, not this one`;
+  if (previous.sandbox.host !== host) {
+    const there = previous.sandbox.host;
+    return `sandbox ${container} is on host ${there}, not this one; it stays there until removed on ${there} (sandbox.js list, or docker rm -f -v ${container})`;
+  }
   if (previous.steps.length === 0) return `no step ran in ${container}; starting from a fresh container`;
   const listed = listedSandbox({ proposalId, exec }, container);
   if (!listed) return `sandbox ${container} no longer exists`;
@@ -456,7 +459,7 @@ function connectResumed(previous, { typeDir, proposalId, exec, sleep }) {
   const connected = asPipelineError('sandbox', SANDBOX_NEXT, () => connectSandbox({ typeDir, proposalId, container, exec, sleep }));
   if (connected.missing === 'container') return { reason: `sandbox ${container} no longer exists` };
   if (connected.missing === 'serviceFile') return { reason: `${sandboxFiles(typeDir, proposalId).serviceFile} is missing; the sandbox password cannot be recovered` };
-  return { files: connected.files };
+  return { files: connected.files, started: connected.started ? { was: connected.started, port: connected.port } : null };
 }
 
 /** A restart by another user makes a container of another name; the earlier one on this host, still this proposal's, is removed rather than orphaned. */
@@ -514,7 +517,8 @@ function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser, host, n
     database: record.sandbox.database, templateImage: record.sandbox.templateImageRef, accession: build.accession, taxonId,
     names: Object.values(record.trialDatabases), release: record.release, fresh: !resuming, sourceIds: resuming ? [] : fastaSourceIds(build, workDir)
   }, { exec });
-  return { record, ctx, restarted, connect: { container: record.sandbox.container, serviceFile: files.serviceFile } };
+  const started = resuming && connected.started ? { started: connected.started } : {};
+  return { record, ctx, restarted, connect: { container: record.sandbox.container, serviceFile: files.serviceFile, ...started } };
 }
 
 /** Loads into this proposal's sandbox container: resumed when it can be, otherwise a fresh one with `restarted` saying why. */

@@ -50,6 +50,7 @@ async function dropSandboxOf(sandbox, datasetType, ticketStatus) {
   try {
     return { sandboxDrop: await sandbox.drop(datasetType), dropFailure: null };
   } catch (e) {
+    if (e.containerResult) return { sandboxDrop: null, dropFailure: e.message };
     let recorded = null;
     try { recorded = sandbox.recorded(datasetType); } catch { recorded = null; }
     const name = recorded ?? `the sandbox named in ${sandbox.recordPath(datasetType)}`;

@@ -1,12 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listWithStatus, dropOrphan } from '../shared/scripts/sandbox.js';
+import { listWithStatus, dropOrphan, connectProposal } from '../shared/scripts/sandbox.js';
 import { sandboxName } from '../shared/scripts/lib/sandbox-db.js';
+import { sandboxFiles, serviceFileText } from '../shared/scripts/lib/sandbox-files.js';
 import { fakeContainers } from './sandbox-docker-fake.js';
 import { sandboxLabels } from './genome-trial-helpers.js';
 
@@ -137,5 +138,90 @@ describe('sandbox.js command line', () => {
     const r = run('--workspace', tmpdir(), '--type', 'genome-assembly', 'drop', '../x');
     assert.equal(r.status, 1);
     assert.match(r.stderr, /plain directory name/);
+  });
+});
+
+describe('connectProposal', () => {
+  const PASSWORD = 'PASSWORD-SENTINEL-connect';
+  function seeded(sandboxes, { serviceFile = true } = {}) {
+    const { typeDir } = setup(['A']);
+    const fake = docker(sandboxes);
+    if (serviceFile) {
+      const files = sandboxFiles(typeDir, 'A');
+      mkdirSync(files.dir, { recursive: true });
+      writeFileSync(files.serviceFile, serviceFileText({ service: sandboxName('bob', 'A'), port: 1, database: 'db', login: 'l', password: PASSWORD }));
+    }
+    return { typeDir, fake, serviceFile: sandboxFiles(typeDir, 'A').serviceFile };
+  }
+  const connect = ({ typeDir, fake }, over = {}) => connectProposal({ typeDir, proposalId: 'A', user: 'bob', exec: fake.exec, sleep: () => {}, ...over });
+
+  it('prints the Connect line for a running sandbox, without starting it', () => {
+    const ctx = seeded([['A', 'bob']]);
+    const out = connect(ctx);
+    assert.deepEqual(out, { ok: true, lines: [`Connect: PGSERVICEFILE=${ctx.serviceFile} psql "service=${sandboxName('bob', 'A')}"`] });
+    assert.ok(!ctx.fake.calls.some((c) => c.args[0] === 'start'));
+  });
+
+  it('starts an exited sandbox, rewrites its port and says so, never printing the password', () => {
+    const ctx = seeded([['A', 'bob', 'exited']]);
+    const out = connect(ctx);
+    const container = sandboxName('bob', 'A');
+    const { port } = ctx.fake.state.containers[container];
+    assert.deepEqual(out.lines, [`Connect: PGSERVICEFILE=${ctx.serviceFile} psql "service=${container}"`, `Started sandbox ${container} again (it was exited); port ${port}`]);
+    assert.equal(ctx.fake.state.containers[container].status, 'running');
+    assert.match(readFileSync(ctx.serviceFile, 'utf8'), new RegExp(`^port=${port}$`, 'm'));
+    assert.ok(out.lines.every((l) => !l.includes(PASSWORD)));
+  });
+
+  it('says why and to run trial again when the service file is gone', () => {
+    const ctx = seeded([['A', 'bob']], { serviceFile: false });
+    assert.deepEqual(connect(ctx), { ok: false, lines: [`${ctx.serviceFile} is missing; the sandbox password cannot be recovered`, 'Next: run trial again'] });
+  });
+
+  it('says why and to run trial again when the container goes between list and connect', () => {
+    const ctx = seeded([['A', 'bob']]);
+    const container = sandboxName('bob', 'A');
+    const exec = (cmd, args, opts) => {
+      if (args[0] === 'inspect' && args.includes('container')) delete ctx.fake.state.containers[container];
+      return ctx.fake.exec(cmd, args, opts);
+    };
+    assert.deepEqual(connect(ctx, { exec }), { ok: false, lines: [`sandbox ${container} no longer exists`, 'Next: run trial again'] });
+  });
+
+  it('finds another user\'s sandbox only with allUsers', () => {
+    const ctx = seeded([['A', 'amy']]);
+    assert.deepEqual(connect(ctx), { ok: false, lines: ['No sandbox listed for A for you (try --all-users)', 'Next: run trial again'] });
+    assert.equal(connect(ctx, { allUsers: true }).ok, true);
+  });
+
+  it('refuses a proposal with several sandboxes listed', () => {
+    const ctx = seeded([['A', 'bob'], ['A', 'amy']]);
+    assert.throws(() => connect(ctx, { allUsers: true }), /several sandboxes are listed for A/);
+    assert.ok(!ctx.fake.calls.some((c) => c.args[0] === 'start'));
+  });
+
+  it('rejects a bad proposal id before calling docker', () => {
+    const ctx = seeded([]);
+    assert.throws(() => connect(ctx, { proposalId: '../x' }), /plain directory name/);
+    assert.equal(ctx.fake.calls.length, 0);
+  });
+});
+
+describe('sandbox.js connect command line', () => {
+  const script = fileURLToPath(new URL('../shared/scripts/sandbox.js', import.meta.url));
+
+  it('refuses a bad id, and a root without the type directory, before calling docker', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sbx-cli-root-'));
+    const env = { ...process.env, PATH: mkdtempSync(join(tmpdir(), 'sbx-cli-path-')) };
+    const run = (...args) => spawnSync(process.execPath, [script, '--workspace', root, '--type', 'genome-assembly', ...args], { encoding: 'utf8', env });
+    let r = run('connect', '../x');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /plain directory name/);
+    r = run('connect', 'P');
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr.trim(), `Error: ${join(root, 'annotated-genome-validation')} does not exist; check --workspace`);
+    r = run('connect');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /sandbox\.js .* connect <proposalId>/);
   });
 });

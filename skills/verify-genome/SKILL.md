@@ -106,9 +106,9 @@ inspect it during review:
 node scripts/genome/genome-pipeline.js trial --workDir <work> --taxonId <taxon id>
 ```
 
-**`trial` is long-running.** Copying the template takes minutes and the ISF
-load can take a while. Run `trial` and `trial --undo` with the Bash tool's
-`run_in_background`, then wait for the exit notification; never in the
+**`trial` is long-running.** The ISF load can take a while. Run `trial` and
+`trial --undo` with the Bash tool's `run_in_background`, then wait for the exit
+notification; never in the
 foreground, where the timeout kills Node and leaves the container running and
 the lock behind. Never start a second `trial` for the proposal while one is
 running. If a run reports that a container `… is still running` or that
@@ -129,6 +129,9 @@ When `trial` finishes it prints two lines, then the steps and findings:
 Sandbox: <container> (<template image>, <short image ID>)
 Connect: PGSERVICEFILE=<abs path>/proposals/<PROPOSAL>/sandbox/pg_service.conf psql "service=<container>"
 ```
+
+A resume that had to start a stopped container adds `Started sandbox
+<container> again (it was <status>); port <port>` after them.
 
 Show the `Connect:` line to the data loader, who runs it to inspect the
 sandbox. **Never read `proposals/<PROPOSAL>/sandbox/pg_service.conf`** (it holds
@@ -155,7 +158,11 @@ user, created, `workspace` or `orphan`, `running` or `exited`) and marks
 orphans (those whose `proposals/<PROPOSAL>/` is gone). Run `node
 scripts/sandbox.js --workspace <root> --type genome-assembly drop <PROPOSAL>`
 only for a proposal id the data loader names, and add `--all-users` to it only
-when the data loader explicitly says to.
+when the data loader explicitly says to. After a reboot, run `node
+scripts/sandbox.js --workspace <root> --type genome-assembly connect
+<PROPOSAL>` to start the kept sandbox and print its `Connect:` line (and
+`Started sandbox <container> again (it was <status>); port <port>`). When it
+prints `Next: run trial again`, relay why and follow it.
 
 When the trial passes, run:
 
@@ -219,8 +226,9 @@ sha256s; prepare-delivery refuses a work area that changed since.
 prepare-delivery copies each entry's files from the work area into `final/`:
 the partition's `genome.fasta` (and `chromosomeMap.txt` for a chromosome
 primary), `genome.gff` and `transcriptInfoAndIds`, and each functional file.
-`delivery.json` records the pipeline records' sha256s, the trial's sandbox
-container, the template image's ID, the release and the generator version.
+`delivery.json` records the pipeline records' sha256s, the template database
+name (`database`), the template image digest (`templateImage`), the release and
+the generator version.
 
 ## After mark-ready
 

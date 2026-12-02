@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdirSync, existsSync, readFileSync, cpSync, readdirSync, statSync, mkdtempSync, rmSync, renameSync } from 'node:fs';
+import { chmodSync, writeFileSync, mkdirSync, existsSync, readFileSync, cpSync, readdirSync, statSync, mkdtempSync, rmSync, renameSync } from 'node:fs';
 import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -2054,6 +2054,22 @@ test('requestRevision removes the container and sandbox/ but keeps proposals/<id
   assert.deepEqual(docker.state.containers, {});
   assert.equal(existsSync(sandboxDir), false);
   assert.ok(existsSync(proposalDir) && existsSync(record));
+});
+
+test('requestRevision says the container was removed when only its sandbox/ could not be', async (t) => {
+  const { repo, git } = genomeOnMaster();
+  const { root, proposalDir, sandboxDir } = sandboxRoot(t, containerTrial());
+  const docker = aliceContainer();
+  chmodSync(proposalDir, 0o500);
+  let result;
+  try {
+    result = await requestRevision({ git, ticket: stubTicket({ status: 'verifying' }), repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r',
+      sandbox: sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: docker.exec }) });
+  } finally {
+    chmodSync(proposalDir, 0o700);
+  }
+  assert.deepEqual(docker.state.containers, {});
+  assert.equal(result.dropError, `removed sandbox ${ALICE_SANDBOX}, but could not remove ${sandboxDir}: EACCES; delete it by hand`);
 });
 
 test('markReady and requestRevision remove nothing for a sandbox on another host', async (t) => {

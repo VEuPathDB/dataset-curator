@@ -218,7 +218,8 @@ export function connectSandbox({ typeDir, proposalId, container, exec = defaultE
   if (!isProposals(existing.labels, proposalId)) throw notOurs(container);
   if (!existsSync(files.serviceFile)) return { missing: 'serviceFile' };
   const text = readFileSync(files.serviceFile, 'utf8');
-  if (existing.status !== 'running') {
+  const started = existing.status === 'running' ? null : existing.status ?? 'stopped';
+  if (started) {
     docker(exec, ['start', container], `start of sandbox ${container}`);
     const database = /^dbname=(.*)$/m.exec(text)?.[1];
     if (!database) throw sandboxError(`${files.serviceFile} has no dbname= line`, 'run trial again to recreate the sandbox');
@@ -226,7 +227,7 @@ export function connectSandbox({ typeDir, proposalId, container, exec = defaultE
   }
   const port = publishedPort(exec, container);
   writePrivateFile(files.serviceFile, withServicePort(text, port));
-  return { port, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig } };
+  return { port, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, started };
 }
 
 export function dropSandbox({ container, proposalId, exec = defaultExec }) {
@@ -243,10 +244,19 @@ export function dropSandbox({ container, proposalId, exec = defaultExec }) {
   return 'removed';
 }
 
-/** Removes the proposal's container, then its sandbox/ files; dropSandbox's result. */
+/**
+ * Removes the proposal's container, then its sandbox/ files; dropSandbox's result. When only the files cannot go, the error
+ * carries containerResult, so a caller does not report the container as kept.
+ */
 export function disposeSandbox({ typeDir, proposalId, container, exec = defaultExec }) {
   const result = dropSandbox({ container, proposalId, exec });
-  removeSandboxFiles(typeDir, proposalId);
+  try {
+    removeSandboxFiles(typeDir, proposalId);
+  } catch (e) {
+    const done = result === 'removed' ? `removed sandbox ${container}` : `sandbox ${container} was already gone`;
+    const { dir } = sandboxFiles(typeDir, proposalId);
+    throw Object.assign(sandboxError(`${done}, but could not remove ${dir}: ${e.code ?? e.message}`, 'delete it by hand'), { containerResult: result });
+  }
   return result;
 }
 

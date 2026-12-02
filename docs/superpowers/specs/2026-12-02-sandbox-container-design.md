@@ -400,7 +400,7 @@ starts over with a fresh sandbox on their own machine (John, 2026-12-02).
 `trial.json` records `sandbox.host` (`os.hostname()`). When the recorded host
 is not this one:
 
-- `trial` restarts, with `Restarted: sandbox <s> is on host <h>`;
+- `trial` restarts, with `Restarted: sandbox <s> is on host <h>, not this one; it stays there until removed on <h> (sandbox.js list, or docker rm -f -v <s>)`;
 - `mark-ready`, `request-revision` and `trial --undo` remove nothing. They
   report `sandbox <s> is on host <h>; run trial --undo on <h>, or drop it there with sandbox.js drop`
   instead of "already gone".

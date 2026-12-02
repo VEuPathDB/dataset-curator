@@ -45,3 +45,7 @@ export function writePrivateFile(path, text) {
 export function removeSandboxFiles(typeDir, proposalId) {
   rmSync(sandboxFiles(typeDir, proposalId).dir, { recursive: true, force: true });
 }
+
+export const connectLine = (container, serviceFile) => `Connect: PGSERVICEFILE=${serviceFile} psql "service=${container}"`;
+
+export const startedLine = (container, { was, port }) => `Started sandbox ${container} again (it was ${was}); port ${port}`;

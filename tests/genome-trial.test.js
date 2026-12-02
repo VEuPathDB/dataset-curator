@@ -421,11 +421,12 @@ test('resume starts an exited sandbox container and rewrites the port it now pub
   const docker = printFailsOnce();
   await assert.rejects(trial(ctx, docker), /exited 255/);
   docker.containers[SANDBOX].status = 'exited';
-  const { restarted } = await trialRun(ctx, docker);
+  const { restarted, connect } = await trialRun(ctx, docker);
   assert.equal(restarted, null);
   assert.deepEqual(docker.sandboxActions(), ['run', 'start']);
   assert.equal(docker.containers[SANDBOX].status, 'running');
   assert.match(readFileSync(ctx.files.serviceFile, 'utf-8'), new RegExp(`^port=${docker.containers[SANDBOX].port}$`, 'm'));
+  assert.deepEqual(connect, { container: SANDBOX, serviceFile: ctx.files.serviceFile, started: { was: 'exited', port: docker.containers[SANDBOX].port } });
 });
 
 test('resume reuses a sandbox container another user created for this proposal', async () => {
@@ -553,7 +554,7 @@ test('restart reasons keep their order: template image before host, host before 
   const refused = fakeDocker({ selects: { taxon: (sql, state) => (state.taxonLoaded ? SELECTS.taxon : (state.taxonLoaded = true, 'taxon_id\tgenetic_code_id\tcodes\n')) } });
   await assert.rejects(trial(noSteps, refused), /has no sres\.taxon row/);
   editRecord(noSteps.workDir, (r) => ({ ...r, sandbox: { ...r.sandbox, host: 'otherhost' } }));
-  assert.equal((await trialRun(noSteps, refused)).restarted, `sandbox ${SANDBOX} is on host otherhost, not this one`);
+  assert.equal((await trialRun(noSteps, refused)).restarted, `sandbox ${SANDBOX} is on host otherhost, not this one; it stays there until removed on otherhost (sandbox.js list, or docker rm -f -v ${SANDBOX})`);
 });
 
 test('a sandbox recorded on another host starts fresh here, and leaves a container of that name on this host alone', async () => {
@@ -563,7 +564,7 @@ test('a sandbox recorded on another host starts fresh here, and leaves a contain
   const theirs = sandboxName('someone', ACCESSION);
   editRecord(ctx.workDir, (r) => ({ ...r, sandbox: { ...r.sandbox, host: 'otherhost' } }));
   const { record, restarted } = await trialRun(ctx, docker);
-  assert.equal(restarted, `sandbox ${theirs} is on host otherhost, not this one`);
+  assert.equal(restarted, `sandbox ${theirs} is on host otherhost, not this one; it stays there until removed on otherhost (sandbox.js list, or docker rm -f -v ${theirs})`);
   assert.ok(theirs in docker.containers);
   assert.equal(record.sandbox.container, SANDBOX);
   assert.equal(record.sandbox.host, hostname());

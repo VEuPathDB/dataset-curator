@@ -16,6 +16,7 @@ import { runFinalize } from './commands/finalize.js';
 import { runFunctional } from './commands/functional.js';
 import { runSurvey } from './commands/survey.js';
 import { dropTrial, runTrial } from './commands/trial.js';
+import { connectLine, startedLine } from '../lib/sandbox-files.js';
 import { PipelineError } from './workdir.js';
 
 const USAGE = [
@@ -52,7 +53,8 @@ export function trialLines({ record, restarted, connect }, workDir) {
   const { container, templateImageRef, templateImage } = record.sandbox;
   return [
     `Sandbox: ${container} (${templateImageRef}, ${templateImage.replace(/^sha256:/, '').slice(0, 12)})`,
-    `Connect: PGSERVICEFILE=${connect.serviceFile} psql "service=${connect.container}"`,
+    connectLine(connect.container, connect.serviceFile),
+    ...(connect.started ? [startedLine(connect.container, connect.started)] : []),
     ...(restarted ? [`Restarted: ${restarted}`] : []),
     ...[...last.values()].map((s) => `  ${s.key}: ${s.status}${s.algInvocationId == null ? '' : ` (AlgInvocationId ${s.algInvocationId})`}, ${s.seconds} s`),
     ...record.findings.map(formatFinding),

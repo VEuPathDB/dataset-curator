@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   connectSandbox,
+  disposeSandbox,
   dropSandbox,
   ensureSandbox,
   isSandboxName,
@@ -319,7 +320,7 @@ describe('connectSandbox', () => {
 
   it('reads the port of a running container', () => {
     const { fake, files, connect } = seeded('running');
-    assert.deepEqual(connect(), { port: 40000, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig } });
+    assert.deepEqual(connect(), { port: 40000, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, started: null });
     assert.ok(!verbs(fake.calls).includes('start'));
   });
 
@@ -331,6 +332,7 @@ describe('connectSandbox', () => {
     const port = fake.state.containers[CONTAINER].port;
     assert.notEqual(port, 40000);
     assert.equal(result.port, port);
+    assert.equal(result.started, 'exited');
     assert.equal(readFileSync(files.serviceFile, 'utf8'),
       serviceFileText({ service: CONTAINER, port, database: DATABASE, login: LOGIN, password: PASSWORD }));
   });
@@ -395,6 +397,32 @@ describe('dropSandbox', () => {
     assert.deepEqual(fake.calls.at(-1).args, ['rm', '-f', '-v', CONTAINER]);
     assert.equal(fake.state.containers[CONTAINER], undefined);
   });
+});
+
+describe('disposeSandbox', () => {
+  it('removes the container and sandbox/', () => {
+    const typeDir = typeDirFor();
+    const { dir } = sandboxFiles(typeDir, PROPOSAL);
+    mkdirSync(dir, { recursive: true });
+    const fake = fakeContainers({ containers: { [CONTAINER]: { labels: ourLabels() } } });
+    assert.equal(disposeSandbox({ typeDir, proposalId: PROPOSAL, container: CONTAINER, exec: fake.exec }), 'removed');
+    assert.equal(existsSync(dir), false);
+  });
+
+  for (const [present, done] of [[true, `removed sandbox ${CONTAINER}`], [false, `sandbox ${CONTAINER} was already gone`]]) {
+    it(`says ${present ? 'the container was removed' : 'it was already gone'} when sandbox/ cannot be removed`, (t) => {
+      const typeDir = typeDirFor();
+      const { dir } = sandboxFiles(typeDir, PROPOSAL);
+      mkdirSync(dir, { recursive: true });
+      chmodSync(join(dir, '..'), 0o500);
+      t.after(() => chmodSync(join(dir, '..'), 0o700));
+      const fake = fakeContainers({ containers: present ? { [CONTAINER]: { labels: ourLabels() } } : {} });
+      assert.throws(() => disposeSandbox({ typeDir, proposalId: PROPOSAL, container: CONTAINER, exec: fake.exec }),
+        (err) => err.message === `${done}, but could not remove ${dir}: EACCES; delete it by hand`
+          && err.containerResult === (present ? 'removed' : 'absent'));
+      assert.equal(fake.state.containers[CONTAINER], undefined);
+    });
+  }
 });
 
 describe('listSandboxes', () => {
