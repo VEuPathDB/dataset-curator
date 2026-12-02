@@ -1,8 +1,10 @@
-import { mkdirSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MAP_PATH } from '../shared/scripts/genome/preprocess-gff3.js';
 import { SELECT_ROWS_MOUNT } from '../shared/scripts/genome/trial/gus.js';
 import { sha256 } from '../shared/scripts/genome/workdir.js';
+import { SANDBOX_ADMIN_MOUNT, sandboxGusConfigPath, sandboxName } from '../shared/scripts/lib/sandbox-db.js';
+import { workAreaOf } from '../shared/scripts/lib/validation-workspace.js';
 import { gffLine, gffText, tempDir } from './genome-helpers.js';
 
 export const GUS_HOME = '/opt/veupathdb/gus_home';
@@ -11,7 +13,9 @@ export const IMAGE_ID = 'sha256:4f1c2a9be0d7c3e6f5a8b9d0e1f2a3b4c5d6e7f8091a2b3c
 export const ACD_COMMIT = '585237ffed0bfaa2f1c047c813a7f584091dbe5d';
 export const ACCESSION = 'GCA_000000001.1';
 export const TAXON_ID = 284813;
-export const DATABASE = 'UniDB_shu_m';
+export const TEMPLATE = 'unidb_rebuild02_isftest';
+export const SANDBOX_USER = 'curator';
+export const SANDBOX = sandboxName(SANDBOX_USER, ACCESSION);
 export const USER = '1000:1000';
 export const START = new Date('2026-11-05T10:23:45.000Z');
 export const RELEASE = '20261105T102345';
@@ -75,9 +79,14 @@ export function trialBuild() {
   };
 }
 
-/** A finalized work area for `build`, and a gus.config the runner never reads. */
+/**
+ * A finalized work area for `build` at <root>/annotated-genome-validation/proposals/<ACCESSION>/preprocess, with an env.json
+ * sandbox block naming a template gus.config the runner only copies.
+ */
 export function trialWorkDir(build = trialBuild()) {
-  const workDir = tempDir('trial-work-');
+  const root = tempDir('trial-root-');
+  const typeDir = join(root, 'annotated-genome-validation');
+  const workDir = workAreaOf(typeDir, ACCESSION);
   const write = (rel, text) => {
     mkdirSync(dirname(join(workDir, rel)), { recursive: true });
     writeFileSync(join(workDir, rel), text);
@@ -88,9 +97,11 @@ export function trialWorkDir(build = trialBuild()) {
   write(`final/${PRIMARY}/chromosomeMap.txt`, PRIMARY_CHROMOSOME_MAP);
   write(`final/${ORGANELLE}/genome.fasta`, ORGANELLE_FASTA);
   write('genome-build.json', `${JSON.stringify(build, null, 2)}\n`);
-  const gusConfig = join(tempDir('trial-config-'), 'gus.config');
-  writeFileSync(gusConfig, 'dbiDsn=dbi:Pg:dbname=UniDB_shu_m;host=localhost;port=5432\n');
-  return { workDir, gusConfig };
+  const gusConfig = join(typeDir, 'template.gus.config');
+  writeFileSync(gusConfig, `dbiDsn=dbi:Pg:dbname=${TEMPLATE};host=localhost;port=5432\n`);
+  const sandbox = { image: IMAGE, gusConfig, template: TEMPLATE };
+  writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox }));
+  return { root, typeDir, workDir, gusConfig, sandbox, sandboxGusConfig: sandboxGusConfigPath(typeDir, ACCESSION) };
 }
 
 /** Each call returns the next second, starting at `start`. */
@@ -141,7 +152,6 @@ export function gaLog(id, plugin, failure = null) {
 
 /** selectRows output, keyed by each query's `-- trial:<name>` tag. */
 export const SELECTS = {
-  database: 'name\nUniDB_shu_m\n',
   soRelease: 'n\n1\n',
   leftoverDatabases: 'name\n',
   taxon: 'taxon_id\tgenetic_code_id\tcodes\n91245\t1\t1\n',
@@ -151,8 +161,6 @@ export const SELECTS = {
   internalStops: 'release_id\tsource_id\n',
   profileSource: 'schema\npublic\n',
   takenSourceIds: 'source_id\tname\n',
-  leftovers: 'what\tn\ntrialRelease\t0\ntrialDatabases\t0\nsres.externaldatabase\t0\nsres.externaldatabaserelease\t0\ndots.nasequenceimp\t0\ndots.nafeatureimp\t0\ndots.aafeatureimp\t0\ndots.aasequenceimp\t0\n',
-  invocationRows: 'algorithm_invocation_id\n',
   schemaColumns: 'table_schema\ttable_name\tcolumn_name\tdata_type\ncore\talgorithm\talgorithm_id\tinteger\ncore\talgorithm\tname\tcharacter varying\ndots\tnafeatureimp\tna_feature_id\tbigint\n'
 };
 export const RELEASES_LOADED = `name\trelease_id\n${trialDb(PRIMARY)}\t501\n${trialDb(ORGANELLE)}\t502\n`;
@@ -164,6 +172,7 @@ export const tablesAt = (k) => 'name\tseq_scan\tidx_scan\tn_tup_ins\n'
   + `dots.nafeatureimp\t${k}\t${2 * k}\t${4 * k}\n`;
 
 const DEFAULT_FILES = { [MAP_IN_IMAGE]: MAP_TEXT, [`${GUS_HOME}/APICOMMONDATA_COMMIT`]: `${ACD_COMMIT}\n` };
+const GUS_CONFIG_DST = `${GUS_HOME}/config/gus.config`;
 const VALUE_OPTIONS = new Set(['--network', '-u', '-e', '--mount', '-w', '--pull', '--name', '--entrypoint']);
 const failure = (status, stderr) => Object.assign(new Error(`Command failed with status ${status}`), { status, stdout: '', stderr });
 const argAfter = (args, flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
@@ -197,7 +206,7 @@ export function assertRunShape(args, { stdin = false, images = [IMAGE] } = {}) {
   const [program, script] = run.command;
   if (run.all('--pull')[0] !== 'never') throw wrongShape('docker run without --pull never');
   if (program !== 'bash' && program !== 'cat' && !run.all('-u').includes(USER)) throw wrongShape(`no -u ${USER}`);
-  const gusConfig = run.mounts.find((m) => m.dst === `${GUS_HOME}/config/gus.config`);
+  const gusConfig = run.mounts.find((m) => m.dst === GUS_CONFIG_DST);
   if (program !== 'cat' && !(gusConfig?.readonly === true && gusConfig.type === 'bind')) throw wrongShape('no read-only gus.config mount');
   if (program === 'perl') {
     const mountedScript = run.mounts.some((m) => m.dst === SELECT_ROWS_MOUNT && m.readonly === true);
@@ -214,21 +223,59 @@ function assertSelect(sql) {
   if (body.replace(/'(?:[^']|'')*'/g, '').includes(';')) throw wrongShape('more than one statement');
 }
 
+/** The database a run's mounted gus.config names, as current_database() would answer. */
+function mountedDatabase(run) {
+  const src = run.mounts.find((m) => m.dst === GUS_CONFIG_DST)?.src;
+  const text = src && existsSync(src) ? readFileSync(src, 'utf-8') : '';
+  return text.match(/dbname=([^;\s]+)/)?.[1] ?? null;
+}
+
+export const sandboxComment = (proposalId, user = SANDBOX_USER, createdAt = START.toISOString()) => ({ proposalId, user, createdAt });
+
+/** sandboxAdmin.pl actions against state.sandboxes: { name: { proposalId, user, createdAt } }. A create is a clean copy, so nothing is loaded. */
+function sandboxAdmin(args, state) {
+  const [action, ...rest] = args.slice(args.indexOf(SANDBOX_ADMIN_MOUNT) + 1);
+  state.admin.push(action);
+  if (action === 'istemplate') return `${state.templateFlag}\n`;
+  if (action === 'list') {
+    return Object.entries(state.sandboxes).map(([name, c]) => `${name}\t${JSON.stringify({ curator: 'sandbox', ...c })}\n`).join('');
+  }
+  if (action === 'drop') {
+    const there = rest[0] in state.sandboxes;
+    delete state.sandboxes[rest[0]];
+    return there ? 'dropped\n' : 'absent\n';
+  }
+  if (action === 'create') {
+    const { proposalId, user, createdAt } = JSON.parse(rest[2]);
+    state.sandboxes[rest[0]] = { proposalId, user, createdAt };
+    state.createdFrom = rest[1];
+    state.plugins = [];
+    return '';
+  }
+  throw wrongShape(`unknown sandboxAdmin action ${action}`);
+}
+
 /**
  * A Docker stand-in for the exec seam. `ga(call, state)` may return { exitCode, id, log, writes } to override the
  * default success (next AlgInvocationId; a PRINT run writes transcriptIds). `selects` overrides SELECTS by tag,
  * with a string or (sql, state) => string. `files` overrides what `cat` reads from an image (null: missing).
+ * `sandboxes` seeds the sandbox server's databases; `templateFlag` is what istemplate answers.
  */
-export function fakeDocker({ ga = null, selects = {}, files = {}, images = { [IMAGE]: INSPECT_BASE }, buildExit = 0, running = [] } = {}) {
+export function fakeDocker({
+  ga = null, selects = {}, files = {}, images = { [IMAGE]: INSPECT_BASE }, buildExit = 0, running = [], sandboxes = {}, templateFlag = 't'
+} = {}) {
   const calls = [];
-  const state = { images: { ...images }, nextId: 7319, plugins: [], snapshots: 0, running: [...running] };
+  const state = {
+    images: { ...images }, nextId: 7319, plugins: [], snapshots: 0, running: [...running], sandboxes: { ...sandboxes }, templateFlag, admin: []
+  };
 
-  const select = (sql) => {
+  const select = (sql, run) => {
     assertSelect(sql);
     const name = sql.match(/^-- trial:(\w+)/)[1];
     const override = selects[name];
     if (typeof override === 'function') return override(sql, state);
     if (override !== undefined) return override;
+    if (name === 'database') return `name\n${mountedDatabase(run)}\n`;
     if (name === 'releases') return state.plugins.includes(PLUGIN.externalDatabaseRls) ? RELEASES_LOADED : 'name\trelease_id\n';
     if (name === 'statements') return statementsAt(++state.snapshots);
     if (name === 'tables') return tablesAt(++state.snapshots);
@@ -252,17 +299,17 @@ export function fakeDocker({ ga = null, selects = {}, files = {}, images = { [IM
       mkdirSync(dirname(host), { recursive: true });
       writeFileSync(host, text);
     }
-    if (call.plugin === PLUGIN.undo && call.args.includes(PLUGIN.externalDatabaseRls)) {
-      state.plugins = state.plugins.filter((p) => p !== PLUGIN.externalDatabaseRls);
-    } else {
-      state.plugins.push(call.plugin);
-    }
+    state.plugins.push(call.plugin);
     writeSync(opts.stdio[1], result.log ?? gaLog(id, call.plugin, exitCode === 0 ? null : 'died'));
     if (exitCode !== 0) throw failure(exitCode, '');
     return null;
   };
 
   const exec = (cmd, args, opts = {}) => {
+    if (cmd === 'docker' && args[0] === 'run' && args.includes(SANDBOX_ADMIN_MOUNT)) {
+      calls.push({ cmd, args, input: null, command: null, admin: args[args.indexOf(SANDBOX_ADMIN_MOUNT) + 1] });
+      return sandboxAdmin(args, state);
+    }
     const run = cmd === 'docker' && args[0] === 'run' ? assertRunShape(args, { stdin: opts.input !== undefined, images: Object.keys(state.images) }) : null;
     calls.push({ cmd, args, input: opts.input ?? null, command: run?.command ?? null });
     if (cmd !== 'docker') throw failure(127, `${cmd}: not faked`);
@@ -289,12 +336,13 @@ export function fakeDocker({ ga = null, selects = {}, files = {}, images = { [IM
       if (buildExit !== 0) throw failure(buildExit, '');
       return null;
     }
-    if (program === 'perl') return select(opts.input);
+    if (program === 'perl') return select(opts.input, run);
     if (program === 'ga') return runGa(run, opts);
     throw failure(125, `unexpected docker call: ${args.join(' ')}`);
   };
 
   const gaCalls = () => calls.filter((c) => c.command?.[0] === 'ga').map((c) => ({ plugin: c.command[1], args: c.command.slice(2) }));
   const queries = () => calls.filter((c) => c.input !== null).map((c) => c.input.match(/^-- trial:(\w+)/)[1]);
-  return { exec, calls, state, gaCalls, queries };
+  const adminCalls = () => calls.filter((c) => c.admin).map((c) => c.admin);
+  return { exec, calls, state, gaCalls, queries, adminCalls };
 }

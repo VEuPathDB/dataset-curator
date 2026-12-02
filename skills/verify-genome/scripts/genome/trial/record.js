@@ -6,7 +6,7 @@ import { parseAlgInvocationId } from './gus.js';
 import { partitionName } from '../genome-build.js';
 
 /** The trial.json contract; bump when its shape changes. */
-export const TRIAL_SCHEMA_VERSION = 2;
+export const TRIAL_SCHEMA_VERSION = 3;
 
 export function trialPaths(workDir) {
   const trialDir = join(workDir, 'trial');
@@ -31,15 +31,16 @@ export function loadedDigests(build, workDir) {
   }));
 }
 
-export function newTrialRecord({ genomeBuildSha256, loaded, release, taxonId, image, trialDatabases, startedAt }) {
+/** sandbox: { database, template, createdAt }; the top-level `database` always equals sandbox.database. */
+export function newTrialRecord({ genomeBuildSha256, loaded, release, taxonId, image, sandbox, trialDatabases, startedAt }) {
   return {
     schemaVersion: TRIAL_SCHEMA_VERSION, generator: generator(), genomeBuild: { sha256: genomeBuildSha256 }, loaded,
-    image, database: null, release, taxonId, trialDatabases, startedAt,
-    steps: [], outputs: {}, findings: [], profile: {}, kept: false, undone: false, result: 'incomplete'
+    image, sandbox, database: sandbox.database, release, taxonId, trialDatabases, startedAt,
+    steps: [], outputs: {}, findings: [], profile: {}, result: 'incomplete'
   };
 }
 
-const UNREADABLE_NEXT = 'if trial rows may be loaded, read the AlgInvocationId lines in trial/logs/*.log and undo those invocations, then delete it';
+const UNREADABLE_NEXT = 'delete trial/trial.json and run trial again';
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** The first required field the record lacks, or null. */
@@ -48,6 +49,8 @@ function missingField(record) {
     genomeBuild: isObject(record.genomeBuild) && typeof record.genomeBuild.sha256 === 'string',
     loaded: isObject(record.loaded),
     image: isObject(record.image) && typeof record.image.digest === 'string',
+    sandbox: isObject(record.sandbox) && typeof record.sandbox.database === 'string' && record.sandbox.database === record.database
+      && typeof record.sandbox.template === 'string' && typeof record.sandbox.createdAt === 'string',
     release: typeof record.release === 'string',
     taxonId: record.taxonId != null,
     trialDatabases: isObject(record.trialDatabases),
@@ -64,12 +67,11 @@ export function readTrialRecord(path) {
   if (!existsSync(path)) return null;
   const record = readJson(path, 'trial', UNREADABLE_NEXT);
   if (record?.schemaVersion < TRIAL_SCHEMA_VERSION) {
-    throw new PipelineError('trial', path, `has schemaVersion ${record.schemaVersion}: written by an older trial`,
-      'run trial --undo with the older version or delete it if nothing is loaded');
+    throw new PipelineError('trial', path, `has schemaVersion ${record.schemaVersion}: written by an older trial`, UNREADABLE_NEXT);
   }
   if (record?.schemaVersion !== TRIAL_SCHEMA_VERSION) {
     throw new PipelineError('trial', path, `has schemaVersion ${record?.schemaVersion}, not ${TRIAL_SCHEMA_VERSION}`,
-      'undo it with the version of trial that wrote it, then delete it');
+      'run the version of trial that wrote it');
   }
   const field = missingField(record);
   if (field) throw new PipelineError('trial', path, `is missing or has a malformed ${field}`, UNREADABLE_NEXT);
@@ -101,7 +103,7 @@ export function recoverInvocationIds(record, workDir) {
 export function committedFailure(record) {
   const keys = [...new Set(record.steps.map((s) => s.key))];
   return keys.map((key) => lastAttempt(record, key))
-    .find((s) => s.commit && s.kind !== 'undo' && (s.status === 'running' || (s.status === 'failed' && (s.algInvocationId != null || s.exitCode === 0)))) ?? null;
+    .find((s) => s.commit && (s.status === 'running' || (s.status === 'failed' && (s.algInvocationId != null || s.exitCode === 0)))) ?? null;
 }
 
 /** passed: every step done, QA run, no error finding. failed: an error finding or a step whose last attempt failed. Otherwise incomplete. */

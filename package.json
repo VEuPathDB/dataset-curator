@@ -1,6 +1,6 @@
 {
   "name": "@veupathdb/dataset-curator",
-  "version": "4.2.1",
+  "version": "5.0.0",
   "description": "Claude Skills for curating datasets for VEuPathDB resources",
   "private": true,
   "type": "module",
@@ -896,6 +896,24 @@
     ],
     "scripts/genome/trial/steps.js": [
       "verify-genome"
+    ],
+    "scripts/sandbox.js": [
+      "verify-genome",
+      "load-proposals"
+    ],
+    "scripts/lib/sandbox-db.js": [
+      "verify-genome",
+      "load-proposals"
+    ],
+    "scripts/lib/tools/sandboxAdmin.pl": [
+      "verify-genome",
+      "load-proposals"
+    ],
+    "scripts/dataset-types/sandboxes.js": [
+      "load-proposals",
+      "verify-bulk-rnaseq",
+      "verify-genome",
+      "verify-functional-update"
     ]
   }
 }

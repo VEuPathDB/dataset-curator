@@ -7,6 +7,7 @@ import { tempDir } from './genome-helpers.js';
 import * as genome from '../shared/scripts/dataset-types/genome-assembly.js';
 
 export const ACCESSION = 'GCA_000001.1';
+export const SANDBOX = { database: 'jbrestel_sbx_gca_000000001_1_0a1b2c3d', template: 'unidb_rebuild02_isftest', createdAt: '2026-11-05T00:00:00.000Z' };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const GENERATOR = { name: 'dataset-curator genome-pipeline', version: '4.0.0' };
 const NCBI = 'https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/000/001/GCA_000001.1_Tfak/GCA_000001.1_Tfak';
@@ -94,10 +95,10 @@ export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functi
     apiCommonData: { commit: 'c0ffee', dirty: false, isfMap: { path: 'Load/lib/xml/isf/genemRNAExonCDS2Gus.xml', sha256: 'm'.repeat(64) } }
   }, null, 2));
   write('trial/trial.json', JSON.stringify({
-    schemaVersion: 2, generator: GENERATOR, result: 'passed', genomeBuild: { sha256: genomeBuildSha }, loaded, outputs,
+    schemaVersion: 3, generator: GENERATOR, result: 'passed', genomeBuild: { sha256: genomeBuildSha }, loaded, outputs,
     image: { name: 'gus_isf:local', digest: 'sha256:d', apiCommonDataCommit: 'c0ffee', modelTag: 'gus_isf-model:t', schemaFingerprint: 'f' },
-    database: 'UniDB_test', release: '20261105T000000', taxonId: '999001', trialDatabases: {}, startedAt: '2026-11-05T00:00:00.000Z',
-    steps: [], findings: [], profile: {}, kept: false, undone: true, ...trial
+    sandbox: SANDBOX, database: SANDBOX.database, release: '20261105T000000', taxonId: '999001', trialDatabases: {}, startedAt: '2026-11-05T00:00:00.000Z',
+    steps: [], findings: [], profile: {}, ...trial
   }, null, 2));
   const datasets = functionalDatasets.map((d) => {
     const file = `final/function/${d.datasetClass}/${d.name}/${d.file}`;

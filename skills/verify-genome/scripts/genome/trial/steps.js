@@ -11,8 +11,6 @@ export const PLUGINS = Object.freeze({
   isfPrint: 'GUS::Supported::Plugin::InsertSequenceFeatures',
   isfSet: 'GUS::Supported::Plugin::InsertSequenceFeatures'
 });
-export const ISF_UNDO = 'GUS::Supported::Plugin::InsertSequenceFeaturesUndo';
-export const UNDO = 'GUS::Community::Plugin::Undo';
 export const ISF_KINDS = new Set(['isfPrint', 'isfSet']);
 export const TRANSCRIPT_IDS = 'transcriptIds';
 export const TRANSCRIPT_INFO = 'transcriptInfoAndIds';
@@ -66,18 +64,4 @@ export function planSteps(build, { taxonId, release, gusHome }) {
     ...isf('isfPrint', 'PRINT_TRANSCRIPT_IDS', (p) => inWork('trial', p.name)),
     ...isf('isfSet', 'SET_TRANSCRIPT_IDS', (p) => inWork(p.part.dir))
   ];
-}
-
-/** Every committed invocation, failed or not, newest first. isfPrint never commits, so it has nothing to undo. */
-export function undoPlan(steps, { gusHome }) {
-  return steps
-    .filter((s) => s.commit && s.kind !== 'undo' && s.algInvocationId != null)
-    .reverse()
-    .map((s) => ({
-      key: `undo:${s.key}`, kind: 'undo', partition: s.partition, commit: true,
-      plugin: ISF_KINDS.has(s.kind) ? ISF_UNDO : UNDO,
-      args: ISF_KINDS.has(s.kind)
-        ? ['--mapFile', isfMapIn(gusHome), '--algInvocationId', String(s.algInvocationId), '--commit']
-        : ['--plugin', s.plugin, '--algInvocationId', String(s.algInvocationId), '--commit']
-    }));
 }

@@ -22,10 +22,11 @@ export function schemaFingerprint(tableRows, columnRows) {
   return sha256(`${tables}\n--columns--\n${columns}`);
 }
 
-export function modelTag(database, fingerprint) {
-  const name = database.toLowerCase().replace(/[^a-z0-9_.-]/g, '_');
+/** Tagged by template, not sandbox: every sandbox copied from one template shares its schema, so one model image serves them all. */
+export function modelTag(template, fingerprint) {
+  const name = template.toLowerCase().replace(/[^a-z0-9_.-]/g, '_');
   if (name === '' || /^[.-]/.test(name)) {
-    throw new PipelineError('trial', database, 'cannot be used in a Docker tag: it is empty or starts with "." or "-"', 'use a database whose name starts with a letter or digit');
+    throw new PipelineError('trial', template, 'cannot be used in a Docker tag: it is empty or starts with "." or "-"', 'use a template whose name starts with a letter or digit');
   }
   const suffix = `-${fingerprint.slice(0, FINGERPRINT_CHARS)}`;
   return `gus_isf-model:${name.slice(0, TAG_PART_MAX - suffix.length)}${suffix}`;
@@ -38,12 +39,12 @@ function removeContainer(name, exec) {
 }
 
 /** GUS::Model must match the target schema: reuse the image for this fingerprint, or generate it and commit the container. */
-export function ensureModelImage(baseCtx, database, { exec, logPath, suffix = randomBytes(4).toString('hex') }) {
+export function ensureModelImage(baseCtx, template, { exec, logPath, suffix = randomBytes(4).toString('hex') }) {
   const fingerprint = schemaFingerprint(
     selectRows(baseCtx, FINGERPRINT_SQL, { exec, mounted: true }),
     selectRows(baseCtx, COLUMNS_SQL, { exec, mounted: true })
   );
-  const tag = modelTag(database, fingerprint);
+  const tag = modelTag(template, fingerprint);
   const scriptSha = sha256File(SELECT_ROWS_SCRIPT);
   const base = inspectImage(baseCtx.image, { exec });
   if (!base) throw new PipelineError('trial', baseCtx.image, 'is not a local image', 'build or pull it, then run trial again');

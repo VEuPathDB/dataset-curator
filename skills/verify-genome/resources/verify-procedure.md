@@ -100,7 +100,7 @@ Never decide before that review; never accept a warning on the user's behalf.
 
 ```bash
 node scripts/mark-ready.js --workspace <root> <PROPOSAL> "<what was checked>"
-node scripts/request-revision.js <PROPOSAL> "<what the curator must fix>"
+node scripts/request-revision.js [--workspace <root>] <PROPOSAL> "<what the curator must fix>"
 ```
 
 mark-ready refuses without a report for the current version of the proposal,
@@ -123,7 +123,11 @@ when the user says the changes are disposable, add `--discard-changes` (it
 needs `--workspace`). If removal fails after the ticket is Ready, mark-ready
 prints a `Warning:` and exits 0; the ticket is fine, so remove
 `proposals/<PROPOSAL>/` and its `verify/<PROPOSAL>` branches by hand.
-request-revision keeps the workspace for the next round.
+request-revision keeps the workspace for the next round. For a type whose
+`env.json` has a `sandbox` block (`{ image, gusConfig, template }`: the
+database trial loads are made in), both commands drop the proposal's sandbox
+database, and request-revision then requires `--workspace` for a merged
+proposal; a failed drop is reported with the command that does it by hand.
 
 If a pushed fix branch was squash-merged and deleted upstream, its commits
 count as unpushed after a fetch: confirm the fix is merged, then use

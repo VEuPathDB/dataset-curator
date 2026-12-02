@@ -42,6 +42,11 @@ function envProblem(v) {
     }
     if (h?.host.startsWith('-')) return `"${key}" host must not start with "-"; ssh and rsync would read it as an option`;
   }
+  const sb = v.sandbox;
+  if (sb !== undefined && !(isObject(sb) && typeof sb.image === 'string' && sb.image && typeof sb.gusConfig === 'string' && isAbsolute(sb.gusConfig)
+    && typeof sb.template === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(sb.template))) {
+    return '"sandbox" must be { "image", "gusConfig": "<absolute path>", "template" }';
+  }
   return null;
 }
 

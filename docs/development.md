@@ -523,8 +523,8 @@ conversion. Each module is listed in `sharedFiles` for the skills that reach it.
     node shared/scripts/genome/genome-pipeline.js build    --workDir <dir> --apiCommonData <checkout>
     node shared/scripts/genome/genome-pipeline.js finalize --workDir <dir> --apiCommonData <checkout> [--preprocessGFF3 <script>]
     node shared/scripts/genome/genome-pipeline.js functional --workDir <dir>
-    node shared/scripts/genome/genome-pipeline.js trial    --workDir <dir> --image <name> --gusConfig <file> --taxonId <ncbi taxon id> [--keep]
-    node shared/scripts/genome/genome-pipeline.js trial    --workDir <dir> --image <name> --gusConfig <file> --undo
+    node shared/scripts/genome/genome-pipeline.js trial    --workDir <dir> --taxonId <ncbi taxon id>
+    node shared/scripts/genome/genome-pipeline.js trial    --workDir <dir> --undo
 
 `survey` writes `survey.json` with raw findings and a preview of its
 `suggestedRecipe`; the curator copies that into `recipe.json`. The preview's
@@ -561,54 +561,83 @@ a file name.
 
 #### `trial`: load `final/` into GUS and check it
 
-`trial` loads each `final/<partition>/` into a GUS database inside the
-`gus_isf` image, one `docker run` per GUS step: `InsertExternalDatabase`,
+`trial` loads each `final/<partition>/` into the proposal's sandbox database
+with the `gus_isf` image, one `docker run` per GUS step: `InsertExternalDatabase`,
 `InsertExternalDatabaseRls` and `LoadFastaSequences` for every partition, then
 `InsertSequenceFeatures` twice where a partition has features. Run 1
 (`PRINT_TRANSCRIPT_IDS`) never commits and its output is copied to
 `final/<partition>/transcriptInfoAndIds`; run 2 (`SET_TRANSCRIPT_IDS`) commits.
 QA SELECTs then compare what loaded with the build GFF3 and the file, and the
-steps are profiled. Unless `--keep`, the rows are removed with GUS Undo.
-`trial --undo` removes what an earlier `--keep` run (or a failed one) left. It
-exits 1 when QA has an error finding, after Undo has run.
+steps are profiled. The sandbox and its rows are kept so the data loader can
+inspect them during review.
+`trial --undo` drops the sandbox and clears `trial.json`. It exits 1 when QA
+has an error finding.
 
-- **Image.** `--image` names a `gus_isf` image (docker-tools issue #4). Use
-  `gus_isf:local`, built from docker-tools, until Jenkins publishes it. `trial`
-  never pulls (`--pull never`) and refuses an image whose ISF map differs from
-  the one `genome-build.json` was built against.
+- **Sandbox.** `env.json` (per type directory) has an optional
+  `sandbox: { image, gusConfig, template }` block (`lib/validation-env.js`);
+  `gusConfig` is an absolute path to a file (checked before any docker run,
+  as is its `dbiDsn`, so a bad config never leaves a database behind). `sandboxAdmin.pl`
+  reports failures only as fixed `sandboxAdmin:` lines. `trial` takes no `--image`, `--gusConfig` or
+  `--keep`. It checks that the template has `IS_TEMPLATE` true (it never sets
+  it), connects to `postgres` to `CREATE DATABASE ... TEMPLATE`, and names the
+  copy `<user>_sbx_<id>_<hash>` (`lib/sandbox-db.js`; the hash is 8 hex of the
+  raw proposal id's sha256 and the comment holds the proposal id).
+  `proposals/<id>/sandbox/gus.config` is a copy of the configured file with
+  only `dbname=` in `dbiDsn` rewritten. Code never prints or reads credentials
+  for any other purpose, and writes to no database but a name that matches the
+  pattern and its comment.
+- **Lifecycle.** An interrupted run with nothing changed resumes in the same
+  sandbox. A finished trial, a failure after rows loaded, a changed image or
+  template, a sandbox that is gone or recreated, or a record with no steps
+  starts from a fresh copy and prints `Restarted: <reason>`. `trial --undo`,
+  `mark-ready --workspace` and `request-revision --workspace` drop the sandbox
+  (`verification-ops.js`, `sandboxDisposal`); those two commands require
+  `--workspace` for a type with a sandbox, and request-revision refuses a root
+  without the type directory before any ticket call. A drop reports `dropped`,
+  `absent`, no trial record, or no `proposals/<id>/` (a proposal sent back after
+  mark-ready removed it); a live `trial/.lock` refuses it. A failed drop
+  leaves the ticket changed and prints the `--undo` command to run by hand.
+- **`sandbox.js`.** `node scripts/sandbox.js --workspace <root> --type
+  <datasetType> list [--all-users]` lists sandboxes on the template's server
+  with `workspace` or `orphan` status; `drop <proposalId>` drops orphans only
+  (a proposal whose `proposals/<id>/` still exists is refused).
+- **Image.** The `gus_isf` image comes from `sandbox.image`, which a changed
+  value restarts the trial on. `trial` never pulls (`--pull never`) and refuses
+  an image whose ISF map differs from the one `genome-build.json` was built
+  against.
 - **Model image.** GUS::Model is generated from the target schema, so `trial`
-  builds `gus_isf-model:<database>-<fingerprint>` once per database and schema
-  and reuses it. Its label also holds the `selectRows.pl` hash and the base
-  image id, so a changed script or base image rebuilds it.
+  builds `gus_isf-model:<template>-<fingerprint>` once per template name and
+  schema fingerprint and reuses it across sandboxes. Its label also holds the
+  `selectRows.pl` hash and the base image id, so a changed script or base image
+  rebuilds it.
 - **Database access.** `selectRows.pl` runs only SELECT or WITH statements in a
   read-only transaction, inside the image, through the `gus.config` that is
   bind-mounted read-only. The host never reads that file, so no credentials
   are needed there; Node only checks that it is a file.
 - **`trial/trial.json`** is the hand-off, next to `genome-build.json`: image
-  digest, database, release, per-step attempts (each with its
+  digest, sandbox database and template, release, per-step attempts (each with its
   `AlgInvocationId`, container name and log under `trial/logs/`), `outputs`
   (the sha256 of each partition's `transcriptInfoAndIds`, recorded when its
-  copy succeeds), QA findings, profile, `kept`/`undone` and a derived `result`:
+  copy succeeds), QA findings, profile and a derived `result`:
   `passed` when every step is done, QA ran and no finding is an error,
   `failed` on an error finding or a failed step, otherwise `incomplete`.
-  `TRIAL_SCHEMA_VERSION` in `trial/record.js` (now 2) is its contract; a
-  version 1 file is refused as written by an older trial.
+  `TRIAL_SCHEMA_VERSION` in `trial/record.js` (now 3) is its contract; an
+  older file is refused with "delete trial/trial.json and run trial again".
   It is append-only per attempt; the last attempt of a key decides whether the
-  step is done. A rerun after a successful Undo starts a new trial.
+  step is done. A rerun after `--undo` starts a new trial.
 - **Resume.** A rerun resumes at the first step not done. It refuses when D's
   output or `--taxonId` changed, when `current_database()` differs from the
-  trial's, or when the image id differs. The profile is whole-database
+  sandbox's, or when the image id differs (these restart from a fresh copy
+  where the Lifecycle bullet says so). The profile is whole-database
   statistics around each ISF run, not per plugin, and never aborts a trial.
 
-Recovery, all by hand and none automatic:
+Recovery:
 
 - **Committed failure.** A step that ran with `--commit` and failed after its
   invocation existed, was cut off while `running`, or exited 0 without a
-  parsable `AlgInvocationId`, may have left rows. `trial` refuses to resume and
-  names `trial --undo`. `--undo` recovers IDs from `trial/logs/<key>.log` for
-  attempts that never saved a result. When no ID could be parsed it cannot
-  target the rows: it reports `trialRelease` rows left, and they have to be
-  removed by hand, found by the release in `trial.json`.
+  parsable `AlgInvocationId`, may have left rows. The next `trial` does not
+  resume or undo them: it starts from a fresh copy of the template and prints
+  `Restarted: <reason>`, and the earlier sandbox is dropped with the rows in it.
 - **Stale lock.** `trial` and `trial --undo` hold `trial/.lock` (pid and start
   time, `O_EXCL`) and remove it when they end. A run killed by SIGKILL leaves
   it behind. The refusal names the pid and start time and says when that
@@ -623,18 +652,14 @@ Recovery, all by hand and none automatic:
   `--undo` first runs `docker ps --filter name=curator-trial-` and refuses,
   naming the container, while one of this trial's containers is running:
   wait for it or `docker rm -f` it.
-- **Invocation rows.** A hard-killed run's `core.algorithminvocation` row keeps
-  `row_alg_invocation_id` 1, so Undo cannot remove it. That table is checked
-  apart from the blocking leftover check; such rows are a warning finding that
-  gives the manual delete (`core.algorithmparam`, then
-  `core.algorithminvocation`, where `algorithm_invocation_id` is the ID).
 - **Leftover databases.** Preflight refuses when an
   `sres.externaldatabase` named `curatorTrial_<accession>_*` exists, because
-  InsertExternalDatabase would reuse it and its Undo would delete nothing.
+  InsertExternalDatabase would reuse it: the template copy is not clean.
 - **Sequences already loaded.** `dots.nasequenceimp.source_id` is unique across
   the database, so preflight looks up every final FASTA header ID and refuses,
   naming the external database that holds them, before anything is committed.
-  A bridge database that already has this genome cannot take a trial of it.
+  When the template already holds this genome, so does every copy of it, and
+  the trial cannot run.
 - **Profiling source.** `pg_stat_statements` is queried by the schema its
   extension lives in, since a GUS login's `search_path` need not include it.
   When it fails, the profile falls back to `pg_stat_user_tables` and records
@@ -690,7 +715,7 @@ functional attribute, so this is how `product`, `Note`, `Dbxref`, `gene`,
 |---|---|
 | `genome-pipeline.js` | CLI: argument parsing and printing for the six commands |
 | `commands/` | `fetch`, `survey`, `build`, `finalize`, `trial`, `functional` |
-| `commands/trial.js` | Preflight, the lock, `runTrial`, QA, Undo and `runTrialUndo` |
+| `commands/trial.js` | Preflight, the lock, `runTrial`, QA and `dropTrial` (the sandbox lifecycle) |
 | `commands/functional.js` | `runFunctional`: build GFF3s in, `final/function/` and `functional.json` out |
 | `genome-build.js` | `readGenomeBuild` and `partitionName`, shared by `trial` and `functional` |
 | `functional/ids.js` | Gene, transcript and protein IDs through `Parent` |
@@ -701,10 +726,13 @@ functional attribute, so this is how `product`, `Note`, `Dbxref`, `gene`,
 | `functional/record.js` | `functional.json` contract |
 | `trial/gus.js` | The one Docker seam: `docker run` arguments, `ga` runs into a log, `selectRows`, image inspect |
 | `trial/selectRows.pl` | Read-only SELECT runner inside the image |
-| `trial/steps.js` | Step list from `genome-build.json` and the Undo plan |
+| `trial/steps.js` | Step list from `genome-build.json` |
 | `trial/record.js` | `trial.json` contract, resume checks, invocation ID recovery |
-| `trial/model-image.js` | Schema fingerprint and the per-database GUS::Model image |
+| `trial/model-image.js` | Schema fingerprint and the per-template GUS::Model image |
 | `trial/qa.js` | QA SELECTs, findings and profiling |
+| `lib/sandbox-db.js`, `lib/tools/sandboxAdmin.pl` | Sandbox names, `gus.config` copy, create, drop and list through `postgres` |
+| `dataset-types/sandboxes.js` | `sandboxDisposal`: what mark-ready and request-revision drop |
+| `sandbox.js` | CLI: list sandboxes and drop orphans |
 | `commands/inputs.js` | Loading fetched inputs, the ISF map, `ids.tsv` and `partitions.tsv` as `PipelineError`s |
 | `plan-build.js` | `planBuild`: the in-memory build phases `survey` previews and `build` writes |
 | `record.js` | Record contract: schema version, generator, file names |

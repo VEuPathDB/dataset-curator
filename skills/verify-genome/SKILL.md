@@ -1,6 +1,6 @@
 ---
 name: verify-genome
-description: Data loading team - verify a merged annotated genome assembly proposal before it loads. Claims it, preprocesses its NCBI annotation in the proposal's work area (genome-pipeline.js fetch, survey, build, finalize; the data loader runs the trial ISF load; functional), asks about ID changes before and after the trial, amends the proposal with its dataset entries and organism props by pull request (amend-proposal, publish-proposal, merge-proposal), runs validate-proposal (pipeline records, functional IDs, the amendment against the build, pipeline findings, entry shape, organism record), prepares the manual delivery from the work area with prepare-delivery, reviews it with the user, then mark-ready or request-revision
+description: Data loading team - verify a merged annotated genome assembly proposal before it loads. Claims it, preprocesses its NCBI annotation in the proposal's work area (genome-pipeline.js fetch, survey, build, finalize; runs the trial ISF load in a sandbox copy of the template; functional), asks about ID changes before and after the trial, amends the proposal with its dataset entries and organism props by pull request (amend-proposal, publish-proposal, merge-proposal), runs validate-proposal (pipeline records, functional IDs, the amendment against the build, pipeline findings, entry shape, organism record), prepares the manual delivery from the work area with prepare-delivery, reviews it with the user, then mark-ready or request-revision
 ---
 
 # Verify an Annotated Genome Proposal
@@ -22,8 +22,13 @@ This type's directory under the validation root is
 ```json
 { "schemaVersion": 2, "repos": {}, "executables": {},
   "staging": { "host": "<ssh host>", "root": "<dataStaging root>" },
-  "manualDelivery": { "host": "<ssh host>", "root": "<manualDelivery root>" } }
+  "manualDelivery": { "host": "<ssh host>", "root": "<manualDelivery root>" },
+  "sandbox": { "image": "<gus_isf image>", "gusConfig": "<absolute path>", "template": "<template database>" } }
 ```
+
+`sandbox` is what `trial` needs: the GUS image, the `gus.config` for the
+database server, and the template database each sandbox is copied from (its
+`IS_TEMPLATE` must be true). Never read the `gus.config`.
 
 The proposal's work area is
 `<root>/annotated-genome-validation/proposals/<PROPOSAL>/preprocess/`; below
@@ -38,7 +43,14 @@ Also ask the data loader for the ApiCommonData checkout (`<ApiCommonData>`).
 1. Claim: `node scripts/start-verification.js <PROPOSAL>`.
 2. Preprocess, with both ID prompts.
 3. Amend the proposal by pull request.
-4. Validate, prepare the delivery, review and decide, as the procedure says.
+4. Validate, prepare the delivery, review and decide, as the procedure says:
+
+   ```bash
+   node scripts/mark-ready.js --workspace <root> <PROPOSAL> "<what was checked>"
+   node scripts/request-revision.js --workspace <root> <PROPOSAL> "<what the curator must fix>"
+   ```
+
+   Both drop the proposal's sandbox; `--workspace` is required.
 
 ## Preprocess
 
@@ -64,22 +76,43 @@ node scripts/genome/genome-pipeline.js build --workDir <work> --apiCommonData <A
 node scripts/genome/genome-pipeline.js finalize --workDir <work> --apiCommonData <ApiCommonData>
 ```
 
-**The trial is the data loader's to run**, never yours: it writes a shared
-database. Give them the command, with the GUS image and `gus.config` they use
-and the proposal's NCBI taxon id:
+**The trial runs in the proposal's sandbox.** `trial` copies the template into
+a database named `<user>_sbx_<id>_<hash>`, loads the genome into it and keeps
+it so the data loader can inspect it during review:
 
 ```bash
-node scripts/genome/genome-pipeline.js trial --workDir <work> --image <image> --gusConfig <gus.config> --taxonId <taxon id>
+node scripts/genome/genome-pipeline.js trial --workDir <work> --taxonId <taxon id>
 ```
 
-It undoes its rows at the end. `trial --undo` is needed only after `--keep` or
-a failed trial, and is also the data loader's to run:
+**`trial` is long-running.** Copying the template takes minutes and the ISF
+load can take hours. Run `trial` and `trial --undo` with the Bash tool's
+`run_in_background`, then wait for the exit notification; never in the
+foreground, where the timeout kills Node and leaves the container running and
+the lock behind. Never start a second `trial` for the proposal while one is
+running. If a run reports that a container `… is still running` or that
+`trial/.lock` `is stale`, show the user the message and follow its `Next:`
+step; never remove a container or a lock without the user's say-so.
+
+`<taxon id>` is the proposal's NCBI taxon id. The image, `gus.config` and
+template come from `env.json`; `--image`, `--gusConfig` and `--keep` are
+refused. A rerun resumes an interrupted trial in the same sandbox when nothing
+changed. A finished trial, a failure after rows loaded, a changed image or
+template, or a sandbox that is gone starts from a fresh copy and prints
+`Restarted: <reason>`. To drop the sandbox and clear `trial.json`:
 
 ```bash
-node scripts/genome/genome-pipeline.js trial --workDir <work> --image <image> --gusConfig <gus.config> --undo
+node scripts/genome/genome-pipeline.js trial --workDir <work> --undo
 ```
 
-Wait for them to say the trial passed, then:
+mark-ready and request-revision drop it too. You may run `node
+scripts/sandbox.js --workspace <root> --type genome-assembly list
+[--all-users]`, which shows the sandboxes and marks orphans (those whose
+`proposals/<PROPOSAL>/` is gone). Run `node scripts/sandbox.js --workspace
+<root> --type genome-assembly drop <PROPOSAL>` only for a proposal id the data
+loader names, and add `--all-users` to it only when the data loader explicitly
+says to.
+
+When the trial passes, run:
 
 ```bash
 node scripts/genome/genome-pipeline.js functional --workDir <work>
@@ -87,8 +120,7 @@ node scripts/genome/genome-pipeline.js functional --workDir <work>
 
 **ID prompt 2.** Show the user the built IDs (`final/<partition>/transcriptInfoAndIds`
 and the functional files) and ask the same question. A change goes back to
-`ids.tsv`, then build, finalize, the data loader's `trial` (after `trial --undo`
-only if the earlier trial was kept or failed), and functional.
+`ids.tsv`, then build, finalize, `trial` (it restarts from a fresh copy) and functional.
 
 ## Amend
 
@@ -142,12 +174,13 @@ sha256s; prepare-delivery refuses a work area that changed since.
 prepare-delivery copies each entry's files from the work area into `final/`:
 the partition's `genome.fasta` (and `chromosomeMap.txt` for a chromosome
 primary), `genome.gff` and `transcriptInfoAndIds`, and each functional file.
-`delivery.json` records the pipeline records' sha256s, the trial database and
-release, and the generator version.
+`delivery.json` records the pipeline records' sha256s, the trial's sandbox
+(`database`), its `template`, the release and the generator version.
 
 ## After mark-ready
 
-mark-ready removes `proposals/<PROPOSAL>/`, the work area with it. At load,
+mark-ready (with `--workspace <root>`) drops the proposal's sandbox and removes
+`proposals/<PROPOSAL>/`, the work area with it. At load,
 `load-proposal.js` writes the new organism's file and its organism dataset in
 the project file.
 
@@ -155,6 +188,8 @@ the project file.
 
 - The shared procedure says never push. The one exception: the amendment's
   publish-proposal and merge-proposal push only `proposal/<PROPOSAL>`.
-- Never run `trial` or `trial --undo`.
+- Write to no database except through `trial`, `trial --undo`, mark-ready,
+  request-revision, and `sandbox.js drop` for a proposal id the data loader
+  names (`--all-users` only on their explicit say-so). Never read the gus.config.
 - Never pass a `--workDir` other than the proposal's work area.
 - Never choose `orthomclAbbrev` or family props on the user's behalf.

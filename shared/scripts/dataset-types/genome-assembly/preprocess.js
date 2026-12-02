@@ -7,11 +7,12 @@ import { readTrialRecord, trialPaths } from '../../genome/trial/record.js';
 import { checkFunctionalCurrent, functionalPaths, readFunctionalRecord } from '../../genome/functional/record.js';
 
 const COMMAND = 'verify';
-const RERUN_TRIAL = 'the data loader runs genome-pipeline.js trial --undo, then trial';
+const PIPELINE = 'scripts/genome/genome-pipeline.js';
+export const RERUN_TRIAL = `run ${PIPELINE} trial again`;
 
 function readFetchRecord(workArea) {
   const { fetchJson } = workPaths(workArea);
-  const record = readJson(fetchJson, COMMAND, 'run genome-pipeline.js fetch');
+  const record = readJson(fetchJson, COMMAND, `run ${PIPELINE} fetch`);
   if (!['gff', 'fasta', 'report'].every((role) => typeof record?.files?.[role]?.url === 'string')) {
     throw new PipelineError(COMMAND, fetchJson, 'is incomplete: it needs files.gff, files.fasta and files.report with their url', 'delete fetch/fetch.json and run fetch again');
   }
@@ -31,7 +32,7 @@ export function readPreprocessed(workArea, { afterHashing = () => {} } = {}) {
   afterHashing();
   const { build: genomeBuild } = readGenomeBuild(workArea, COMMAND);
   const trial = readTrialRecord(trialJson);
-  if (!trial) throw new PipelineError(COMMAND, trialJson, 'is missing', 'the data loader runs genome-pipeline.js trial');
+  if (!trial) throw new PipelineError(COMMAND, trialJson, 'is missing', `run ${PIPELINE} trial`);
   const functional = readFunctionalRecord(workArea, COMMAND);
   const fetch = readFetchRecord(workArea);
   for (const { file, sha } of Object.values(hashed)) {
@@ -62,7 +63,7 @@ export function preprocessedProblems(records, workArea) {
       if (!existsSync(at) || sha256File(at) !== digest) problems.push(`${path} is not the file the trial produced; ${RERUN_TRIAL}`);
     }
   }
-  problems.push(...checkFunctionalCurrent(functional, workArea, sha256.genomeBuild).map((p) => `${p}; run genome-pipeline.js functional again`));
-  if (!trial.undone && !trial.kept) problems.push('trial/trial.json: the trial rows are neither undone nor kept; the data loader runs genome-pipeline.js trial --undo');
+  problems.push(...checkFunctionalCurrent(functional, workArea, sha256.genomeBuild).map((p) => `${p}; run ${PIPELINE} functional again`));
+  if (!trial.sandbox) problems.push(`trial/trial.json names no sandbox; ${RERUN_TRIAL}`);
   return problems;
 }

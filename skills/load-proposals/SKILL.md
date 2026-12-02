@@ -152,7 +152,8 @@ delivery record on the ticket and moves it to `Ready to load`. Genome assembly p
 Then
 `node scripts/mark-ready.js --workspace <root> <PROPOSAL> "<what was checked>"`
 (RNA-seq, DNA-seq and genome assemblies with dataset entries read the delivery record, so `--workspace` is required) or
-`node scripts/request-revision.js <PROPOSAL> "<reason>"`.
+`node scripts/request-revision.js [--workspace <root>] <PROPOSAL> "<reason>"` (genome assemblies on master require `--workspace`).
+Both drop a genome assembly's sandbox database. `node scripts/sandbox.js --workspace <root> --type genome-assembly list [--all-users]` lists sandboxes and marks orphans; run its `drop <PROPOSAL>` only for a proposal id the data loader names (`--all-users` only on their explicit say-so).
 
 ### Step 3: Dry run each Ready to load proposal again
 

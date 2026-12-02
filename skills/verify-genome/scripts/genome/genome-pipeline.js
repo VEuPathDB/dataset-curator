@@ -13,7 +13,7 @@ import { runFetch } from './commands/fetch.js';
 import { runFinalize } from './commands/finalize.js';
 import { runFunctional } from './commands/functional.js';
 import { runSurvey } from './commands/survey.js';
-import { runTrial, runTrialUndo } from './commands/trial.js';
+import { dropTrial, runTrial } from './commands/trial.js';
 import { PipelineError } from './workdir.js';
 
 const USAGE = [
@@ -22,8 +22,8 @@ const USAGE = [
   '       node genome-pipeline.js build --workDir <dir> --apiCommonData <ApiCommonData checkout>',
   '       node genome-pipeline.js finalize --workDir <dir> --apiCommonData <ApiCommonData checkout> [--preprocessGFF3 <script>]',
   '       node genome-pipeline.js functional --workDir <dir>',
-  '       node genome-pipeline.js trial --workDir <dir> --image <name> --gusConfig <file> --taxonId <ncbi taxon id> [--keep]',
-  '       node genome-pipeline.js trial --workDir <dir> --image <name> --gusConfig <file> --undo'
+  '       node genome-pipeline.js trial --workDir <dir> --taxonId <ncbi taxon id>',
+  '       node genome-pipeline.js trial --workDir <dir> --undo'
 ].join('\n');
 
 const ACCEPTED = {
@@ -32,9 +32,11 @@ const ACCEPTED = {
   build: ['workDir', 'apiCommonData'],
   finalize: ['workDir', 'apiCommonData', 'preprocessGFF3'],
   functional: ['workDir'],
-  trial: ['workDir', 'image', 'gusConfig', 'taxonId', 'keep', 'undo']
+  trial: ['workDir', 'taxonId', 'undo']
 };
 const COMMANDS = Object.keys(ACCEPTED);
+/** Options trial took before sandboxes; parsed only so that using one names it in the refusal. */
+const RETIRED = { image: { type: 'string' }, gusConfig: { type: 'string' }, keep: { type: 'boolean' } };
 
 function fail(message, exitCode = 1) {
   console.error(message);
@@ -43,15 +45,13 @@ function fail(message, exitCode = 1) {
 
 const print = (lines) => console.log(lines.join('\n'));
 
-function trialLines(record, workDir) {
+function trialLines({ record, restarted }, workDir) {
   const last = new Map(record.steps.map((s) => [s.key, s]));
-  const rows = record.undone ? 'Undo removed the trial rows'
-    : record.kept ? 'Kept the trial rows; run trial --undo to remove them'
-      : 'The trial rows are still loaded; run trial --undo to remove them';
   return [
+    `Sandbox: ${record.sandbox.database} (from ${record.sandbox.template})`,
+    ...(restarted ? [`Restarted: ${restarted}`] : []),
     ...[...last.values()].map((s) => `  ${s.key}: ${s.status}${s.algInvocationId == null ? '' : ` (AlgInvocationId ${s.algInvocationId})`}, ${s.seconds} s`),
     ...record.findings.map(formatFinding),
-    rows,
     `Wrote ${join(workDir, 'trial', 'trial.json')}`
   ];
 }
@@ -60,7 +60,7 @@ async function main() {
   const { values, positionals } = parseArgs({
     options: {
       workDir: { type: 'string' }, apiCommonData: { type: 'string' }, preprocessGFF3: { type: 'string' },
-      image: { type: 'string' }, gusConfig: { type: 'string' }, taxonId: { type: 'string' }, keep: { type: 'boolean' }, undo: { type: 'boolean' }
+      taxonId: { type: 'string' }, undo: { type: 'boolean' }, ...RETIRED
     },
     allowPositionals: true
   });
@@ -93,13 +93,16 @@ async function main() {
       `Wrote ${join(workDir, 'functional.json')}`]);
     if (record.findings.some((f) => f.severity === 'error')) process.exit(1);
   } else {
-    const { image, gusConfig, taxonId, keep, undo } = values;
-    if (undo && (keep || taxonId !== undefined)) fail(`trial --undo takes no --keep or --taxonId.\n${USAGE}`);
-    const record = undo
-      ? await runTrialUndo({ workDir, image, gusConfig })
-      : await runTrial({ workDir, image, gusConfig, taxonId: taxonId === undefined ? undefined : Number(taxonId), keep: Boolean(keep) });
-    print(trialLines(record, workDir));
-    if (record.findings.some((f) => f.severity === 'error')) process.exit(1);
+    const { taxonId, undo } = values;
+    if (undo) {
+      if (taxonId !== undefined) fail(`trial --undo takes no --taxonId.\n${USAGE}`);
+      const { dropped } = await dropTrial({ workDir });
+      print([dropped ? `Dropped sandbox ${dropped}; removed ${join(workDir, 'trial', 'trial.json')}` : 'No trial.json; nothing to drop']);
+      return;
+    }
+    const result = await runTrial({ workDir, taxonId: taxonId === undefined ? undefined : Number(taxonId) });
+    print(trialLines(result, workDir));
+    if (result.record.findings.some((f) => f.severity === 'error')) process.exit(1);
   }
 }
 

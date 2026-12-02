@@ -7,7 +7,7 @@ import { readPreprocessed, preprocessedProblems } from '../shared/scripts/datase
 import { genomeWorkArea, editJson, ACCESSION, FETCH_URLS } from './genome-work-area.js';
 
 const shaOf = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
-const RERUN_TRIAL = 'the data loader runs genome-pipeline.js trial --undo, then trial';
+const RERUN_TRIAL = 'run scripts/genome/genome-pipeline.js trial again';
 
 test('readPreprocessed reads the four records and the sha256 of the three a delivery depends on', () => {
   const workArea = genomeWorkArea();
@@ -26,9 +26,9 @@ test('readPreprocessed reads the four records and the sha256 of the three a deli
 test('readPreprocessed refuses a missing record, naming the file and the step that writes it', () => {
   for (const [file, message] of [
     ['genome-build.json', /genome-build\.json: is missing\nNext: run finalize first/],
-    ['trial/trial.json', /trial\/trial\.json: is missing\nNext: the data loader runs genome-pipeline\.js trial/],
+    ['trial/trial.json', /trial\/trial\.json: is missing\nNext: run scripts\/genome\/genome-pipeline\.js trial/],
     ['functional.json', /functional\.json: is missing\nNext: run functional/],
-    ['fetch/fetch.json', /fetch\/fetch\.json: is missing\nNext: run genome-pipeline\.js fetch/]
+    ['fetch/fetch.json', /fetch\/fetch\.json: is missing\nNext: run scripts\/genome\/genome-pipeline\.js fetch/]
   ]) {
     const workArea = genomeWorkArea();
     rmSync(join(workArea, file));
@@ -39,7 +39,7 @@ test('readPreprocessed refuses a missing record, naming the file and the step th
 test('readPreprocessed refuses an unknown schema version and an incomplete fetch record', () => {
   for (const [file, message] of [
     ['genome-build.json', /has schemaVersion 9, not 1/],
-    ['trial/trial.json', /has schemaVersion 9, not 2/],
+    ['trial/trial.json', /has schemaVersion 9, not 3/],
     ['functional.json', /has schemaVersion 9, not 1/]
   ]) {
     const workArea = genomeWorkArea();
@@ -53,15 +53,20 @@ test('readPreprocessed refuses an unknown schema version and an incomplete fetch
 
 const problemsOf = (workArea) => preprocessedProblems(readPreprocessed(workArea), workArea);
 
-test('a fresh work area, or one whose trial rows were kept, has no problems', () => {
+test('a fresh work area has no problems', () => {
   assert.deepEqual(problemsOf(genomeWorkArea()), []);
-  assert.deepEqual(problemsOf(genomeWorkArea({ trial: { undone: false, kept: true } })), []);
+});
+
+test('a trial record that names no sandbox is a problem', () => {
+  const workArea = genomeWorkArea();
+  const records = readPreprocessed(workArea);
+  const { sandbox, ...bare } = records.trial;
+  assert.deepEqual(preprocessedProblems({ ...records, trial: bare }, workArea), ['trial/trial.json names no sandbox; run scripts/genome/genome-pipeline.js trial again']);
 });
 
 test('a trial that did not pass, or ran on another build, is a problem', () => {
   assert.deepEqual(problemsOf(genomeWorkArea({ trial: { result: 'failed' } })), [`trial/trial.json: the trial result is "failed", not "passed"; ${RERUN_TRIAL}`]);
   assert.deepEqual(problemsOf(genomeWorkArea({ trial: { genomeBuild: { sha256: 'old' } } })), [`trial/trial.json is for an older genome-build.json; ${RERUN_TRIAL}`]);
-  assert.deepEqual(problemsOf(genomeWorkArea({ trial: { undone: false } })), ['trial/trial.json: the trial rows are neither undone nor kept; the data loader runs genome-pipeline.js trial --undo']);
 });
 
 test('a final file the trial did not load, or a transcriptInfoAndIds it did not produce, is a problem', () => {
@@ -116,8 +121,8 @@ test('readPreprocessed refuses a record that changed while it was being read', (
 test('a stale functional.json is a problem', () => {
   const edited = genomeWorkArea();
   appendFileSync(join(edited, 'final/function/productNames/GenBank/products.txt'), 'x\ty\t1\n');
-  assert.deepEqual(problemsOf(edited), ['final/function/productNames/GenBank/products.txt does not match functional.json; run genome-pipeline.js functional again']);
+  assert.deepEqual(problemsOf(edited), ['final/function/productNames/GenBank/products.txt does not match functional.json; run scripts/genome/genome-pipeline.js functional again']);
   const older = genomeWorkArea();
   editJson(join(older, 'functional.json'), (r) => ({ ...r, genomeBuild: { sha256: 'old' } }));
-  assert.deepEqual(problemsOf(older), ['functional.json is for an older genome-build.json; run genome-pipeline.js functional again']);
+  assert.deepEqual(problemsOf(older), ['functional.json is for an older genome-build.json; run scripts/genome/genome-pipeline.js functional again']);
 });
