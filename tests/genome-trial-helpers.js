@@ -300,13 +300,13 @@ export function fakeDocker({ ga = null, selects = {}, files = {}, images = { [IM
 
   const exec = (cmd, args, opts = {}) => {
     if (cmd === 'docker' && isContainerCommand(args)) {
-      calls.push({ cmd, args, input: opts.input ?? null, command: null, sandbox: true });
+      calls.push({ cmd, args, input: opts.input ?? null, env: opts.env ?? null, command: null, sandbox: true });
       const out = sandboxDocker.exec(cmd, args, opts);
       if (args[0] === 'run') state.plugins = [];
       return out;
     }
     const run = cmd === 'docker' && args[0] === 'run' ? assertRunShape(args, { stdin: opts.input !== undefined, images: Object.keys(state.images) }) : null;
-    calls.push({ cmd, args, input: opts.input ?? null, command: run?.command ?? null });
+    calls.push({ cmd, args, input: opts.input ?? null, env: opts.env ?? null, command: run?.command ?? null });
     if (cmd !== 'docker') throw failure(127, `${cmd}: not faked`);
     if (args[0] === 'image' && args[1] === 'inspect') {
       if (state.images[args[2]]) return state.images[args[2]];
