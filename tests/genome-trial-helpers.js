@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MAP_PATH } from '../shared/scripts/genome/preprocess-gff3.js';
-import { SELECT_ROWS_MOUNT } from '../shared/scripts/genome/trial/gus.js';
+import { SELECT_ROWS_MOUNT, SERVICE_FILE_MOUNT } from '../shared/scripts/genome/trial/gus.js';
 import { sha256 } from '../shared/scripts/genome/workdir.js';
 import { SANDBOX_ADMIN_MOUNT, sandboxGusConfigPath, sandboxName } from '../shared/scripts/lib/sandbox-db.js';
 import { workAreaOf } from '../shared/scripts/lib/validation-workspace.js';
@@ -208,6 +208,9 @@ export function assertRunShape(args, { stdin = false, images = [IMAGE] } = {}) {
   if (program !== 'bash' && program !== 'cat' && !run.all('-u').includes(USER)) throw wrongShape(`no -u ${USER}`);
   const gusConfig = run.mounts.find((m) => m.dst === GUS_CONFIG_DST);
   if (program !== 'cat' && !(gusConfig?.readonly === true && gusConfig.type === 'bind')) throw wrongShape('no read-only gus.config mount');
+  const service = run.mounts.find((m) => m.dst === SERVICE_FILE_MOUNT);
+  if (program !== 'cat' && !(service?.readonly === true && service.type === 'bind')) throw wrongShape('no read-only service file mount');
+  if (program !== 'cat' && !run.all('-e').includes(`PGSERVICEFILE=${SERVICE_FILE_MOUNT}`)) throw wrongShape('no PGSERVICEFILE for the service file mount');
   if (program === 'perl') {
     const mountedScript = run.mounts.some((m) => m.dst === SELECT_ROWS_MOUNT && m.readonly === true);
     if (!(script === `${GUS_HOME}/bin/selectRows` || (script === SELECT_ROWS_MOUNT && mountedScript))) throw wrongShape(`perl script ${script} is not selectRows`);

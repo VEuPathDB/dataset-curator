@@ -4,13 +4,13 @@ import { readFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   containerName, dockerRunArgs, inspectImage, inWork, parseAlgInvocationId, parseTsv, readImageFile, runGa, runningContainers, SELECT_ROWS_MOUNT,
-  SELECT_ROWS_SCRIPT, selectRows, tail
+  SELECT_ROWS_SCRIPT, selectRows, SERVICE_FILE_MOUNT, tail
 } from '../shared/scripts/genome/trial/gus.js';
 import { PipelineError } from '../shared/scripts/genome/workdir.js';
 import { tempDir } from './genome-helpers.js';
 import { assertRunShape, fakeDocker, GUS_HOME, IMAGE, IMAGE_ID, INSPECT_BASE } from './genome-trial-helpers.js';
 
-const CTX = { workDir: '/data/work', image: 'gus_isf-model:unidb_shu_m-0123456789ab', gusHome: GUS_HOME, gusConfig: '/home/me/gus.config', user: '1000:1000' };
+const CTX = { workDir: '/data/work', image: 'gus_isf-model:unidb_shu_m-0123456789ab', gusHome: GUS_HOME, gusConfig: '/home/me/gus.config', serviceFile: '/home/me/pg_service.conf', user: '1000:1000' };
 
 const GA_LOG_OK = [
   'Thu Nov  5 10:23:45 2026\tDSN\tdbi:Pg:dbname=UniDB_shu_m;host=localhost;port=5432',
@@ -48,6 +48,8 @@ test('dockerRunArgs mounts gus.config read-only at $GUS_HOME/config and the work
   assert.deepEqual(dockerRunArgs(CTX, ['ga', 'GUS::Supported::Plugin::InsertExternalDatabase', '--name', 'x']), [
     'run', '--rm', '--init', '--pull', 'never', '--network', 'host', '-u', '1000:1000', '-e', 'HOME=/tmp',
     '--mount', 'type=bind,src=/home/me/gus.config,dst=/opt/veupathdb/gus_home/config/gus.config,readonly',
+    '-e', 'PGSERVICEFILE=/opt/curator/pg_service.conf',
+    '--mount', 'type=bind,src=/home/me/pg_service.conf,dst=/opt/curator/pg_service.conf,readonly',
     '--mount', 'type=bind,src=/data/work,dst=/work', '-w', '/work',
     CTX.image, 'ga', 'GUS::Supported::Plugin::InsertExternalDatabase', '--name', 'x'
   ]);
@@ -56,6 +58,11 @@ test('dockerRunArgs mounts gus.config read-only at $GUS_HOME/config and the work
   assert.equal(inWork('final/primary_chromosome', 'genome.gff'), '/work/final/primary_chromosome/genome.gff');
   const named = dockerRunArgs(CTX, ['ga'], { name: 'curator-trial-1-x' });
   assert.deepEqual(named.slice(0, 5), ['run', '--rm', '--init', '--name', 'curator-trial-1-x']);
+});
+
+test('dockerRunArgs refuses a context with no service file, and the mount path is fixed', () => {
+  assert.equal(SERVICE_FILE_MOUNT, '/opt/curator/pg_service.conf');
+  assert.throws(() => dockerRunArgs({ ...CTX, serviceFile: undefined }, ['ga']), (e) => e instanceof PipelineError && e.problem === 'run context has no serviceFile');
 });
 
 test('containerName is docker-safe and carries the pid', () => {
@@ -215,6 +222,9 @@ test('the fake Docker accepts what dockerRunArgs builds and rejects the wrong sh
   reject(good.map((a) => a.replace(',readonly', '')), { stdin: true }, /read-only gus.config mount/);
   reject(dockerRunArgs(ctx, ['perl', '/tmp/evil.pl'], { stdin: true }), { stdin: true }, /is not selectRows/);
   reject(dockerRunArgs(ctx, ['perl', `${GUS_HOME}/bin/selectRows`]), { stdin: true }, /without -i/);
+  reject(good.map((a) => a.replace('src=/home/me/pg_service.conf,dst=/opt/curator/pg_service.conf,readonly', 'src=/x,dst=/y,readonly')), { stdin: true }, /read-only service file mount/);
+  reject(good.map((a) => a.replace(',readonly', (m, off, str) => (str.startsWith('type=bind,src=/home/me/pg_service') ? '' : m))), { stdin: true }, /read-only service file mount/);
+  reject(good.filter((a, i) => a !== 'PGSERVICEFILE=/opt/curator/pg_service.conf' && good[i + 1] !== 'PGSERVICEFILE=/opt/curator/pg_service.conf'), { stdin: true }, /PGSERVICEFILE/);
   reject(good.filter((a, i) => a !== '--pull' && good[i - 1] !== '--pull'), { stdin: true }, /--pull never/);
   const docker = fakeDocker();
   assert.throws(() => docker.exec('docker', good, { input: 'DELETE FROM x' }), /not a SELECT or WITH/);

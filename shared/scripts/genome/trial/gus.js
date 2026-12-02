@@ -8,6 +8,7 @@ export const WORK = '/work';
 export const inWork = (...parts) => posix.join(WORK, ...parts);
 export const SELECT_ROWS_SCRIPT = fileURLToPath(new URL('./selectRows.pl', import.meta.url));
 export const SELECT_ROWS_MOUNT = '/opt/curator/selectRows.pl';
+export const SERVICE_FILE_MOUNT = '/opt/curator/pg_service.conf';
 const MAX_BUFFER = 512 * 1024 * 1024;
 const FILE_MAX_BUFFER = 64 * 1024 * 1024;
 const ALG_INVOCATION = /^[^\t\n]*\tAlgInvocationId\t(\d+)$/m;
@@ -28,6 +29,12 @@ export function bindMount(src, dst, { readonly = false } = {}) {
 export const CONTAINER_PREFIX = 'curator-trial-';
 export const containerName = (key) => `${CONTAINER_PREFIX}${process.pid}-${key.replace(/[^A-Za-z0-9_.-]/g, '_')}`;
 
+/** The service file mount and the variable that points libpq at it; the file is the only place the password lives. */
+export function serviceFileArgs(ctx) {
+  if (!ctx.serviceFile) throw new PipelineError('trial', 'docker', 'run context has no serviceFile', 'pass it when building the context');
+  return ['-e', `PGSERVICEFILE=${SERVICE_FILE_MOUNT}`, '--mount', bindMount(ctx.serviceFile, SERVICE_FILE_MOUNT, { readonly: true })];
+}
+
 /** `--init` makes PID 1 pass signals on, so a Ctrl-C that reaches the docker client also stops `ga`; a named container can be found and removed. */
 export function dockerRunArgs(ctx, command, { stdin = false, mounts = [], name = null } = {}) {
   for (const key of ['user', 'gusConfig', 'workDir']) {
@@ -35,7 +42,7 @@ export function dockerRunArgs(ctx, command, { stdin = false, mounts = [], name =
   }
   return [
     'run', '--rm', '--init', ...(name ? ['--name', name] : []), '--pull', 'never', '--network', 'host', '-u', ctx.user, '-e', 'HOME=/tmp',
-    '--mount', bindMount(ctx.gusConfig, `${ctx.gusHome}/config/gus.config`, { readonly: true }),
+    '--mount', bindMount(ctx.gusConfig, `${ctx.gusHome}/config/gus.config`, { readonly: true }), ...serviceFileArgs(ctx),
     '--mount', bindMount(ctx.workDir, WORK), '-w', WORK,
     ...mounts.flatMap(({ src, dst }) => ['--mount', bindMount(src, dst, { readonly: true })]), ...(stdin ? ['-i'] : []),
     ctx.image, ...command

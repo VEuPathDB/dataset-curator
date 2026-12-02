@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { failureOutput } from '../../lib/tools/exec.js';
 import { PipelineError, sha256, sha256File } from '../workdir.js';
-import { bindMount, inspectImage, runLogged, SELECT_ROWS_MOUNT, SELECT_ROWS_SCRIPT, selectRows, tail } from './gus.js';
+import { bindMount, inspectImage, runLogged, SELECT_ROWS_MOUNT, SELECT_ROWS_SCRIPT, selectRows, serviceFileArgs, tail } from './gus.js';
 
 export const FINGERPRINT_SQL = '-- trial:schemaFingerprint\nSELECT table_id, name, database_id FROM core.tableinfo ORDER BY table_id';
 export const COLUMNS_SQL = '-- trial:schemaColumns\nSELECT table_schema, table_name, column_name, data_type FROM information_schema.columns'
@@ -57,7 +57,7 @@ export function ensureModelImage(baseCtx, template, { exec, logPath, suffix = ra
   try {
     const { exitCode, log } = runLogged([
       'run', '--name', container, '--pull', 'never', '--network', 'host',
-      '--mount', bindMount(baseCtx.gusConfig, `${baseCtx.gusHome}/config/gus.config`, { readonly: true }),
+      '--mount', bindMount(baseCtx.gusConfig, `${baseCtx.gusHome}/config/gus.config`, { readonly: true }), ...serviceFileArgs(baseCtx),
       '--mount', bindMount(SELECT_ROWS_SCRIPT, SELECT_ROWS_MOUNT, { readonly: true }),
       baseCtx.image, 'bash', '-c', BUILD_MODEL
     ], logPath, { exec });
