@@ -200,7 +200,13 @@ export function ensureSandbox({
     };
   } catch (e) {
     try { removeContainer(exec, container); } catch { /* the original failure matters more */ }
-    removeSandboxFiles(typeDir, proposalId);
+    try {
+      removeSandboxFiles(typeDir, proposalId);
+    } catch (cleanup) {
+      const also = `; also could not remove ${files.dir}: ${cleanup.code ?? cleanup.message}`;
+      e.message += also;
+      if (e.problem) e.problem += also;
+    }
     throw e;
   }
 }

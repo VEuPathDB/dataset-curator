@@ -32,7 +32,7 @@ export const sandboxGusConfigText = ({ service, login, gusUser, project }) => [
 ].join('\n');
 
 export function writePrivateFile(path, text) {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.tmp-${process.pid}`;
   try {
     writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });

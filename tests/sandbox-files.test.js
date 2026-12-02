@@ -89,9 +89,10 @@ describe('path guards', () => {
       assert.throws(() => removeSandboxFiles('/t', id), /must be a plain directory name/);
     });
   }
-  it('creates the directory with mode 700', () => {
+  it('creates the directory with the umask default, so another loader can remove it, and the file 600', () => {
     const dir = join(tmp(), 'priv');
     writePrivateFile(join(dir, 'f'), 'x');
-    assert.equal(statSync(dir).mode & 0o777, 0o700);
+    assert.equal(statSync(dir).mode & 0o777, 0o777 & ~process.umask());
+    assert.equal(statSync(join(dir, 'f')).mode & 0o777, 0o600);
   });
 });

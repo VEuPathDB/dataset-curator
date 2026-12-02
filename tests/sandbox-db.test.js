@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -269,6 +269,19 @@ describe('ensureSandbox', () => {
   it('names the action and docker\'s output when a later step fails, and cleans up', () => {
     const fake = fakeContainers({ fail: (args) => (args.includes('-c') ? Object.assign(new Error('x'), { status: 1, stderr: 'ERROR: extension missing' }) : null) });
     assert.throws(() => ensure(fake), (err) => err.message.startsWith(`creating the extension of sandbox ${CONTAINER} failed: ERROR: extension missing`));
+    assert.equal(fake.state.containers[CONTAINER], undefined);
+  });
+
+  it('rethrows the original failure when its sandbox/ cannot be removed, naming the directory and code', (t) => {
+    const fake = fakeContainers({ fail: (args) => (args.includes('-c') ? Object.assign(new Error('x'), { status: 1, stderr: 'ERROR: extension missing' }) : null) });
+    const typeDir = typeDirFor();
+    const { dir } = sandboxFiles(typeDir, PROPOSAL);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(join(dir, '..'), 0o500);
+    t.after(() => chmodSync(join(dir, '..'), 0o700));
+    assert.throws(() => ensure(fake, { typeDir }),
+      (err) => err.message.startsWith(`creating the extension of sandbox ${CONTAINER} failed: ERROR: extension missing`)
+        && err.message.endsWith(`; also could not remove ${dir}: EACCES`));
     assert.equal(fake.state.containers[CONTAINER], undefined);
   });
 
