@@ -905,7 +905,11 @@
       "verify-genome",
       "load-proposals"
     ],
-    "scripts/lib/tools/sandboxAdmin.pl": [
+    "scripts/lib/scram.js": [
+      "verify-genome",
+      "load-proposals"
+    ],
+    "scripts/lib/sandbox-files.js": [
       "verify-genome",
       "load-proposals"
     ],

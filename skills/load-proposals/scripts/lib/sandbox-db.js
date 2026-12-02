@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { bindMount, hostUser, inspectImage } from '../genome/trial/gus.js';
-import { defaultExec } from './tools/exec.js';
+import { createHash, randomBytes } from 'node:crypto';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { hostname, tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
+import { inspectImage } from '../genome/trial/gus.js';
+import { sandboxFiles, sandboxGusConfigText, serviceFileText, removeSandboxFiles, withServicePort, writePrivateFile } from './sandbox-files.js';
+import { scramSha256Verifier } from './scram.js';
+import { defaultExec, failureOutput } from './tools/exec.js';
 import { ENV_FILENAME, readEnvJson } from './validation-env.js';
 import { typeDirOf } from './validation-workspace.js';
 
@@ -37,51 +38,6 @@ export function isSandboxName(name) {
   return typeof name === 'string' && name.length <= MAX_NAME_LENGTH && SANDBOX_NAME.test(name);
 }
 
-export function sandboxGusConfigText(templateText, database, sourcePath) {
-  const lines = templateText.split('\n');
-  const matches = lines.flatMap((line, i) => (/^\s*dbiDsn\s*=/.test(line) ? [i] : []));
-  if (matches.length === 0) throw new Error(`${sourcePath}: no dbiDsn line`);
-  if (matches.length > 1) throw new Error(`${sourcePath}: more than one dbiDsn line`);
-  const i = matches[0];
-  if (!/dbname=/.test(lines[i])) throw new Error(`${sourcePath}: dbiDsn has no dbname=`);
-  lines[i] = lines[i].replace(/(dbname=)[^;]*/, () => `dbname=${database}`);
-  return lines.join('\n');
-}
-
-export function sandboxGusConfigPath(typeDir, proposalId) {
-  return join(typeDir, 'proposals', proposalId, 'sandbox', 'gus.config');
-}
-
-const configTextFor = (sourcePath, database) => sandboxGusConfigText(readFileSync(sourcePath, 'utf8'), database, sourcePath);
-
-export function writeSandboxGusConfig(sourcePath, destPath, database) {
-  writeConfigText(configTextFor(sourcePath, database), destPath);
-}
-
-function writeConfigText(text, destPath) {
-  mkdirSync(dirname(destPath), { recursive: true });
-  const temp = `${destPath}.tmp-${process.pid}`;
-  try {
-    writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
-    renameSync(temp, destPath);
-  } finally {
-    rmSync(temp, { force: true });
-  }
-}
-
-export const SANDBOX_ADMIN_SCRIPT = fileURLToPath(new URL('./tools/sandboxAdmin.pl', import.meta.url));
-export const SANDBOX_ADMIN_MOUNT = '/opt/curator/sandboxAdmin.pl';
-const REFUSED = "the database refused the connection; check the sandbox gus.config's server and login";
-const NO_CONTAINER = 'docker could not start the sandbox admin container; check sandbox.image and sandbox.gusConfig';
-// docker run exits 125 when the daemon refuses the run, 126/127 when the command cannot be invoked or found.
-const DOCKER_FAILURES = new Set([125, 126, 127]);
-const ADMIN_PREFIX = 'sandboxAdmin: ';
-const HINTS = [
-  [/open session\(s\)/, 'close its sessions (psql, DBeaver, a running load) and run again'],
-  [/session\(s\) connected to/, 'close those sessions and run again'],
-  [/permission denied to create database/, 'set "sandbox.role" in env.json to a role with CREATEDB that the gus.config login is a member of'],
-];
-
 export function openSandboxEnv({ root, datasetType }) {
   const t = typeDirOf(root, datasetType);
   if (t.error) throw new Error(t.error);
@@ -110,91 +66,180 @@ export function templateImageInfo(ref, { exec }) {
   return { id: info.id, ...values };
 }
 
-function adminContext(sandbox, exec) {
-  const info = inspectImage(sandbox.image, { exec });
-  if (!info) throw new Error(`Docker image ${sandbox.image} not found; build or load it, or fix "sandbox.image" in env.json`);
-  if (!info.gusHome) throw new Error(`Docker image ${sandbox.image} sets no GUS_HOME`);
-  return { sandbox, gusHome: info.gusHome, exec };
+export const SANDBOX_LABEL = 'org.veupathdb.curator.';
+const POSTGRES_PORT = '5432/tcp';
+const POLL_MS = 1000;
+const LOG_LINES = 20;
+const PASSWORD_FAILED = "setting the sandbox login's password failed";
+const NOT_READY_HINT = "check Docker's free memory and disk, then run again";
+const PSQL = ['psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres'];
+
+const defaultPassword = () => randomBytes(24).toString('base64url');
+const defaultSleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function sandboxError(problem, hint) {
+  return Object.assign(new Error(hint ? `${problem}; ${hint}` : problem), { problem }, hint ? { hint } : {});
 }
 
-/** Only `sandboxAdmin:` lines leave a failure: anything else (a DBI message) could hold the dsn or login. */
-function runAdmin({ sandbox, gusHome, exec }, action, ...args) {
-  const dockerArgs = [
-    'run', '--rm', '--pull', 'never', '--network', 'host', '-u', hostUser(), '-e', 'HOME=/tmp',
-    '--mount', bindMount(sandbox.gusConfig, `${gusHome}/config/gus.config`, { readonly: true }),
-    '--mount', bindMount(SANDBOX_ADMIN_SCRIPT, SANDBOX_ADMIN_MOUNT, { readonly: true }),
-    sandbox.image, 'perl', SANDBOX_ADMIN_MOUNT, action, ...args,
-  ];
+const dockerMissing = () => sandboxError('docker is not on PATH', 'install Docker or put it on PATH');
+
+function docker(exec, args, action, opts) {
   try {
-    return exec('docker', dockerArgs);
+    return exec('docker', args, opts);
   } catch (e) {
-    if (e.code === 'ENOENT') throw new Error('docker is not on PATH; install Docker or put it on PATH');
-    const lines = String(e.stderr ?? '').split('\n').filter((line) => line.startsWith(ADMIN_PREFIX)).map((line) => line.slice(ADMIN_PREFIX.length));
-    const reason = lines.length ? lines.join('; ') : DOCKER_FAILURES.has(e.status) ? NO_CONTAINER : REFUSED;
-    const problem = `sandbox ${action} failed: ${reason}`;
-    const hint = HINTS.find(([pattern]) => pattern.test(reason))?.[1];
-    throw Object.assign(new Error(hint ? `${problem}; ${hint}` : problem), hint ? { problem, hint } : {});
+    if (e.code === 'ENOENT') throw dockerMissing();
+    throw sandboxError(`${action} failed: ${failureOutput(e)}`);
   }
 }
 
-const roleArg = (sandbox) => (sandbox.role ? [sandbox.role] : []);
-
-function parseList(stdout) {
-  return stdout.split('\n').filter(Boolean).map((line) => {
-    const tab = line.indexOf('\t');
-    const comment = JSON.parse(line.slice(tab + 1));
-    return { database: line.slice(0, tab), proposalId: comment.proposalId, user: comment.user, createdAt: comment.createdAt };
-  });
-}
-
-function dropIn(ctx, database, proposalId) {
-  if (!isSandboxName(database)) throw new Error(`Refusing to drop ${database}: it is not a sandbox name`);
-  const out = runAdmin(ctx, 'drop', database, proposalId, ...roleArg(ctx.sandbox)).trim();
-  if (out !== 'dropped' && out !== 'absent') throw new Error(`sandbox drop of ${database} printed unexpected output`);
-  return out;
-}
-
-function checkTemplate(ctx) {
-  const { template } = ctx.sandbox;
-  const flag = runAdmin(ctx, 'istemplate', template).trim();
-  if (flag === 'missing') throw new Error(`Template database ${template} does not exist on the sandbox server; fix "sandbox.template" in env.json`);
-  if (flag === 'f') {
-    throw new Error(`Template database ${template} cannot be copied: its IS_TEMPLATE flag is off; ask someone with the rights to run ALTER DATABASE ${template} IS_TEMPLATE true`);
+function inspectContainer(exec, container) {
+  let out;
+  try {
+    out = exec('docker', ['inspect', '--type', 'container', container]);
+  } catch (e) {
+    if (e.code === 'ENOENT') throw dockerMissing();
+    if (/No such (container|object)/i.test(failureOutput(e))) return null;
+    throw sandboxError(`inspection of sandbox ${container} failed: ${failureOutput(e)}`);
   }
-  if (flag !== 't') throw new Error(`sandbox istemplate of ${template} printed unexpected output`);
+  const [info] = JSON.parse(out);
+  return { labels: info.Config?.Labels ?? {}, status: info.State?.Status };
 }
 
-export function ensureSandbox({ typeDir, sandbox, proposalId, fresh, user = userInfo().username, exec = defaultExec, now = () => new Date().toISOString() }) {
-  const database = sandboxName(user, proposalId);
-  const gusConfig = sandboxGusConfigPath(typeDir, proposalId);
-  const configText = configTextFor(sandbox.gusConfig, database);
-  const ctx = adminContext(sandbox, exec);
-  const done = (createdAt, created) => {
-    writeConfigText(configText, gusConfig);
-    return { database, gusConfig, template: sandbox.template, createdAt, created };
-  };
+const isProposals = (labels, proposalId) => labels[`${SANDBOX_LABEL}sandbox`] === '1' && labels[`${SANDBOX_LABEL}proposalId`] === proposalId;
+const notOurs = (container) => sandboxError(`container ${container} exists and is not this proposal's sandbox`, 'remove or rename it');
+const removeContainer = (exec, container) => docker(exec, ['rm', '-f', '-v', container], `removal of sandbox ${container}`);
 
-  if (!fresh) {
-    const existing = parseList(runAdmin(ctx, 'list')).find((s) => s.database === database);
-    if (existing && existing.proposalId !== proposalId) {
-      throw new Error(`Sandbox ${database} belongs to proposal ${existing.proposalId}, not ${proposalId}`);
+/** docker logs replays the container's stderr on stderr, so both streams go to one file. */
+function lastLogLines(exec, container) {
+  const dir = mkdtempSync(join(tmpdir(), 'sandbox-logs-'));
+  const path = join(dir, 'logs');
+  const fd = openSync(path, 'w');
+  try {
+    exec('docker', ['logs', '--tail', String(LOG_LINES), container], { stdio: ['ignore', fd, fd] });
+    return readFileSync(path, 'utf8').trimEnd();
+  } catch (e) {
+    return `(docker logs failed: ${failureOutput(e)})`;
+  } finally {
+    closeSync(fd);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function waitUntilReady({ exec, container, database, sleep, readyTimeoutMs }) {
+  for (let waited = 0; ; waited += POLL_MS) {
+    try {
+      exec('docker', ['exec', container, 'pg_isready', '-U', 'postgres', '-d', database]);
+      return;
+    } catch (e) {
+      if (e.code === 'ENOENT') throw dockerMissing();
+      if (waited >= readyTimeoutMs) {
+        const problem = `sandbox ${container} was not ready within ${readyTimeoutMs / 1000} s; its last log lines:\n${lastLogLines(exec, container)}`;
+        throw Object.assign(new Error(`${problem}\n${NOT_READY_HINT}`), { problem, hint: NOT_READY_HINT });
+      }
     }
-    if (existing) return done(existing.createdAt, false);
+    sleep(POLL_MS);
   }
-  checkTemplate(ctx);
-  if (fresh) dropIn(ctx, database, proposalId);
+}
+
+function publishedPort(exec, container) {
+  const out = String(docker(exec, ['port', container, POSTGRES_PORT], `port lookup of sandbox ${container}`)).trim();
+  const match = /^127\.0\.0\.1:(\d+)$/.exec(out);
+  if (!match) {
+    throw sandboxError(`sandbox ${container} publishes ${POSTGRES_PORT} as "${out}", not one 127.0.0.1 port`, 'remove it with sandbox.js drop and run again');
+  }
+  return Number(match[1]);
+}
+
+function setPassword(exec, container, login, password) {
+  const verifier = scramSha256Verifier(password);
+  const input = `SET pg_stat_statements.track_utility = off;\nALTER ROLE "${login.replaceAll('"', '""')}" PASSWORD '${verifier}';\n`;
+  try {
+    exec('docker', ['exec', '-i', container, ...PSQL, '-d', 'postgres'], { input, stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (e) {
+    if (e.code === 'ENOENT') throw dockerMissing();
+    throw sandboxError(PASSWORD_FAILED);
+  }
+}
+
+export function ensureSandbox({
+  typeDir, sandbox, proposalId, user = userInfo().username, host = hostname(), exec = defaultExec,
+  now = () => new Date().toISOString(), newPassword = defaultPassword, sleep = defaultSleep, readyTimeoutMs = 120000,
+}) {
+  const container = sandboxName(user, proposalId);
+  const files = sandboxFiles(typeDir, proposalId);
+  const template = templateImageInfo(sandbox.templateImage, { exec });
+  const existing = inspectContainer(exec, container);
+  if (existing && !isProposals(existing.labels, proposalId)) throw notOurs(container);
+  if (existing) removeContainer(exec, container);
+
   const createdAt = now();
-  const comment = JSON.stringify({ curator: 'sandbox', proposalId, user, createdAt });
-  runAdmin(ctx, 'create', database, sandbox.template, comment, ...roleArg(sandbox));
-  return done(createdAt, true);
+  const labels = { sandbox: '1', proposalId, user, createdAt, templateImage: template.id };
+  docker(exec, [
+    'run', '-d', '--pull', 'never', '--name', container,
+    ...Object.entries(labels).flatMap(([k, v]) => ['--label', `${SANDBOX_LABEL}${k}=${v}`]),
+    '-p', '127.0.0.1::5432', '--shm-size', '1g', template.id,
+  ], `creation of sandbox ${container}`);
+
+  try {
+    const { database, login } = template;
+    waitUntilReady({ exec, container, database, sleep, readyTimeoutMs });
+    const password = newPassword();
+    setPassword(exec, container, login, password);
+    docker(exec, ['exec', container, ...PSQL, '-d', database, '-c', 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'],
+      `creating the extension of sandbox ${container}`);
+    const port = publishedPort(exec, container);
+    writePrivateFile(files.serviceFile, serviceFileText({ service: container, port, database, login, password }));
+    writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: container, login, gusUser: template.gusUser, project: template.project }));
+    return {
+      container, host, database, templateImage: template.id, templateImageRef: sandbox.templateImage, createdAt,
+      files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, port, login,
+    };
+  } catch (e) {
+    try { removeContainer(exec, container); } catch { /* the original failure matters more */ }
+    removeSandboxFiles(typeDir, proposalId);
+    throw e;
+  }
 }
 
-export function dropSandbox({ sandbox, database, proposalId, exec = defaultExec }) {
-  if (!isSandboxName(database)) throw new Error(`Refusing to drop ${database}: it is not a sandbox name`);
-  return dropIn(adminContext(sandbox, exec), database, proposalId);
+export function connectSandbox({ typeDir, proposalId, container, exec = defaultExec, sleep = defaultSleep, readyTimeoutMs = 120000 }) {
+  const files = sandboxFiles(typeDir, proposalId);
+  const existing = inspectContainer(exec, container);
+  if (!existing) return { missing: 'container' };
+  if (!isProposals(existing.labels, proposalId)) throw notOurs(container);
+  if (!existsSync(files.serviceFile)) return { missing: 'serviceFile' };
+  const text = readFileSync(files.serviceFile, 'utf8');
+  if (existing.status !== 'running') {
+    docker(exec, ['start', container], `start of sandbox ${container}`);
+    const database = /^dbname=(.*)$/m.exec(text)?.[1];
+    if (!database) throw sandboxError(`${files.serviceFile} has no dbname= line`, 'run trial again to recreate the sandbox');
+    waitUntilReady({ exec, container, database, sleep, readyTimeoutMs });
+  }
+  const port = publishedPort(exec, container);
+  writePrivateFile(files.serviceFile, withServicePort(text, port));
+  return { port, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig } };
 }
 
-export function listSandboxes({ sandbox, user = userInfo().username, allUsers = false, exec = defaultExec }) {
-  const all = parseList(runAdmin(adminContext(sandbox, exec), 'list'));
+export function dropSandbox({ container, proposalId, exec = defaultExec }) {
+  if (!isSandboxName(container)) throw new Error(`Refusing to remove ${container}: it is not a sandbox name`);
+  const existing = inspectContainer(exec, container);
+  if (!existing) return 'absent';
+  if (!isProposals(existing.labels, proposalId)) {
+    const owner = existing.labels[`${SANDBOX_LABEL}proposalId`];
+    throw new Error(`Refusing to remove ${container}: it is ${owner ? `proposal ${owner}'s sandbox` : 'not a sandbox'}, not ${proposalId}'s`);
+  }
+  removeContainer(exec, container);
+  return 'removed';
+}
+
+export function listSandboxes({ user = userInfo().username, allUsers = false, exec = defaultExec }) {
+  const ids = String(docker(exec, ['ps', '-a', '-q', '--filter', `label=${SANDBOX_LABEL}sandbox=1`], 'listing of sandboxes')).split('\n').filter(Boolean);
+  if (ids.length === 0) return [];
+  const all = JSON.parse(docker(exec, ['inspect', ...ids], 'inspection of sandboxes')).map((info) => {
+    const label = (k) => info.Config?.Labels?.[`${SANDBOX_LABEL}${k}`];
+    return {
+      container: info.Name.replace(/^\//, ''), proposalId: label('proposalId'), user: label('user'),
+      createdAt: label('createdAt'), templateImage: label('templateImage'), state: info.State?.Status,
+    };
+  });
   return allUsers ? all : all.filter((s) => s.user === user);
 }

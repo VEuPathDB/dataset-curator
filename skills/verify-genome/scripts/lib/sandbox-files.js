@@ -1,0 +1,47 @@
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+
+export function sandboxFiles(typeDir, proposalId) {
+  if (!proposalId || proposalId === '.' || proposalId === '..' || basename(proposalId) !== proposalId) {
+    throw new Error(`proposal id "${proposalId}" must be a plain directory name`);
+  }
+  const dir = join(typeDir, 'proposals', proposalId, 'sandbox');
+  return { dir, serviceFile: join(dir, 'pg_service.conf'), gusConfig: join(dir, 'gus.config') };
+}
+
+export const serviceFileText = ({ service, port, database, login, password }) =>
+  `[${service}]\nhost=127.0.0.1\nport=${port}\ndbname=${database}\nuser=${login}\npassword=${password}\n`;
+
+export function withServicePort(text, port) {
+  const count = text.match(/^port=.*$/gm)?.length ?? 0;
+  if (count !== 1) throw new Error(`Expected exactly one port= line in the service file, found ${count}`);
+  return text.replace(/^port=.*$/m, `port=${port}`);
+}
+
+export const sandboxGusConfigText = ({ service, login, gusUser, project }) => [
+  'dbVendor=Postgres',
+  `dbiDsn=dbi:Pg:service=${service}`,
+  `databaseLogin=${login}`,
+  'databasePassword=',
+  `userName=${gusUser}`,
+  'group=dontcare',
+  `project=${project}`,
+  'perl=/usr/bin/perl',
+  'coreSchemaName=core',
+  '',
+].join('\n');
+
+export function writePrivateFile(path, text) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temp = `${path}.tmp-${process.pid}`;
+  try {
+    writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
+    renameSync(temp, path);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+export function removeSandboxFiles(typeDir, proposalId) {
+  rmSync(sandboxFiles(typeDir, proposalId).dir, { recursive: true, force: true });
+}
