@@ -543,6 +543,19 @@ test('a changed template image digest starts fresh', async () => {
   assert.deepEqual(docker.sandboxActions(), RECREATED);
 });
 
+test('restart reasons keep their order: template image before host, host before no steps', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trial(ctx, docker), /exited 255/);
+  editRecord(ctx.workDir, (r) => ({ ...r, sandbox: { ...r.sandbox, host: 'otherhost', templateImage: 'sha256:old' } }));
+  assert.equal((await trialRun(ctx, docker)).restarted, `template image changed from sha256:old to ${FAKE_TEMPLATE_ID}`);
+  const noSteps = trialWorkDir();
+  const refused = fakeDocker({ selects: { taxon: (sql, state) => (state.taxonLoaded ? SELECTS.taxon : (state.taxonLoaded = true, 'taxon_id\tgenetic_code_id\tcodes\n')) } });
+  await assert.rejects(trial(noSteps, refused), /has no sres\.taxon row/);
+  editRecord(noSteps.workDir, (r) => ({ ...r, sandbox: { ...r.sandbox, host: 'otherhost' } }));
+  assert.equal((await trialRun(noSteps, refused)).restarted, `sandbox ${SANDBOX} is on host otherhost, not this one`);
+});
+
 test('a sandbox recorded on another host starts fresh here, and leaves a container of that name on this host alone', async () => {
   const ctx = trialWorkDir();
   const docker = printFailsOnce();
@@ -694,11 +707,11 @@ test('dropTrial removes the container the record names, even one another user cr
   assert.ok(!(SANDBOX in other.containers));
 });
 
-test('dropTrial of a container already gone still forgets the trial', async () => {
+test('dropTrial of a container already gone says so and still forgets the trial', async () => {
   const ctx = trialWorkDir();
   await trial(ctx, fakeDocker());
   const docker = fakeDocker();
-  assert.deepEqual(await drop(ctx, docker), { dropped: SANDBOX });
+  assert.deepEqual(await drop(ctx, docker), { dropped: SANDBOX, absent: true });
   assert.deepEqual(docker.sandboxActions(), []);
   assert.equal(existsSync(join(ctx.workDir, 'trial/trial.json')), false);
 });
@@ -728,6 +741,29 @@ test('dropTrial of a schema 3 record drops nothing, names the server sandbox, an
   assert.deepEqual(docker.calls, []);
   assert.equal(existsSync(join(ctx.workDir, 'trial/trial.json')), false);
   assert.equal(existsSync(ctx.files.dir), false);
+});
+
+const writeSchema3 = (ctx, fields) => {
+  mkdirSync(join(ctx.workDir, 'trial'), { recursive: true });
+  writeFileSync(join(ctx.workDir, 'trial/trial.json'), JSON.stringify({ schemaVersion: 3, steps: [], ...fields }));
+};
+
+test('dropTrial of a schema 3 record that names no server sandbox still forgets the trial', async () => {
+  const ctx = trialWorkDir();
+  writeSchema3(ctx, { sandbox: {} });
+  const docker = fakeDocker();
+  assert.deepEqual(await drop(ctx, docker), { legacy: null });
+  assert.deepEqual(docker.calls, []);
+  assert.equal(existsSync(join(ctx.workDir, 'trial/trial.json')), false);
+});
+
+test('dropTrial of a schema 3 record refuses while one of its ISF containers is still running', async () => {
+  const ctx = trialWorkDir();
+  const name = containerOf(`sequences:${PRIMARY}`);
+  writeSchema3(ctx, { sandbox: { database: 'old_sbx' }, steps: [{ key: `sequences:${PRIMARY}`, status: 'running', container: name }] });
+  const busy = fakeDocker({ running: [name] });
+  await assert.rejects(drop(ctx, busy), (e) => e instanceof PipelineError && e.problem === `container ${name} of this trial is still running`);
+  assert.ok(existsSync(join(ctx.workDir, 'trial/trial.json')));
 });
 
 test('dropTrial with no record drops nothing', async () => {

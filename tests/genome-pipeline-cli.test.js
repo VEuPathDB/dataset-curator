@@ -119,4 +119,6 @@ test('trial --undo reports the removed container, a legacy server sandbox, or th
   assert.equal(undoLine({ dropped: SANDBOX }, '/w'), `Removed sandbox ${SANDBOX}; removed ${trialJson}`);
   assert.equal(undoLine({ legacy: 'old_sbx' }, '/w'), `Server sandbox old_sbx was not dropped: drop it by hand; removed ${trialJson}`);
   assert.equal(undoLine({ dropped: null }, '/w'), 'No trial.json; nothing to drop');
+  assert.equal(undoLine({ dropped: SANDBOX, absent: true }, '/w'), `Sandbox ${SANDBOX} was already gone; removed ${trialJson}`);
+  assert.equal(undoLine({ legacy: null }, '/w'), `No server sandbox recorded; removed ${trialJson}`);
 });

@@ -64,16 +64,20 @@ function missingField(record) {
   return Object.keys(checks).find((field) => !checks[field]) ?? null;
 }
 
-/** The server database a schema 3 record (sandboxes on a database server) names, or null for any other record or none. */
-export function legacyDatabase(path) {
+/** A schema 3 record (sandboxes on a database server) as written, or null for any other record or none. */
+export function readLegacyRecord(path) {
   if (!existsSync(path)) return null;
-  let record;
   try {
-    record = JSON.parse(readFileSync(path, 'utf-8'));
+    const record = JSON.parse(readFileSync(path, 'utf-8'));
+    return record?.schemaVersion === LEGACY_SCHEMA_VERSION ? record : null;
   } catch {
     return null;
   }
-  const database = record?.schemaVersion === LEGACY_SCHEMA_VERSION ? record.sandbox?.database : null;
+}
+
+/** The server database a schema 3 record names, or null. */
+export function legacyDatabase(path) {
+  const database = readLegacyRecord(path)?.sandbox?.database;
   return typeof database === 'string' ? database : null;
 }
 

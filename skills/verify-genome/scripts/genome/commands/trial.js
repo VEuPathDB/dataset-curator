@@ -16,8 +16,8 @@ import {
   profileFindings, profileSource, qaFindings, releasesSql, snapshot, sqlList, sqlString, TABLES_PROBE, transcriptsSql
 } from '../trial/qa.js';
 import {
-  committedFailure, isDone, legacyDatabase, loadedDigests, newTrialRecord, readTrialRecord, recoverInvocationIds, saveTrialRecord, staleProblem,
-  trialPaths
+  committedFailure, isDone, legacyDatabase, loadedDigests, newTrialRecord, readLegacyRecord, readTrialRecord, recoverInvocationIds, saveTrialRecord,
+  staleProblem, trialPaths
 } from '../trial/record.js';
 import {
   ISF_KINDS, isfFiles, isfMapIn, planSteps, releaseVersion, stepKey, TRANSCRIPT_IDS, TRANSCRIPT_INFO, trialDatabaseName
@@ -429,29 +429,34 @@ function listedSandbox({ proposalId, exec }, container) {
 }
 
 /**
- * Why the previous trial cannot be resumed, or, when it can (unfinished, current, no committed failure, same images, this host, and
- * the very container it loaded into), null with the files of the connected sandbox.
+ * Why the previous trial cannot be resumed, or null when it can: unfinished, current, no committed failure, same images, this host,
+ * and the very container it loaded into. It only reads; connecting to the container is the caller's.
  */
-function restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, info, template, sandbox, typeDir, proposalId, host, exec, sleep }) {
-  const restart = (reason) => ({ reason, files: null });
-  if (isDone(previous, 'qa')) return restart('trial already finished');
+function restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, info, template, sandbox, proposalId, host, exec }) {
+  if (isDone(previous, 'qa')) return 'trial already finished';
   const stale = staleProblem(previous, { genomeBuildSha256, loaded, taxonId });
-  if (stale) return restart(stale);
+  if (stale) return stale;
   recoverInvocationIds(previous, workDir);
   const failed = committedFailure(previous);
-  if (failed) return restart(`${failed.key} failed after loading rows (AlgInvocationId ${failed.algInvocationId ?? 'not logged'})`);
-  if (info.id !== previous.image.digest) return restart(`image ${sandbox.image} is ${info.id}, not ${previous.image.digest} the trial started with`);
+  if (failed) return `${failed.key} failed after loading rows (AlgInvocationId ${failed.algInvocationId ?? 'not logged'})`;
+  if (info.id !== previous.image.digest) return `image ${sandbox.image} is ${info.id}, not ${previous.image.digest} the trial started with`;
   const { container, createdAt } = previous.sandbox;
-  if (previous.sandbox.templateImage !== template.id) return restart(`template image changed from ${previous.sandbox.templateImage} to ${template.id}`);
-  if (previous.sandbox.host !== host) return restart(`sandbox ${container} is on host ${previous.sandbox.host}, not this one`);
-  if (previous.steps.length === 0) return restart(`no step ran in ${container}; starting from a fresh container`);
+  if (previous.sandbox.templateImage !== template.id) return `template image changed from ${previous.sandbox.templateImage} to ${template.id}`;
+  if (previous.sandbox.host !== host) return `sandbox ${container} is on host ${previous.sandbox.host}, not this one`;
+  if (previous.steps.length === 0) return `no step ran in ${container}; starting from a fresh container`;
   const listed = listedSandbox({ proposalId, exec }, container);
-  if (!listed) return restart(`sandbox ${container} no longer exists`);
-  if (listed.createdAt !== createdAt) return restart(`sandbox ${container} was created again at ${listed.createdAt}; the trial loaded into the one created at ${createdAt}`);
+  if (!listed) return `sandbox ${container} no longer exists`;
+  if (listed.createdAt !== createdAt) return `sandbox ${container} was created again at ${listed.createdAt}; the trial loaded into the one created at ${createdAt}`;
+  return null;
+}
+
+/** Starts the container if it stopped and rewrites its port; a container or service file gone since makes a restart reason instead. */
+function connectResumed(previous, { typeDir, proposalId, exec, sleep }) {
+  const { container } = previous.sandbox;
   const connected = asPipelineError('sandbox', SANDBOX_NEXT, () => connectSandbox({ typeDir, proposalId, container, exec, sleep }));
-  if (connected.missing === 'container') return restart(`sandbox ${container} no longer exists`);
-  if (connected.missing === 'serviceFile') return restart(`${sandboxFiles(typeDir, proposalId).serviceFile} is missing; the sandbox password cannot be recovered`);
-  return { reason: null, files: connected.files };
+  if (connected.missing === 'container') return { reason: `sandbox ${container} no longer exists` };
+  if (connected.missing === 'serviceFile') return { reason: `${sandboxFiles(typeDir, proposalId).serviceFile} is missing; the sandbox password cannot be recovered` };
+  return { files: connected.files };
 }
 
 /** A restart by another user makes a container of another name; the earlier one on this host, still this proposal's, is removed rather than orphaned. */
@@ -473,10 +478,9 @@ function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser, host, n
   const info = imageInfo(sandbox.image, { exec });
   checkImageMap(sandbox.image, info.gusHome, build, { exec });
   const template = asPipelineError(join(typeDir, 'env.json'), FIX_ENV, () => templateImageInfo(sandbox.templateImage, { exec }));
-  const resume = previous
-    ? restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, info, template, sandbox, typeDir, proposalId, host, exec, sleep })
-    : null;
-  let restarted = resume?.reason ?? null;
+  let restarted = previous ? restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, info, template, sandbox, proposalId, host, exec }) : null;
+  const connected = previous && restarted === null ? connectResumed(previous, { typeDir, proposalId, exec, sleep }) : null;
+  if (connected?.reason) restarted = connected.reason;
   const resuming = previous !== null && restarted === null;
   const startedAt = now();
   let record;
@@ -484,7 +488,7 @@ function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser, host, n
   if (resuming) {
     settleRunning(previous);
     record = previous;
-    files = resume.files;
+    files = connected.files;
   } else {
     const removed = previous ? removeEarlierSandbox(previous, { proposalId, sandboxUser, host, exec }) : null;
     if (removed) restarted = `${restarted}; removed the earlier sandbox ${removed}`;
@@ -572,10 +576,12 @@ export async function dropTrial({ workDir, exec = defaultExec, host = hostname()
     removeSandboxFiles(typeDir, proposalId);
   };
   try {
-    const legacy = legacyDatabase(paths.trialJson);
+    const legacy = readLegacyRecord(paths.trialJson);
     if (legacy) {
+      assertNoRunningContainers({ steps: Array.isArray(legacy.steps) ? legacy.steps : [] }, exec);
+      const database = legacyDatabase(paths.trialJson);
       forget();
-      return { legacy };
+      return { legacy: database };
     }
     const record = readTrialRecord(paths.trialJson);
     if (!record) return { dropped: null };
@@ -585,10 +591,10 @@ export async function dropTrial({ workDir, exec = defaultExec, host = hostname()
       throw new PipelineError('trial', paths.trialJson, `sandbox ${container} is on host ${recordedHost}`,
         `run trial --undo on ${recordedHost}, or drop it there with sandbox.js drop`);
     }
-    asPipelineError('sandbox', `remove ${container} with sandbox.js drop ${proposalId}, then delete trial/trial.json`,
+    const result = asPipelineError('sandbox', `remove ${container} with sandbox.js drop ${proposalId}, then delete trial/trial.json`,
       () => dropSandbox({ container, proposalId, exec }));
     forget();
-    return { dropped: container };
+    return result === 'absent' ? { dropped: container, absent: true } : { dropped: container };
   } finally {
     release();
   }

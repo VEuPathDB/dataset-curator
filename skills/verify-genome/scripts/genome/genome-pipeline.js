@@ -60,10 +60,13 @@ export function trialLines({ record, restarted, connect }, workDir) {
   ];
 }
 
-export function undoLine({ dropped, legacy }, workDir) {
+export function undoLine(result, workDir) {
   const trialJson = join(workDir, 'trial', 'trial.json');
-  if (legacy) return `Server sandbox ${legacy} was not dropped: drop it by hand; removed ${trialJson}`;
-  return dropped ? `Removed sandbox ${dropped}; removed ${trialJson}` : 'No trial.json; nothing to drop';
+  if ('legacy' in result) {
+    return result.legacy ? `Server sandbox ${result.legacy} was not dropped: drop it by hand; removed ${trialJson}` : `No server sandbox recorded; removed ${trialJson}`;
+  }
+  if (!result.dropped) return 'No trial.json; nothing to drop';
+  return result.absent ? `Sandbox ${result.dropped} was already gone; removed ${trialJson}` : `Removed sandbox ${result.dropped}; removed ${trialJson}`;
 }
 
 async function main() {
