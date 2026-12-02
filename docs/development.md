@@ -561,7 +561,7 @@ a file name.
 
 #### `trial`: load `final/` into GUS and check it
 
-`trial` loads each `final/<partition>/` into the proposal's sandbox database
+`trial` loads each `final/<partition>/` into the proposal's sandbox container
 with the `gus_isf` image, one `docker run` per GUS step: `InsertExternalDatabase`,
 `InsertExternalDatabaseRls` and `LoadFastaSequences` for every partition, then
 `InsertSequenceFeatures` twice where a partition has features. Run 1
@@ -569,70 +569,77 @@ with the `gus_isf` image, one `docker run` per GUS step: `InsertExternalDatabase
 `final/<partition>/transcriptInfoAndIds`; run 2 (`SET_TRANSCRIPT_IDS`) commits.
 QA SELECTs then compare what loaded with the build GFF3 and the file, and the
 steps are profiled. The sandbox and its rows are kept so the data loader can
-inspect them during review.
-`trial --undo` drops the sandbox and clears `trial.json`. It exits 1 when QA
+inspect them during review; it prints `Sandbox:` and `Connect:` lines for that.
+`trial --undo` removes the sandbox and clears `trial.json`. It exits 1 when QA
 has an error finding.
 
 - **Sandbox.** `env.json` (per type directory) has an optional
-  `sandbox: { image, gusConfig, template, role? }` block (`lib/validation-env.js`);
-  `gusConfig` is an absolute path to a file (checked before any docker run,
-  as is its `dbiDsn`, so a bad config never leaves a database behind). `sandboxAdmin.pl`
-  reports failures only as fixed `sandboxAdmin:` lines. `trial` takes no `--image`, `--gusConfig` or
-  `--keep`. It checks that the template has `IS_TEMPLATE` true (it never sets
-  it), connects to `postgres` to `CREATE DATABASE ... TEMPLATE`, and names the
-  copy `<user>_sbx_<id>_<hash>` (`lib/sandbox-db.js`; the hash is 8 hex of the
-  raw proposal id's sha256 and the comment holds the proposal id).
-  An optional `sandbox.role` names a group role with `CREATEDB` that the login
-  is a member of: role attributes are not inherited, so `sandboxAdmin.pl` runs
-  `SET ROLE` before `CREATE DATABASE` and `DROP DATABASE` and `RESET ROLE`
-  after. The sandbox is then owned by the role; ownership in the plugin is the
-  name prefix and comment, never `datdba`.
-  `proposals/<id>/sandbox/gus.config` is a copy of the configured file with
-  only `dbname=` in `dbiDsn` rewritten. Code never prints or reads credentials
-  for any other purpose, and writes to no database but a name that matches the
-  pattern and its comment.
+  `sandbox: { image, templateImage }` block (`lib/validation-env.js`);
+  the keys of the earlier server mode are refused. A sandbox is one container
+  named `<user>_sbx_<id>_<hash>` (`lib/sandbox-db.js`; the hash is 8 hex of the
+  raw proposal id's sha256), started from `templateImage` with `-p
+  127.0.0.1::5432` (never `0.0.0.0`), `--pull never` and no named volume, and
+  labelled `org.veupathdb.curator.*` with the proposal id. Removal is `docker rm
+  -f -v` and only for a name that passes `isSandboxName` whose proposal-id label
+  matches. `trial` sets the login's password from a SCRAM verifier it computes
+  itself (only the verifier goes to `docker exec` on stdin) and writes
+  `proposals/<id>/sandbox/pg_service.conf`, the one file that holds the
+  password, and a `gus.config` with none. Code never prints the password or puts
+  it in a record, log or argument.
+- **Template image.** Built by the data loader with
+  `skills/verify-genome/scripts/isf-template/buildIsfTemplateImage.bash`, never
+  by `trial`. `trial` inspects it and needs the labels
+  `org.veupathdb.isf-template.{database,login,gusUser,project}`; its ID is
+  recorded as `sandbox.templateImage`.
 - **Lifecycle.** An interrupted run with nothing changed resumes in the same
-  sandbox. A finished trial, a failure after rows loaded, a changed image or
-  template, a sandbox that is gone or recreated, or a record with no steps
-  starts from a fresh copy and prints `Restarted: <reason>`. `trial --undo`,
-  `mark-ready --workspace` and `request-revision --workspace` drop the sandbox
-  (`verification-ops.js`, `sandboxDisposal`); those two commands require
-  `--workspace` for a type with a sandbox, and request-revision refuses a root
-  without the type directory before any ticket call. A drop reports `dropped`,
-  `absent`, no trial record, or no `proposals/<id>/` (a proposal sent back after
-  mark-ready removed it); a live `trial/.lock` refuses it. A failed drop
-  leaves the ticket changed and prints the `--undo` command to run by hand.
+  sandbox, starting its container again if it stopped. A finished trial, a
+  failure after rows loaded, a changed image or template image, a sandbox that
+  is gone or recreated, a missing `pg_service.conf`, a sandbox made on another
+  host, or a record with no steps starts from a fresh container and prints
+  `Restarted: <reason>`. `trial --undo`, `mark-ready --workspace` and
+  `request-revision --workspace` remove the sandbox (`verification-ops.js`,
+  `sandboxDisposal`); those two commands require `--workspace` for a type with
+  a sandbox, and request-revision refuses a root without the type directory
+  before any ticket call. A removal reports `removed`, `absent`, `elsewhere`
+  (recorded on another host: nothing removed, the note names the host), a
+  schema 3 record (a server database to drop by hand), no trial record, or no
+  `proposals/<id>/` (a proposal sent back after mark-ready removed it); a live
+  `trial/.lock` refuses it. A failed removal leaves the ticket changed and
+  prints the `--undo` command to run by hand.
 - **`sandbox.js`.** `node scripts/sandbox.js --workspace <root> --type
-  <datasetType> list [--all-users]` lists sandboxes on the template's server
-  with `workspace` or `orphan` status; `drop <proposalId>` drops orphans only
-  (a proposal whose `proposals/<id>/` still exists is refused).
+  <datasetType> list [--all-users]` lists sandbox containers (name, proposal id,
+  user, created, `workspace` or `orphan`, container state); `drop <proposalId>`
+  removes orphans only (a proposal whose `proposals/<id>/` still exists is
+  refused).
 - **Image.** The `gus_isf` image comes from `sandbox.image`, which a changed
   value restarts the trial on. `trial` never pulls (`--pull never`) and refuses
   an image whose ISF map differs from the one `genome-build.json` was built
   against.
 - **Model image.** GUS::Model is generated from the target schema, so `trial`
-  builds `gus_isf-model:<template>-<fingerprint>` once per template name and
-  schema fingerprint and reuses it across sandboxes. Its label also holds the
-  `selectRows.pl` hash and the base image id, so a changed script or base image
-  rebuilds it.
+  builds `gus_isf-model:<template database>-<fingerprint>` once per template
+  database name and schema fingerprint and reuses it across sandboxes. Its label
+  also holds the `selectRows.pl` hash and the base image id, so a changed script
+  or base image rebuilds it.
 - **Database access.** `selectRows.pl` runs only SELECT or WITH statements in a
-  read-only transaction, inside the image, through the `gus.config` that is
-  bind-mounted read-only. The host never reads that file, so no credentials
-  are needed there; Node only checks that it is a file.
+  read-only transaction, inside the image, through the generated `gus.config`
+  and the service file, both bind-mounted read-only. The host never reads either.
 - **`trial/trial.json`** is the hand-off, next to `genome-build.json`: image
-  digest, sandbox database and template, release, per-step attempts (each with its
+  digest, sandbox (`container`, `host`, `database`, `templateImage`,
+  `templateImageRef`, `createdAt`), release, per-step attempts (each with its
   `AlgInvocationId`, container name and log under `trial/logs/`), `outputs`
   (the sha256 of each partition's `transcriptInfoAndIds`, recorded when its
-  copy succeeds), QA findings, profile and a derived `result`:
+  copy succeeds), QA findings, profile (per step, statement count and database
+  time from `pg_stat_statements`) and a derived `result`:
   `passed` when every step is done, QA ran and no finding is an error,
   `failed` on an error finding or a failed step, otherwise `incomplete`.
-  `TRIAL_SCHEMA_VERSION` in `trial/record.js` (now 3) is its contract; an
-  older file is refused with "delete trial/trial.json and run trial again".
+  `TRIAL_SCHEMA_VERSION` in `trial/record.js` (now 4) is its contract; an
+  older file is refused with a `Next:` that names the server database to drop
+  by hand, then to delete `trial/trial.json` and run trial again.
   It is append-only per attempt; the last attempt of a key decides whether the
   step is done. A rerun after `--undo` starts a new trial.
 - **Resume.** A rerun resumes at the first step not done. It refuses when D's
   output or `--taxonId` changed, when `current_database()` differs from the
-  sandbox's, or when the image id differs (these restart from a fresh copy
+  sandbox's, or when the image id differs (these restart from a fresh container
   where the Lifecycle bullet says so). The profile is whole-database
   statistics around each ISF run, not per plugin, and never aborts a trial.
 
@@ -641,8 +648,8 @@ Recovery:
 - **Committed failure.** A step that ran with `--commit` and failed after its
   invocation existed, was cut off while `running`, or exited 0 without a
   parsable `AlgInvocationId`, may have left rows. The next `trial` does not
-  resume or undo them: it starts from a fresh copy of the template and prints
-  `Restarted: <reason>`, and the earlier sandbox is dropped with the rows in it.
+  resume or undo them: it starts from a fresh container of the template image and prints
+  `Restarted: <reason>`, and the earlier sandbox is removed with the rows in it.
 - **Stale lock.** `trial` and `trial --undo` hold `trial/.lock` (pid and start
   time, `O_EXCL`) and remove it when they end. A run killed by SIGKILL leaves
   it behind. The refusal names the pid and start time and says when that
@@ -735,9 +742,9 @@ functional attribute, so this is how `product`, `Note`, `Dbxref`, `gene`,
 | `trial/record.js` | `trial.json` contract, resume checks, invocation ID recovery |
 | `trial/model-image.js` | Schema fingerprint and the per-template GUS::Model image |
 | `trial/qa.js` | QA SELECTs, findings and profiling |
-| `lib/sandbox-db.js`, `lib/tools/sandboxAdmin.pl` | Sandbox names, `gus.config` copy, create, drop and list through `postgres` |
+| `lib/sandbox-db.js`, `lib/sandbox-files.js` | Sandbox names and labels, container create, resume, remove and list through `docker`; `pg_service.conf` and `gus.config` |
 | `dataset-types/sandboxes.js` | `sandboxDisposal`: what mark-ready and request-revision drop |
-| `sandbox.js` | CLI: list sandboxes and drop orphans |
+| `sandbox.js` | CLI: list sandbox containers and drop orphans |
 | `commands/inputs.js` | Loading fetched inputs, the ISF map, `ids.tsv` and `partitions.tsv` as `PipelineError`s |
 | `plan-build.js` | `planBuild`: the in-memory build phases `survey` previews and `build` writes |
 | `record.js` | Record contract: schema version, generator, file names |

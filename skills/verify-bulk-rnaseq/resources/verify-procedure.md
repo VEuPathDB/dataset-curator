@@ -124,10 +124,13 @@ needs `--workspace`). If removal fails after the ticket is Ready, mark-ready
 prints a `Warning:` and exits 0; the ticket is fine, so remove
 `proposals/<PROPOSAL>/` and its `verify/<PROPOSAL>` branches by hand.
 request-revision keeps the workspace for the next round. For a type whose
-`env.json` has a `sandbox` block (`{ image, gusConfig, template, role? }`: the
-database trial loads are made in), both commands drop the proposal's sandbox
-database, and request-revision then requires `--workspace` for a merged
-proposal; a failed drop is reported with the command that does it by hand.
+`env.json` has a `sandbox` block (`{ image, templateImage }`: the images the
+trial's sandbox container is made from), both commands remove the proposal's
+sandbox container, and request-revision then requires `--workspace` for a
+merged proposal; a failed removal is reported with the command that does it by
+hand. A sandbox belongs to the machine that ran `trial`: from another machine
+both commands remove nothing and report `sandbox <container> is on host
+<host>; run trial --undo on <host>, or drop it there with sandbox.js drop`.
 
 If a pushed fix branch was squash-merged and deleted upstream, its commits
 count as unpushed after a fetch: confirm the fix is merged, then use
