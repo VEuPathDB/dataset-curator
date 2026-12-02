@@ -125,6 +125,11 @@ function lastLogLines(exec, container) {
   }
 }
 
+function notReady(exec, container, why) {
+  const problem = `sandbox ${container} was not ready${why}; its last log lines:\n${lastLogLines(exec, container)}`;
+  return Object.assign(new Error(`${problem}\n${NOT_READY_HINT}`), { problem, hint: NOT_READY_HINT });
+}
+
 function waitUntilReady({ exec, container, database, sleep, readyTimeoutMs }) {
   for (let waited = 0; ; waited += POLL_MS) {
     try {
@@ -132,10 +137,9 @@ function waitUntilReady({ exec, container, database, sleep, readyTimeoutMs }) {
       return;
     } catch (e) {
       if (e.code === 'ENOENT') throw dockerMissing();
-      if (waited >= readyTimeoutMs) {
-        const problem = `sandbox ${container} was not ready within ${readyTimeoutMs / 1000} s; its last log lines:\n${lastLogLines(exec, container)}`;
-        throw Object.assign(new Error(`${problem}\n${NOT_READY_HINT}`), { problem, hint: NOT_READY_HINT });
-      }
+      const status = String(docker(exec, ['inspect', '--type', 'container', '-f', '{{.State.Status}}', container], `inspection of sandbox ${container}`)).trim();
+      if (status !== 'running') throw notReady(exec, container, `: it is ${status}`);
+      if (waited >= readyTimeoutMs) throw notReady(exec, container, ` within ${readyTimeoutMs / 1000} s`);
     }
     sleep(POLL_MS);
   }
@@ -220,21 +224,42 @@ export function connectSandbox({ typeDir, proposalId, container, exec = defaultE
 }
 
 export function dropSandbox({ container, proposalId, exec = defaultExec }) {
-  if (!isSandboxName(container)) throw new Error(`Refusing to remove ${container}: it is not a sandbox name`);
+  const dropHint = (id) => `use sandbox.js drop ${id} for that proposal`;
+  if (!isSandboxName(container)) throw sandboxError(`Refusing to remove ${container}: it is not a sandbox name`, dropHint(proposalId));
   const existing = inspectContainer(exec, container);
   if (!existing) return 'absent';
   if (!isProposals(existing.labels, proposalId)) {
     const owner = existing.labels[`${SANDBOX_LABEL}proposalId`];
-    throw new Error(`Refusing to remove ${container}: it is ${owner ? `proposal ${owner}'s sandbox` : 'not a sandbox'}, not ${proposalId}'s`);
+    throw sandboxError(`Refusing to remove ${container}: it is ${owner ? `proposal ${owner}'s sandbox` : 'not a sandbox'}, not ${proposalId}'s`,
+      dropHint(owner ?? proposalId));
   }
   removeContainer(exec, container);
   return 'removed';
 }
 
+/** A container removed between `ps` and `inspect` fails the whole batch; then inspect one at a time and skip the gone. */
+function inspectListed(exec, ids) {
+  try {
+    return JSON.parse(exec('docker', ['inspect', ...ids]));
+  } catch (e) {
+    if (e.code === 'ENOENT') throw dockerMissing();
+    if (!/No such/i.test(failureOutput(e))) throw sandboxError(`inspection of sandboxes failed: ${failureOutput(e)}`);
+  }
+  return ids.flatMap((id) => {
+    try {
+      return JSON.parse(exec('docker', ['inspect', id]));
+    } catch (e) {
+      if (e.code === 'ENOENT') throw dockerMissing();
+      if (/No such/i.test(failureOutput(e))) return [];
+      throw sandboxError(`inspection of sandbox ${id} failed: ${failureOutput(e)}`);
+    }
+  });
+}
+
 export function listSandboxes({ user = userInfo().username, allUsers = false, exec = defaultExec }) {
   const ids = String(docker(exec, ['ps', '-a', '-q', '--filter', `label=${SANDBOX_LABEL}sandbox=1`], 'listing of sandboxes')).split('\n').filter(Boolean);
   if (ids.length === 0) return [];
-  const all = JSON.parse(docker(exec, ['inspect', ...ids], 'inspection of sandboxes')).map((info) => {
+  const all = inspectListed(exec, ids).map((info) => {
     const label = (k) => info.Config?.Labels?.[`${SANDBOX_LABEL}${k}`];
     return {
       container: info.Name.replace(/^\//, ''), proposalId: label('proposalId'), user: label('user'),

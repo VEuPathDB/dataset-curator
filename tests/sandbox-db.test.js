@@ -225,6 +225,18 @@ describe('ensureSandbox', () => {
     assert.equal(existsSync(sandboxFiles(typeDir, PROPOSAL).dir), false);
   });
 
+  it('stops waiting at once when the container exits during startup', () => {
+    const fake = fakeContainers({ exitOnRun: true, logs: 'FATAL: invalid value for parameter\n' });
+    const typeDir = typeDirFor();
+    const sleeps = [];
+    assert.throws(() => ensure(fake, { typeDir, sleep: (ms) => sleeps.push(ms) }),
+      (err) => err.message.includes(`sandbox ${CONTAINER} was not ready: it is exited`) && err.message.includes('invalid value for parameter'));
+    assert.deepEqual(sleeps, []);
+    assert.ok(fake.calls.some(({ args }) => args.join(' ') === `inspect --type container -f {{.State.Status}} ${CONTAINER}`));
+    assert.equal(fake.state.containers[CONTAINER], undefined);
+    assert.equal(existsSync(sandboxFiles(typeDir, PROPOSAL).dir), false);
+  });
+
   it('removes this proposal\'s earlier container before creating a fresh one', () => {
     const fake = fakeContainers({ containers: { [CONTAINER]: { labels: ourLabels(), status: 'exited' } } });
     const result = ensure(fake);
@@ -332,18 +344,29 @@ describe('connectSandbox', () => {
     assert.throws(() => connectSandbox({ typeDir, proposalId: PROPOSAL, container: CONTAINER, exec: fake.exec, sleep: noSleep }),
       (err) => err.message.includes('0.0.0.0:5000'));
   });
+
+  it('refuses a same-named container labelled for another proposal', () => {
+    const { fake, connect } = seeded('exited');
+    fake.state.containers[CONTAINER].labels = ourLabels({ [`${SANDBOX_LABEL}proposalId`]: 'GCA_OTHER.1' });
+    assert.throws(() => connect(), { message: `container ${CONTAINER} exists and is not this proposal's sandbox; remove or rename it` });
+    assert.ok(!verbs(fake.calls).includes('start'));
+  });
 });
 
 describe('dropSandbox', () => {
   it('refuses a name that is not a sandbox before any docker call', () => {
     const fake = fakeContainers();
-    assert.throws(() => dropSandbox({ container: 'unidb_rebuild02_isftest', proposalId: PROPOSAL, exec: fake.exec }), /unidb_rebuild02_isftest/);
+    assert.throws(() => dropSandbox({ container: 'unidb_rebuild02_isftest', proposalId: PROPOSAL, exec: fake.exec }),
+      (err) => err.problem.includes('unidb_rebuild02_isftest') && err.hint === `use sandbox.js drop ${PROPOSAL} for that proposal`
+        && err.message === `${err.problem}; ${err.hint}`);
     assert.equal(fake.calls.length, 0);
   });
 
   it('refuses a container labelled for another proposal and leaves it', () => {
     const fake = fakeContainers({ containers: { [CONTAINER]: { labels: ourLabels({ [`${SANDBOX_LABEL}proposalId`]: 'GCA_OTHER.1' }) } } });
-    assert.throws(() => dropSandbox({ container: CONTAINER, proposalId: PROPOSAL, exec: fake.exec }), /GCA_OTHER\.1/);
+    assert.throws(() => dropSandbox({ container: CONTAINER, proposalId: PROPOSAL, exec: fake.exec }),
+      (err) => err.problem.includes('GCA_OTHER.1') && err.hint === 'use sandbox.js drop GCA_OTHER.1 for that proposal'
+        && err.message === `${err.problem}; ${err.hint}`);
     assert.ok(fake.state.containers[CONTAINER]);
     assert.ok(!verbs(fake.calls).includes('rm'));
   });
@@ -381,6 +404,18 @@ describe('listSandboxes', () => {
     const fake = fakeContainers({ containers });
     assert.deepEqual(listSandboxes({ user: USER, allUsers: true, exec: fake.exec }).map((s) => [s.container, s.state]),
       [[CONTAINER, 'running'], [other, 'exited']]);
+  });
+
+  it('skips a container removed between listing and inspecting', () => {
+    const fake = fakeContainers({
+      containers,
+      fail: (args) => {
+        if (args[0] === 'inspect') delete fake.state.containers[other];
+        return null;
+      },
+    });
+    assert.deepEqual(listSandboxes({ user: USER, allUsers: true, exec: fake.exec }).map((s) => s.container), [CONTAINER]);
+    assert.deepEqual(fake.calls.filter(({ args }) => args[0] === 'inspect').map(({ args }) => args.length), [3, 2, 2]);
   });
 
   it('returns nothing, without inspecting, when there are no sandboxes', () => {

@@ -16,12 +16,14 @@ const failure = (stderr, status = 1) => Object.assign(new Error(`Command failed:
  * A fake `exec` that answers the docker commands sandbox-db.js issues.
  * containers: name -> { labels, status, port, database, roles }, seeded into state.containers.
  * templateImage: { ref, inspect } where inspect is one `docker image inspect` entry.
+ * exitOnRun: a container stops as soon as it is run, as when its server fails to start.
  * fail(args, opts): return an error to throw it instead of answering.
  */
 export function fakeContainers({
   containers = {},
   templateImage = { ref: FAKE_TEMPLATE_REF, inspect: { Id: FAKE_TEMPLATE_ID, Config: { Env: [], Labels: FAKE_TEMPLATE_LABELS } } },
   neverReady = false,
+  exitOnRun = false,
   portOutput,
   logs = '',
   fail,
@@ -63,7 +65,7 @@ export function fakeContainers({
       if (state.containers[name]) throw failure(`docker: Error response from daemon: Conflict. The container name "/${name}" is already in use`, 125);
       state.containers[name] = {
         labels: { ...image.Config.Labels, ...flags.labels },
-        status: 'running',
+        status: exitOnRun ? 'exited' : 'running',
         port: nextPort++,
         database: image.Config.Labels['org.veupathdb.isf-template.database'],
         roles: {},
@@ -92,9 +94,11 @@ export function fakeContainers({
       return Object.entries(state.containers).filter(([, c]) => c.labels[key] === value).map(([name]) => `id-${name}\n`).join('');
     },
     inspect(args) {
-      const names = args.filter((a, i) => a !== '--type' && args[i - 1] !== '--type').map((a) => a.replace(/^id-/, ''));
+      const flagged = new Set(['--type', '-f']);
+      const names = args.filter((a, i) => !flagged.has(a) && !flagged.has(args[i - 1])).map((a) => a.replace(/^id-/, ''));
       const missing = names.filter((n) => !state.containers[n]);
       if (missing.length) throw failure(missing.map((n) => `Error: No such container: ${n}`).join('\n'));
+      if (args.includes('-f')) return names.map((n) => `${state.containers[n].status}\n`).join('');
       return JSON.stringify(names.map(inspectEntry));
     },
     start([name]) {
