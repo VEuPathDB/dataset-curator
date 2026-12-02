@@ -246,10 +246,11 @@ allowed set (`PUBLIC` excepted). `--exit-on-error` is the backstop.
 if any table in the configuration's `nonEmpty` list has no rows:
 `sres.taxon`, `sres.ontologyterm`, `sres.ontologyrelationship`,
 `sres.geneticcode`, `core.userinfo`, `core.groupinfo`, `core.projectinfo`,
-`core.databaseinfo` and `core.tableinfo`. The `core` tables are the ones GUS
-cannot run without: user, group and project for gus.config's `userName` and
-`project` and for every row's ownership, and database and table info for
-GUS::Model and the schema fingerprint. Other `core` tables may be empty.
+`core.usergroup`, `core.userproject`, `core.databaseinfo` and
+`core.tableinfo`. The `core` tables are the ones GUS cannot run without:
+user, group and project, and the tables linking them, for gus.config's
+`userName` and `project` and for every row's ownership; and database and table
+info for GUS::Model and the schema fingerprint. Other `core` tables may be empty.
 (John, 2026-12-02.) The failure names each empty table.
 
 **Not trimmed yet:** the `dots` data (2 GB, including `dots.aasequenceimp`,
