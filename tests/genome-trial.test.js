@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dropTrial, runTrial } from '../shared/scripts/genome/commands/trial.js';
+import { SANDBOX_ADMIN_MOUNT } from '../shared/scripts/lib/sandbox-db.js';
 import { parseTsv } from '../shared/scripts/genome/trial/gus.js';
 import { modelTag, schemaFingerprint } from '../shared/scripts/genome/trial/model-image.js';
 import { PipelineError, sha256, sha256File } from '../shared/scripts/genome/workdir.js';
@@ -105,6 +106,35 @@ test('a template whose IS_TEMPLATE flag is off is refused before anything is cre
   assert.deepEqual(docker.adminCalls(), ['istemplate']);
   assert.deepEqual(docker.gaCalls(), []);
   assert.equal(existsSync(join(ctx.workDir, 'trial')), false);
+});
+
+const adminArgs = (docker, action) => docker.calls.filter((c) => c.admin === action)
+  .map((c) => c.args.slice(c.args.indexOf(SANDBOX_ADMIN_MOUNT) + 1));
+
+test('sandbox.role is passed to every create and drop, trial --undo included', async () => {
+  const ctx = trialWorkDir(undefined, { role: 'gus_w' });
+  const docker = fakeDocker();
+  await trial(ctx, docker);
+  await drop(ctx, docker);
+  assert.deepEqual(adminArgs(docker, 'create').map((a) => a.at(-1)), ['gus_w']);
+  assert.deepEqual(adminArgs(docker, 'drop').map((a) => a.at(-1)), ['gus_w', 'gus_w']);
+});
+
+test('without sandbox.role, create and drop take no role argument', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker();
+  await trial(ctx, docker);
+  await drop(ctx, docker);
+  assert.deepEqual(adminArgs(docker, 'create').map((a) => a.length), [4]);
+  assert.deepEqual(adminArgs(docker, 'drop').map((a) => a.length), [3, 3]);
+});
+
+test('a login without CREATEDB is told, as the next step, to set sandbox.role', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker({ adminStderr: { create: 'sandboxAdmin: create failed: ERROR: permission denied to create database\n' } });
+  await assert.rejects(trial(ctx, docker), (e) => e instanceof PipelineError
+    && e.problem === 'sandbox create failed: create failed: ERROR: permission denied to create database'
+    && /set "sandbox\.role" in env\.json to a role with CREATEDB/.test(e.next));
 });
 
 test('ISF run 1 finds its postprocessing directory made, and run 2 finds transcriptInfoAndIds already in final/', async () => {

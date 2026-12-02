@@ -44,10 +44,14 @@ function envProblem(v) {
   }
   const sb = v.sandbox;
   if (sb !== undefined && !(isObject(sb) && typeof sb.image === 'string' && sb.image && typeof sb.gusConfig === 'string' && isAbsolute(sb.gusConfig)
-    && typeof sb.template === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(sb.template))) {
-    return '"sandbox" must be { "image", "gusConfig": "<absolute path>", "template" }';
+    && isIdentifier(sb.template) && (sb.role === undefined || isIdentifier(sb.role)))) {
+    return '"sandbox" must be { "image", "gusConfig": "<absolute path>", "template", optional "role" }';
   }
   return null;
+}
+
+function isIdentifier(name) {
+  return typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(name);
 }
 
 const RESOLVERS = { apiCommonData: resolveApiCommonData, studyWrangler: resolveStudyWrangler };

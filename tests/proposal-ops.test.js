@@ -1968,13 +1968,13 @@ function genomeOnMaster() {
 }
 
 /** A validation root whose genome work area for GCA_000001.1 holds trialText as trial/trial.json. */
-function sandboxRoot(t, trialText) {
+function sandboxRoot(t, trialText, sandboxExtra = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sandbox-root-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const typeDir = join(root, 'annotated-genome-validation');
   mkdirSync(join(typeDir, 'proposals/GCA_000001.1/preprocess/trial'), { recursive: true });
   writeFileSync(join(typeDir, 'template.gus.config'), 'dbiDsn=dbi:Pg:dbname=t\n');
-  writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox: { image: 'img:1', gusConfig: join(typeDir, 'template.gus.config'), template: 't' } }));
+  writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox: { image: 'img:1', gusConfig: join(typeDir, 'template.gus.config'), template: 't', ...sandboxExtra } }));
   writeFileSync(join(typeDir, 'proposals/GCA_000001.1/preprocess/trial/trial.json'), trialText);
   return { root, record: join(typeDir, 'proposals/GCA_000001.1/preprocess/trial/trial.json'), work: join(typeDir, 'proposals/GCA_000001.1/preprocess') };
 }
@@ -2080,6 +2080,21 @@ test('requestRevision refuses a real root that holds no type directory', async (
     { message: `${join(root, 'annotated-genome-validation')} does not exist; check --workspace` });
   assert.deepEqual(ticket.calls, []);
   assert.deepEqual(calls, []);
+});
+
+test('markReady and requestRevision drop as sandbox.role when env.json names one', async (t) => {
+  const trialText = JSON.stringify({ schemaVersion: 3, sandbox: { database: 'alice_sbx_p_0123abcd' } });
+  const runs = [
+    (git, ticket, repo, sandbox) => markReady({ git, ticket, proposalId: 'GCA_000001.1', workspace: NO_WORKSPACE, sandbox }),
+    (git, ticket, repo, sandbox) => requestRevision({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r', sandbox }),
+  ];
+  for (const run of runs) {
+    const { repo, git, ticket } = genomeOnMaster();
+    const { root } = sandboxRoot(t, trialText, { role: 'gus_w' });
+    const calls = [];
+    await run(git, ticket, repo, sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: fakeDocker(calls) }));
+    assert.deepEqual(calls.at(-1).slice(-4), ['drop', 'alice_sbx_p_0123abcd', 'GCA_000001.1', 'gus_w']);
+  }
 });
 
 test('requestRevision sends back a ready genome proposal whose proposals/<id>/ mark-ready removed', async (t) => {

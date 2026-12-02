@@ -77,13 +77,16 @@ export function checkTrialOptions({ taxonId }) {
   }
 }
 
-/** sandbox-db and validation-workspace throw plain Errors; the CLI prints a PipelineError as its problem and next step. */
+/**
+ * sandbox-db and validation-workspace throw plain Errors; the CLI prints a PipelineError as its problem and next step.
+ * A sandbox-db error with its own hint makes that hint the next step.
+ */
 function asPipelineError(file, next, fn) {
   try {
     return fn();
   } catch (e) {
     if (e.constructor !== Error) throw e;
-    throw new PipelineError('trial', file, e.message, next);
+    throw new PipelineError('trial', file, e.hint ? e.problem : e.message, e.hint ?? next);
   }
 }
 

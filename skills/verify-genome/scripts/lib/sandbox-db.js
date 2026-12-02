@@ -79,6 +79,7 @@ const ADMIN_PREFIX = 'sandboxAdmin: ';
 const HINTS = [
   [/open session\(s\)/, 'close its sessions (psql, DBeaver, a running load) and run again'],
   [/session\(s\) connected to/, 'close those sessions and run again'],
+  [/permission denied to create database/, 'set "sandbox.role" in env.json to a role with CREATEDB that the gus.config login is a member of'],
 ];
 
 export function openSandboxEnv({ root, datasetType }) {
@@ -87,7 +88,7 @@ export function openSandboxEnv({ root, datasetType }) {
   const env = readEnvJson(t.typeDir);
   if (env.error) throw new Error(env.error);
   const envPath = join(t.typeDir, ENV_FILENAME);
-  if (!env.values.sandbox) throw new Error(`${envPath} has no "sandbox" block; add { "image", "gusConfig", "template" }`);
+  if (!env.values.sandbox) throw new Error(`${envPath} has no "sandbox" block; add { "image", "gusConfig", "template" } and, if needed, "role"`);
   const { gusConfig } = env.values.sandbox;
   if (!isFile(gusConfig)) throw new Error(`${envPath}: "sandbox.gusConfig" names ${gusConfig}, which is not a file`);
   return { typeDir: t.typeDir, sandbox: env.values.sandbox };
@@ -118,10 +119,13 @@ function runAdmin({ sandbox, gusHome, exec }, action, ...args) {
     if (e.code === 'ENOENT') throw new Error('docker is not on PATH; install Docker or put it on PATH');
     const lines = String(e.stderr ?? '').split('\n').filter((line) => line.startsWith(ADMIN_PREFIX)).map((line) => line.slice(ADMIN_PREFIX.length));
     const reason = lines.length ? lines.join('; ') : DOCKER_FAILURES.has(e.status) ? NO_CONTAINER : REFUSED;
-    const hint = HINTS.find(([pattern]) => pattern.test(reason));
-    throw new Error(`sandbox ${action} failed: ${reason}${hint ? `; ${hint[1]}` : ''}`);
+    const problem = `sandbox ${action} failed: ${reason}`;
+    const hint = HINTS.find(([pattern]) => pattern.test(reason))?.[1];
+    throw Object.assign(new Error(hint ? `${problem}; ${hint}` : problem), hint ? { problem, hint } : {});
   }
 }
+
+const roleArg = (sandbox) => (sandbox.role ? [sandbox.role] : []);
 
 function parseList(stdout) {
   return stdout.split('\n').filter(Boolean).map((line) => {
@@ -133,7 +137,7 @@ function parseList(stdout) {
 
 function dropIn(ctx, database, proposalId) {
   if (!isSandboxName(database)) throw new Error(`Refusing to drop ${database}: it is not a sandbox name`);
-  const out = runAdmin(ctx, 'drop', database, proposalId).trim();
+  const out = runAdmin(ctx, 'drop', database, proposalId, ...roleArg(ctx.sandbox)).trim();
   if (out !== 'dropped' && out !== 'absent') throw new Error(`sandbox drop of ${database} printed unexpected output`);
   return out;
 }
@@ -169,7 +173,7 @@ export function ensureSandbox({ typeDir, sandbox, proposalId, fresh, user = user
   if (fresh) dropIn(ctx, database, proposalId);
   const createdAt = now();
   const comment = JSON.stringify({ curator: 'sandbox', proposalId, user, createdAt });
-  runAdmin(ctx, 'create', database, sandbox.template, comment);
+  runAdmin(ctx, 'create', database, sandbox.template, comment, ...roleArg(sandbox));
   return done(createdAt, true);
 }
 

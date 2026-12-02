@@ -574,7 +574,7 @@ inspect them during review.
 has an error finding.
 
 - **Sandbox.** `env.json` (per type directory) has an optional
-  `sandbox: { image, gusConfig, template }` block (`lib/validation-env.js`);
+  `sandbox: { image, gusConfig, template, role? }` block (`lib/validation-env.js`);
   `gusConfig` is an absolute path to a file (checked before any docker run,
   as is its `dbiDsn`, so a bad config never leaves a database behind). `sandboxAdmin.pl`
   reports failures only as fixed `sandboxAdmin:` lines. `trial` takes no `--image`, `--gusConfig` or
@@ -582,6 +582,11 @@ has an error finding.
   it), connects to `postgres` to `CREATE DATABASE ... TEMPLATE`, and names the
   copy `<user>_sbx_<id>_<hash>` (`lib/sandbox-db.js`; the hash is 8 hex of the
   raw proposal id's sha256 and the comment holds the proposal id).
+  An optional `sandbox.role` names a group role with `CREATEDB` that the login
+  is a member of: role attributes are not inherited, so `sandboxAdmin.pl` runs
+  `SET ROLE` before `CREATE DATABASE` and `DROP DATABASE` and `RESET ROLE`
+  after. The sandbox is then owned by the role; ownership in the plugin is the
+  name prefix and comment, never `datdba`.
   `proposals/<id>/sandbox/gus.config` is a copy of the configured file with
   only `dbname=` in `dbiDsn` rewritten. Code never prints or reads credentials
   for any other purpose, and writes to no database but a name that matches the

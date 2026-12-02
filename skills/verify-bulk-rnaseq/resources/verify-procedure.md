@@ -124,7 +124,7 @@ needs `--workspace`). If removal fails after the ticket is Ready, mark-ready
 prints a `Warning:` and exits 0; the ticket is fine, so remove
 `proposals/<PROPOSAL>/` and its `verify/<PROPOSAL>` branches by hand.
 request-revision keeps the workspace for the next round. For a type whose
-`env.json` has a `sandbox` block (`{ image, gusConfig, template }`: the
+`env.json` has a `sandbox` block (`{ image, gusConfig, template, role? }`: the
 database trial loads are made in), both commands drop the proposal's sandbox
 database, and request-revision then requires `--workspace` for a merged
 proposal; a failed drop is reported with the command that does it by hand.

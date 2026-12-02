@@ -23,12 +23,15 @@ This type's directory under the validation root is
 { "schemaVersion": 2, "repos": {}, "executables": {},
   "staging": { "host": "<ssh host>", "root": "<dataStaging root>" },
   "manualDelivery": { "host": "<ssh host>", "root": "<manualDelivery root>" },
-  "sandbox": { "image": "<gus_isf image>", "gusConfig": "<absolute path>", "template": "<template database>" } }
+  "sandbox": { "image": "<gus_isf image>", "gusConfig": "<absolute path>", "template": "<template database>", "role": "<group role>" } }
 ```
 
 `sandbox` is what `trial` needs: the GUS image, the `gus.config` for the
 database server, and the template database each sandbox is copied from (its
-`IS_TEMPLATE` must be true). Never read the `gus.config`.
+`IS_TEMPLATE` must be true). `role` is optional: a group role with `CREATEDB`
+that the `gus.config` login is a member of, for a login without `CREATEDB`;
+sandboxes are then created and dropped as that role. Never read the
+`gus.config`.
 
 The proposal's work area is
 `<root>/annotated-genome-validation/proposals/<PROPOSAL>/preprocess/`; below
