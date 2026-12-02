@@ -28,6 +28,10 @@ RUN set -eu \
  && echo 'create role :"r" login createdb in role gus_r, gus_w;' | psql -v ON_ERROR_STOP=1 -v r="$LOGIN_ROLE" \
  && createdb "$TEMPLATE_DB" \
  && pg_restore --exit-on-error -j 8 -L /filtered.list -d "$TEMPLATE_DB" /dump \
+ && psql -q -v ON_ERROR_STOP=1 -d "$TEMPLATE_DB" -c "UPDATE core.userinfo SET password = 'redacted'" > /dev/null \
+ && psql -q -v ON_ERROR_STOP=1 -d "$TEMPLATE_DB" -c "VACUUM FULL core.userinfo" \
+ && unredacted=$(psql -tA -v ON_ERROR_STOP=1 -d "$TEMPLATE_DB" -c "SELECT count(*) FROM core.userinfo WHERE password <> 'redacted'") \
+ && if [ "$unredacted" != 0 ]; then echo "$unredacted core.userinfo row(s) still hold a password" >&2; exit 1; fi \
  && vacuumdb --freeze --analyze -j 8 -d "$TEMPLATE_DB" \
  && with_password=$(psql -tA -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM pg_authid WHERE rolpassword IS NOT NULL') \
  && if [ "$with_password" != 0 ]; then echo "$with_password role(s) have a password; the image must hold none" >&2; exit 1; fi \
