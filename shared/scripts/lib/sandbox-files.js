@@ -1,7 +1,10 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 export function sandboxFiles(typeDir, proposalId) {
+  if (!proposalId || proposalId === '.' || proposalId === '..' || basename(proposalId) !== proposalId) {
+    throw new Error(`proposal id "${proposalId}" must be a plain directory name`);
+  }
   const dir = join(typeDir, 'proposals', proposalId, 'sandbox');
   return { dir, serviceFile: join(dir, 'pg_service.conf'), gusConfig: join(dir, 'gus.config') };
 }
@@ -29,7 +32,7 @@ export const sandboxGusConfigText = ({ service, login, gusUser, project }) => [
 ].join('\n');
 
 export function writePrivateFile(path, text) {
-  mkdirSync(dirname(path), { recursive: true });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temp = `${path}.tmp-${process.pid}`;
   try {
     writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });

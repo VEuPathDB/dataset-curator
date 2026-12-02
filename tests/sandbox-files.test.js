@@ -81,3 +81,17 @@ describe('removeSandboxFiles', () => {
     assert.doesNotThrow(() => removeSandboxFiles(t, 'P1'));
   });
 });
+
+describe('path guards', () => {
+  for (const id of ['', '.', '..', 'a/b', '../x']) {
+    it(`refuses proposal id ${JSON.stringify(id)}`, () => {
+      assert.throws(() => sandboxFiles('/t', id), new RegExp(`proposal id ".*" must be a plain directory name`));
+      assert.throws(() => removeSandboxFiles('/t', id), /must be a plain directory name/);
+    });
+  }
+  it('creates the directory with mode 700', () => {
+    const dir = join(tmp(), 'priv');
+    writePrivateFile(join(dir, 'f'), 'x');
+    assert.equal(statSync(dir).mode & 0o777, 0o700);
+  });
+});
