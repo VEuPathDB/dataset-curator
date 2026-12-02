@@ -83,7 +83,7 @@ export function trialBuild() {
  * A finalized work area for `build` at <root>/annotated-genome-validation/proposals/<ACCESSION>/preprocess, with an env.json
  * sandbox block naming a template gus.config the runner only copies.
  */
-export function trialWorkDir(build = trialBuild()) {
+export function trialWorkDir(build = trialBuild(), sandboxExtra = {}) {
   const root = tempDir('trial-root-');
   const typeDir = join(root, 'annotated-genome-validation');
   const workDir = workAreaOf(typeDir, ACCESSION);
@@ -99,7 +99,7 @@ export function trialWorkDir(build = trialBuild()) {
   write('genome-build.json', `${JSON.stringify(build, null, 2)}\n`);
   const gusConfig = join(typeDir, 'template.gus.config');
   writeFileSync(gusConfig, `dbiDsn=dbi:Pg:dbname=${TEMPLATE};host=localhost;port=5432\n`);
-  const sandbox = { image: IMAGE, gusConfig, template: TEMPLATE };
+  const sandbox = { image: IMAGE, gusConfig, template: TEMPLATE, ...sandboxExtra };
   writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox }));
   return { root, typeDir, workDir, gusConfig, sandbox, sandboxGusConfig: sandboxGusConfigPath(typeDir, ACCESSION) };
 }
@@ -259,10 +259,12 @@ function sandboxAdmin(args, state) {
  * A Docker stand-in for the exec seam. `ga(call, state)` may return { exitCode, id, log, writes } to override the
  * default success (next AlgInvocationId; a PRINT run writes transcriptIds). `selects` overrides SELECTS by tag,
  * with a string or (sql, state) => string. `files` overrides what `cat` reads from an image (null: missing).
- * `sandboxes` seeds the sandbox server's databases; `templateFlag` is what istemplate answers.
+ * `sandboxes` seeds the sandbox server's databases; `templateFlag` is what istemplate answers;
+ * `adminStderr` maps a sandboxAdmin action to the stderr it fails with.
  */
 export function fakeDocker({
-  ga = null, selects = {}, files = {}, images = { [IMAGE]: INSPECT_BASE }, buildExit = 0, running = [], sandboxes = {}, templateFlag = 't'
+  ga = null, selects = {}, files = {}, images = { [IMAGE]: INSPECT_BASE }, buildExit = 0, running = [], sandboxes = {}, templateFlag = 't',
+  adminStderr = {}
 } = {}) {
   const calls = [];
   const state = {
@@ -307,7 +309,9 @@ export function fakeDocker({
 
   const exec = (cmd, args, opts = {}) => {
     if (cmd === 'docker' && args[0] === 'run' && args.includes(SANDBOX_ADMIN_MOUNT)) {
-      calls.push({ cmd, args, input: null, command: null, admin: args[args.indexOf(SANDBOX_ADMIN_MOUNT) + 1] });
+      const admin = args[args.indexOf(SANDBOX_ADMIN_MOUNT) + 1];
+      calls.push({ cmd, args, input: null, command: null, admin });
+      if (adminStderr[admin]) throw failure(1, adminStderr[admin]);
       return sandboxAdmin(args, state);
     }
     const run = cmd === 'docker' && args[0] === 'run' ? assertRunShape(args, { stdin: opts.input !== undefined, images: Object.keys(state.images) }) : null;

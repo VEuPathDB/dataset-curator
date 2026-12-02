@@ -63,6 +63,13 @@ describe('dropOrphan', () => {
     assert.deepEqual(adminCalls(calls).filter((c) => c[0] === 'drop'), [['drop', sandboxName('bob', 'A'), 'A']]);
   });
 
+  it('passes sandbox.role to the drop', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec, calls } = fakeExec([['A', 'bob']]);
+    dropOrphan({ typeDir, sandbox: { ...sandbox, role: 'gus_w' }, proposalId: 'A', user: 'bob', exec });
+    assert.deepEqual(adminCalls(calls).filter((c) => c[0] === 'drop'), [['drop', sandboxName('bob', 'A'), 'A', 'gus_w']]);
+  });
+
   it('reports absent honestly', () => {
     const { typeDir, sandbox } = setup();
     const { exec } = fakeExec([['A', 'bob']], 'absent\n');

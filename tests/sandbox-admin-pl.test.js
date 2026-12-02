@@ -87,3 +87,83 @@ test('an unexpected error in an action is a fixed line naming the action', { ski
   assert.notEqual(r.status, 0);
   assert.equal(r.stderr, 'sandboxAdmin: list failed unexpectedly\n');
 });
+
+/** A $dbh that records each statement `do` runs; quote_identifier quotes as DBD::Pg does. failOn makes a matching `do` die. */
+const FAKE_DBH = `{
+  package FakeDbh;
+  sub new { my ($class, %opts) = @_; bless { sql => [], %opts }, $class }
+  sub quote_identifier { my ($self, $name) = @_; $name =~ s/"/""/g; qq{"$name"} }
+  sub quote { my ($self, $value) = @_; $value =~ s/'/''/g; qq{'$value'} }
+  sub selectrow_array { my ($self, $sql) = @_; $sql =~ /pg_stat_activity/ ? (0) : (1, $self->{comment}) }
+  sub do {
+    my ($self, $sql) = @_;
+    push @{ $self->{sql} }, $sql;
+    if ($self->{failOn} && $sql =~ $self->{failOn}) { $self->{errstr} = 'refused'; die "refused\\n" }
+    $self->{errstr} = undef;
+    1;
+  }
+  sub errstr { $_[0]{errstr} }
+}
+`;
+const NAME = 'jbrestel_sbx_a_c63a2779';
+const COMMENT = JSON.stringify({ curator: 'sandbox', proposalId: 'P1', user: 'jbrestel', createdAt: '2026-12-01T00:00:00.000Z' });
+const CREATE_SQL = `CREATE DATABASE "${NAME}" TEMPLATE "tpl"`;
+const COMMENT_SQL = `COMMENT ON DATABASE "${NAME}" IS '${COMMENT}'`;
+const DROP_SQL = `DROP DATABASE IF EXISTS "${NAME}"`;
+
+/** Runs `call` (Perl, with $dbh in scope) and returns the statements it ran and what it died with. */
+function statements(call, { failOn = 'undef', role } = {}) {
+  const code = `${FAKE_DBH}
+    my $dbh = FakeDbh->new(comment => $ARGV[0], failOn => ${failOn});
+    my $role = $ARGV[1];
+    eval { ${call}; 1 } or print STDERR $@;
+    print STDERR map { "SQL: $_\\n" } @{ $dbh->{sql} };`;
+  const r = perl(code, COMMENT, ...(role === undefined ? [] : [role]));
+  const lines = r.stderr.split('\n').filter(Boolean);
+  return { sql: lines.filter((l) => l.startsWith('SQL: ')).map((l) => l.slice(5)), died: lines.find((l) => !l.startsWith('SQL: ')) ?? null };
+}
+
+test('create without a role runs the statements it always has', { skip: perlMissing }, () => {
+  assert.deepEqual(statements(`create($dbh, '${NAME}', 'tpl', $ARGV[0], $role)`), { sql: [CREATE_SQL, COMMENT_SQL], died: null });
+});
+
+test('create with a role sets it, quoted, before CREATE DATABASE and resets it after', { skip: perlMissing }, () => {
+  assert.deepEqual(statements(`create($dbh, '${NAME}', 'tpl', $ARGV[0], $role)`, { role: 'Gus_W' }),
+    { sql: ['SET ROLE "Gus_W"', CREATE_SQL, COMMENT_SQL, 'RESET ROLE'], died: null });
+});
+
+test('a create whose comment fails drops the database as the role', { skip: perlMissing }, () => {
+  const { sql, died } = statements(`create($dbh, '${NAME}', 'tpl', $ARGV[0], $role)`, { role: 'gus_w', failOn: 'qr/^COMMENT/' });
+  assert.deepEqual(sql, ['SET ROLE "gus_w"', CREATE_SQL, COMMENT_SQL, DROP_SQL]);
+  assert.equal(died, `sandboxAdmin: could not comment on ${NAME}, so it was dropped: refused`);
+});
+
+test('a failed CREATE DATABASE keeps its error for the message, so the role is not reset first', { skip: perlMissing }, () => {
+  const { sql, died } = statements(`create($dbh, '${NAME}', 'tpl', $ARGV[0], $role)`, { role: 'gus_w', failOn: 'qr/^CREATE/' });
+  assert.deepEqual(sql, ['SET ROLE "gus_w"', CREATE_SQL]);
+  assert.equal(died, 'refused');
+});
+
+test('drop without a role runs only DROP DATABASE', { skip: perlMissing }, () => {
+  assert.deepEqual(statements(`drop($dbh, '${NAME}', 'P1', $role)`), { sql: [DROP_SQL], died: null });
+});
+
+test('drop with a role sets it, quoted, before DROP DATABASE and resets it after', { skip: perlMissing }, () => {
+  assert.deepEqual(statements(`drop($dbh, '${NAME}', 'P1', $role)`, { role: 'gus_w' }), { sql: ['SET ROLE "gus_w"', DROP_SQL, 'RESET ROLE'], died: null });
+});
+
+test('run as a script, it refuses a role that is not a plain identifier before it connects', { skip: perlMissing }, () => {
+  for (const args of [['drop', NAME, 'P1', 'gus w'], ['create', NAME, 'tpl', '{}', 'gus_w"; DROP']]) {
+    const r = spawnSync('perl', [SCRIPT, ...args], { encoding: 'utf-8', env: { PATH: process.env.PATH } });
+    assert.notEqual(r.status, 0, args.join(' '));
+    assert.equal(r.stderr, 'sandboxAdmin: the role is not a plain identifier\n', args.join(' '));
+  }
+});
+
+test('run as a script, it refuses more arguments than an action and its role', { skip: perlMissing }, () => {
+  const r = spawnSync('perl', [SCRIPT, 'drop', NAME, 'P1', 'gus_w', 'extra'], { encoding: 'utf-8', env: { PATH: process.env.PATH } });
+  assert.notEqual(r.status, 0);
+  assert.equal(r.stderr, 'sandboxAdmin: drop takes 2 argument(s) and an optional role\n');
+  const list = spawnSync('perl', [SCRIPT, 'list', 'gus_w'], { encoding: 'utf-8', env: { PATH: process.env.PATH } });
+  assert.equal(list.stderr, 'sandboxAdmin: list takes 0 argument(s)\n');
+});

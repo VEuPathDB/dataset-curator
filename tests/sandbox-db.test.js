@@ -257,6 +257,29 @@ describe('ensureSandbox', () => {
     );
   });
 
+  it('appends sandbox.role to the create and drop actions', () => {
+    const { typeDir, sandbox } = setup();
+    const { exec, calls } = fakeExec({ istemplate: 't\n', drop: 'absent\n', create: '' });
+    ensureSandbox({ typeDir, sandbox: { ...sandbox, role: 'gus_w' }, proposalId: PROPOSAL, fresh: true, user: USER, exec, now: NOW });
+    const argsOf = (action) => calls.filter((c) => actionOf(c) === action).map(({ args }) => args.slice(args.indexOf(SANDBOX_ADMIN_MOUNT) + 1));
+    assert.deepEqual(argsOf('istemplate'), [['istemplate', sandbox.template]]);
+    assert.deepEqual(argsOf('drop'), [['drop', DATABASE, PROPOSAL, 'gus_w']]);
+    assert.equal(argsOf('create')[0].length, 5);
+    assert.equal(argsOf('create')[0][4], 'gus_w');
+  });
+
+  it('tells a login without CREATEDB to set sandbox.role, as a separate hint', () => {
+    const { typeDir, sandbox } = setup();
+    const reason = 'create failed: ERROR: permission denied to create database';
+    const { exec } = fakeExec({ istemplate: 't\n', drop: 'absent\n', create: () => { throw execError(`sandboxAdmin: ${reason}\n`); } });
+    assert.throws(
+      () => ensureSandbox({ typeDir, sandbox, proposalId: PROPOSAL, fresh: true, user: USER, exec, now: NOW }),
+      (err) => err.problem === `sandbox create failed: ${reason}`
+        && err.hint === 'set "sandbox.role" in env.json to a role with CREATEDB that the gus.config login is a member of'
+        && err.message === `${err.problem}; ${err.hint}`,
+    );
+  });
+
   it('validates the template gus.config before it runs anything, so no database is created', () => {
     const { typeDir, sandbox } = setup();
     writeFileSync(sandbox.gusConfig, 'dbVendor=Postgres\ndatabasePassword=SENTINEL\n');

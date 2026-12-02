@@ -27,6 +27,22 @@ sub checkTemplate {
   return $name;
 }
 
+sub checkRole {
+  my ($role) = @_;
+  fail('the role is not a plain identifier') if defined $role && $role !~ $IDENTIFIER;
+  return $role;
+}
+
+# Role attributes such as CREATEDB are not inherited, so the session takes on the group role to use them.
+# A failure is not followed by RESET ROLE: that would clear errstr, and the session ends with the action anyway.
+sub asRole {
+  my ($dbh, $role, $code) = @_;
+  return $code->() unless defined $role;
+  $dbh->do(sprintf('SET ROLE %s', $dbh->quote_identifier($role)));
+  $code->();
+  $dbh->do('RESET ROLE');
+}
+
 sub maintenanceDsn {
   my ($dsn) = @_;
   fail("the gus.config dbiDsn has no dbname=") unless defined $dsn && $dsn =~ /(?:\A|[:;])dbname=/;
@@ -77,23 +93,25 @@ sub isTemplate {
 }
 
 sub create {
-  my ($dbh, $name, $template, $commentJson) = @_;
+  my ($dbh, $name, $template, $commentJson, $role) = @_;
   fail('the comment is not sandbox JSON') unless decodeComment($commentJson);
   my $open = sessions($dbh, $template);
   fail("template $template has $open open session(s)") if $open;
-  $dbh->do(sprintf('CREATE DATABASE %s TEMPLATE %s', $dbh->quote_identifier($name), $dbh->quote_identifier($template)));
-  my $commented = eval {
-    $dbh->do(sprintf('COMMENT ON DATABASE %s IS %s', $dbh->quote_identifier($name), $dbh->quote($commentJson)));
-    1;
-  };
-  return if $commented;
-  my $reason = $dbh->errstr // 'unknown error';
-  $dbh->do(sprintf('DROP DATABASE IF EXISTS %s', $dbh->quote_identifier($name)));
-  fail("could not comment on $name, so it was dropped: $reason");
+  asRole($dbh, $role, sub {
+    $dbh->do(sprintf('CREATE DATABASE %s TEMPLATE %s', $dbh->quote_identifier($name), $dbh->quote_identifier($template)));
+    my $commented = eval {
+      $dbh->do(sprintf('COMMENT ON DATABASE %s IS %s', $dbh->quote_identifier($name), $dbh->quote($commentJson)));
+      1;
+    };
+    return if $commented;
+    my $reason = $dbh->errstr // 'unknown error';
+    $dbh->do(sprintf('DROP DATABASE IF EXISTS %s', $dbh->quote_identifier($name)));
+    fail("could not comment on $name, so it was dropped: $reason");
+  });
 }
 
 sub drop {
-  my ($dbh, $name, $proposalId) = @_;
+  my ($dbh, $name, $proposalId, $role) = @_;
   my ($exists, $text) = comment($dbh, $name);
   if (!$exists) {
     print "absent\n";
@@ -104,7 +122,7 @@ sub drop {
     unless $comment && defined $comment->{proposalId} && $comment->{proposalId} eq $proposalId;
   my $connected = sessions($dbh, $name);
   fail("$connected session(s) connected to $name") if $connected;
-  $dbh->do(sprintf('DROP DATABASE IF EXISTS %s', $dbh->quote_identifier($name)));
+  asRole($dbh, $role, sub { $dbh->do(sprintf('DROP DATABASE IF EXISTS %s', $dbh->quote_identifier($name))) });
   print "dropped\n";
 }
 
@@ -120,17 +138,20 @@ sub list {
   }
 }
 
+# argc is [required, optional]; the optional argument of create and drop is the role.
 my %ACTIONS = (
-  istemplate => { argc => 1, check => sub { checkTemplate($_[0]) }, run => \&isTemplate },
-  create => { argc => 3, check => sub { checkName($_[0]); checkTemplate($_[1]) }, run => \&create },
-  drop => { argc => 2, check => sub { checkName($_[0]) }, run => \&drop },
-  list => { argc => 0, check => sub { }, run => \&list },
+  istemplate => { argc => [1, 0], check => sub { checkTemplate($_[0]) }, run => \&isTemplate },
+  create => { argc => [3, 1], check => sub { checkName($_[0]); checkTemplate($_[1]); checkRole($_[3]) }, run => \&create },
+  drop => { argc => [2, 1], check => sub { checkName($_[0]); checkRole($_[2]) }, run => \&drop },
+  list => { argc => [0, 0], check => sub { }, run => \&list },
 );
 
 sub main {
   my ($action, @args) = @ARGV;
   my $spec = $ACTIONS{$action // ''} or fail('unknown action ', $action // '(none)');
-  fail("$action takes $spec->{argc} argument(s)") unless @args == $spec->{argc};
+  my ($required, $optional) = @{ $spec->{argc} };
+  fail("$action takes $required argument(s)" . ($optional ? " and an optional role" : ''))
+    unless @args >= $required && @args <= $required + $optional;
   $spec->{check}->(@args);
   # Anything not raised by fail() could hold the dsn or login, so it becomes a fixed line.
   eval { runAction($action, $spec, @args); 1 } or do {
