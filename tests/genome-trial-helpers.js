@@ -3,9 +3,11 @@ import { dirname, join } from 'node:path';
 import { MAP_PATH } from '../shared/scripts/genome/preprocess-gff3.js';
 import { SELECT_ROWS_MOUNT, SERVICE_FILE_MOUNT } from '../shared/scripts/genome/trial/gus.js';
 import { sha256 } from '../shared/scripts/genome/workdir.js';
-import { SANDBOX_ADMIN_MOUNT, sandboxGusConfigPath, sandboxName } from '../shared/scripts/lib/sandbox-db.js';
+import { SANDBOX_LABEL, sandboxName } from '../shared/scripts/lib/sandbox-db.js';
+import { sandboxFiles, sandboxGusConfigText, serviceFileText, writePrivateFile } from '../shared/scripts/lib/sandbox-files.js';
 import { workAreaOf } from '../shared/scripts/lib/validation-workspace.js';
 import { gffLine, gffText, tempDir } from './genome-helpers.js';
+import { FAKE_TEMPLATE_ID, FAKE_TEMPLATE_LABELS, FAKE_TEMPLATE_REF, fakeContainers } from './sandbox-docker-fake.js';
 
 export const GUS_HOME = '/opt/veupathdb/gus_home';
 export const IMAGE = 'gus_isf:local';
@@ -13,7 +15,9 @@ export const IMAGE_ID = 'sha256:4f1c2a9be0d7c3e6f5a8b9d0e1f2a3b4c5d6e7f8091a2b3c
 export const ACD_COMMIT = '585237ffed0bfaa2f1c047c813a7f584091dbe5d';
 export const ACCESSION = 'GCA_000000001.1';
 export const TAXON_ID = 284813;
-export const TEMPLATE = 'unidb_rebuild02_isftest';
+/** The template image's labelled database, which every sandbox container serves. */
+export const TEMPLATE = FAKE_TEMPLATE_LABELS['org.veupathdb.isf-template.database'];
+export { FAKE_TEMPLATE_ID, FAKE_TEMPLATE_REF };
 export const SANDBOX_USER = 'curator';
 export const SANDBOX = sandboxName(SANDBOX_USER, ACCESSION);
 export const USER = '1000:1000';
@@ -79,10 +83,7 @@ export function trialBuild() {
   };
 }
 
-/**
- * A finalized work area for `build` at <root>/annotated-genome-validation/proposals/<ACCESSION>/preprocess, with an env.json
- * sandbox block naming a template gus.config the runner only copies.
- */
+/** A finalized work area for `build` at <root>/annotated-genome-validation/proposals/<ACCESSION>/preprocess, with an env.json sandbox block. */
 export function trialWorkDir(build = trialBuild(), sandboxExtra = {}) {
   const root = tempDir('trial-root-');
   const typeDir = join(root, 'annotated-genome-validation');
@@ -97,12 +98,23 @@ export function trialWorkDir(build = trialBuild(), sandboxExtra = {}) {
   write(`final/${PRIMARY}/chromosomeMap.txt`, PRIMARY_CHROMOSOME_MAP);
   write(`final/${ORGANELLE}/genome.fasta`, ORGANELLE_FASTA);
   write('genome-build.json', `${JSON.stringify(build, null, 2)}\n`);
-  const gusConfig = join(typeDir, 'template.gus.config');
-  writeFileSync(gusConfig, `dbiDsn=dbi:Pg:dbname=${TEMPLATE};host=localhost;port=5432\n`);
-  const sandbox = { image: IMAGE, gusConfig, template: TEMPLATE, ...sandboxExtra };
+  const sandbox = { image: IMAGE, templateImage: FAKE_TEMPLATE_REF, ...sandboxExtra };
   writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox }));
-  return { root, typeDir, workDir, gusConfig, sandbox, sandboxGusConfig: sandboxGusConfigPath(typeDir, ACCESSION) };
+  return { root, typeDir, workDir, sandbox, files: sandboxFiles(typeDir, ACCESSION) };
 }
+
+export const FAKE_PASSWORD = 'FakeSandboxPassword0000000000000';
+
+/** The files ensureSandbox writes, for tests that build a run context without a trial. */
+export function writeSandboxFiles({ files }, database = TEMPLATE, port = 49153) {
+  writePrivateFile(files.serviceFile, serviceFileText({ service: SANDBOX, port, database, login: 'isf_login', password: FAKE_PASSWORD }));
+  writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: SANDBOX, login: 'isf_login', gusUser: 'gus_user', project: 'PlasmoDB' }));
+  return files;
+}
+
+/** The labels ensureSandbox puts on a container, for seeding fakeDocker's containers. */
+export const sandboxLabels = (proposalId, user = SANDBOX_USER, createdAt = START.toISOString(), templateImage = FAKE_TEMPLATE_ID) =>
+  Object.fromEntries(Object.entries({ sandbox: '1', proposalId, user, createdAt, templateImage }).map(([k, v]) => [`${SANDBOX_LABEL}${k}`, v]));
 
 /** Each call returns the next second, starting at `start`. */
 export function fakeClock(start = START) {
@@ -226,53 +238,25 @@ function assertSelect(sql) {
   if (body.replace(/'(?:[^']|'')*'/g, '').includes(';')) throw wrongShape('more than one statement');
 }
 
-/** The database a run's mounted gus.config names, as current_database() would answer. */
+/** The database a run's mounted service file names, as current_database() would answer. */
 function mountedDatabase(run) {
-  const src = run.mounts.find((m) => m.dst === GUS_CONFIG_DST)?.src;
+  const src = run.mounts.find((m) => m.dst === SERVICE_FILE_MOUNT)?.src;
   const text = src && existsSync(src) ? readFileSync(src, 'utf-8') : '';
-  return text.match(/dbname=([^;\s]+)/)?.[1] ?? null;
-}
-
-export const sandboxComment = (proposalId, user = SANDBOX_USER, createdAt = START.toISOString()) => ({ proposalId, user, createdAt });
-
-/** sandboxAdmin.pl actions against state.sandboxes: { name: { proposalId, user, createdAt } }. A create is a clean copy, so nothing is loaded. */
-function sandboxAdmin(args, state) {
-  const [action, ...rest] = args.slice(args.indexOf(SANDBOX_ADMIN_MOUNT) + 1);
-  state.admin.push(action);
-  if (action === 'istemplate') return `${state.templateFlag}\n`;
-  if (action === 'list') {
-    return Object.entries(state.sandboxes).map(([name, c]) => `${name}\t${JSON.stringify({ curator: 'sandbox', ...c })}\n`).join('');
-  }
-  if (action === 'drop') {
-    const there = rest[0] in state.sandboxes;
-    delete state.sandboxes[rest[0]];
-    return there ? 'dropped\n' : 'absent\n';
-  }
-  if (action === 'create') {
-    const { proposalId, user, createdAt } = JSON.parse(rest[2]);
-    state.sandboxes[rest[0]] = { proposalId, user, createdAt };
-    state.createdFrom = rest[1];
-    state.plugins = [];
-    return '';
-  }
-  throw wrongShape(`unknown sandboxAdmin action ${action}`);
+  return text.match(/^dbname=(.*)$/m)?.[1] ?? null;
 }
 
 /**
  * A Docker stand-in for the exec seam. `ga(call, state)` may return { exitCode, id, log, writes } to override the
  * default success (next AlgInvocationId; a PRINT run writes transcriptIds). `selects` overrides SELECTS by tag,
  * with a string or (sql, state) => string. `files` overrides what `cat` reads from an image (null: missing).
- * `sandboxes` seeds the sandbox server's databases; `templateFlag` is what istemplate answers;
- * `adminStderr` maps a sandboxAdmin action to the stderr it fails with.
+ * Sandbox container commands go to fakeContainers, seeded with `containers`; `template` is the template image it serves,
+ * which a test may replace to change its digest. A new container is a clean copy of the template, so nothing is loaded.
  */
-export function fakeDocker({
-  ga = null, selects = {}, files = {}, images = { [IMAGE]: INSPECT_BASE }, buildExit = 0, running = [], sandboxes = {}, templateFlag = 't',
-  adminStderr = {}
-} = {}) {
+export function fakeDocker({ ga = null, selects = {}, files = {}, images = { [IMAGE]: INSPECT_BASE }, buildExit = 0, running = [], containers = {} } = {}) {
   const calls = [];
-  const state = {
-    images: { ...images }, nextId: 7319, plugins: [], snapshots: 0, running: [...running], sandboxes: { ...sandboxes }, templateFlag, admin: []
-  };
+  const state = { images: { ...images }, nextId: 7319, plugins: [], snapshots: 0, running: [...running] };
+  const template = { ref: FAKE_TEMPLATE_REF, inspect: { Id: FAKE_TEMPLATE_ID, Config: { Env: [], Labels: FAKE_TEMPLATE_LABELS } } };
+  const sandboxDocker = fakeContainers({ containers, templateImage: template });
 
   const select = (sql, run) => {
     assertSelect(sql);
@@ -310,12 +294,16 @@ export function fakeDocker({
     return null;
   };
 
+  const isContainerCommand = (args) => (args[0] === 'run' && args[1] === '-d') || ['exec', 'port', 'inspect', 'start', 'rm', 'logs'].includes(args[0])
+    || (args[0] === 'ps' && args.some((a) => a.startsWith('label=')))
+    || (args[0] === 'image' && args[1] === 'inspect' && !state.images[args[2]]);
+
   const exec = (cmd, args, opts = {}) => {
-    if (cmd === 'docker' && args[0] === 'run' && args.includes(SANDBOX_ADMIN_MOUNT)) {
-      const admin = args[args.indexOf(SANDBOX_ADMIN_MOUNT) + 1];
-      calls.push({ cmd, args, input: null, command: null, admin });
-      if (adminStderr[admin]) throw failure(1, adminStderr[admin]);
-      return sandboxAdmin(args, state);
+    if (cmd === 'docker' && isContainerCommand(args)) {
+      calls.push({ cmd, args, input: opts.input ?? null, command: null, sandbox: true });
+      const out = sandboxDocker.exec(cmd, args, opts);
+      if (args[0] === 'run') state.plugins = [];
+      return out;
     }
     const run = cmd === 'docker' && args[0] === 'run' ? assertRunShape(args, { stdin: opts.input !== undefined, images: Object.keys(state.images) }) : null;
     calls.push({ cmd, args, input: opts.input ?? null, command: run?.command ?? null });
@@ -324,7 +312,6 @@ export function fakeDocker({
       if (state.images[args[2]]) return state.images[args[2]];
       throw failure(1, `Error response from daemon: No such image: ${args[2]}`);
     }
-    if (args[0] === 'rm') return '';
     if (args[0] === 'ps') return state.running.map((name) => `${name}\n`).join('');
     if (args[0] === 'commit') {
       const labels = args.flatMap((a, i) => (args[i - 1] === '--change' && a.startsWith('LABEL ') ? [a.slice('LABEL '.length).split('=')] : []));
@@ -349,7 +336,9 @@ export function fakeDocker({
   };
 
   const gaCalls = () => calls.filter((c) => c.command?.[0] === 'ga').map((c) => ({ plugin: c.command[1], args: c.command.slice(2) }));
-  const queries = () => calls.filter((c) => c.input !== null).map((c) => c.input.match(/^-- trial:(\w+)/)[1]);
-  const adminCalls = () => calls.filter((c) => c.admin).map((c) => c.admin);
-  return { exec, calls, state, gaCalls, queries, adminCalls };
+  const queries = () => calls.filter((c) => c.command?.[0] === 'perl').map((c) => c.input.match(/^-- trial:(\w+)/)[1]);
+  /** The calls that create, start or remove a sandbox container, by verb. */
+  const sandboxActions = () => calls.filter((c) => c.sandbox && (['run', 'start'].includes(c.args[0]) || (c.args[0] === 'rm' && c.args.includes('-v'))))
+    .map((c) => c.args[0]);
+  return { exec, calls, state, gaCalls, queries, sandboxActions, template, containers: sandboxDocker.state.containers };
 }

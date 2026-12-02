@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { runTrial } from '../shared/scripts/genome/commands/trial.js';
+import { trialLines, undoLine } from '../shared/scripts/genome/genome-pipeline.js';
 import { FUNCTIONAL_GFF3, functionalWorkDir } from './genome-functional-helpers.js';
 import { CM, fakeApiCommonData, fetchedWorkDir, gffLine, perlMissing, tempDir, writeRecipe } from './genome-helpers.js';
+import { FAKE_PASSWORD, FAKE_TEMPLATE_REF, fakeClock, fakeDocker, SANDBOX, SANDBOX_USER, TAXON_ID, trialWorkDir, USER } from './genome-trial-helpers.js';
 
 const CLI = new URL('../shared/scripts/genome/genome-pipeline.js', import.meta.url).pathname;
 const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf-8' });
@@ -92,4 +96,27 @@ test('functional takes only --workDir, prints a line per dataset, and exits 1 on
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^error functional\/unresolvedFeature \(1\): .* \[rna-orphan\]$/m);
   assert.match(cli().stderr, /node genome-pipeline\.js functional --workDir <dir>/);
+});
+
+test('after a trial the CLI names the sandbox and how to connect to it, and never prints the password', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker();
+  const result = await runTrial({
+    workDir: ctx.workDir, taxonId: TAXON_ID, exec: docker.exec, now: fakeClock(), user: USER, sandboxUser: SANDBOX_USER,
+    newPassword: () => FAKE_PASSWORD, sleep: () => {}
+  });
+  const lines = trialLines(result, ctx.workDir);
+  assert.equal(lines[0], `Sandbox: ${SANDBOX} (${FAKE_TEMPLATE_REF}, ${'ab'.repeat(6)})`);
+  assert.equal(lines[1], `Connect: PGSERVICEFILE=${ctx.files.serviceFile} psql "service=${SANDBOX}"`);
+  assert.ok(lines.includes(`Wrote ${join(ctx.workDir, 'trial', 'trial.json')}`));
+  assert.ok(lines.every((line) => !line.includes(FAKE_PASSWORD)));
+  const restarted = trialLines({ ...result, restarted: 'trial already finished' }, ctx.workDir);
+  assert.equal(restarted[2], 'Restarted: trial already finished');
+});
+
+test('trial --undo reports the removed container, a legacy server sandbox, or that there was nothing', () => {
+  const trialJson = join('/w', 'trial', 'trial.json');
+  assert.equal(undoLine({ dropped: SANDBOX }, '/w'), `Removed sandbox ${SANDBOX}; removed ${trialJson}`);
+  assert.equal(undoLine({ legacy: 'old_sbx' }, '/w'), `Server sandbox old_sbx was not dropped: drop it by hand; removed ${trialJson}`);
+  assert.equal(undoLine({ dropped: null }, '/w'), 'No trial.json; nothing to drop');
 });

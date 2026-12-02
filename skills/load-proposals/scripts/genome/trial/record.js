@@ -6,7 +6,7 @@ import { parseAlgInvocationId } from './gus.js';
 import { partitionName } from '../genome-build.js';
 
 /** The trial.json contract; bump when its shape changes. */
-export const TRIAL_SCHEMA_VERSION = 3;
+export const TRIAL_SCHEMA_VERSION = 4;
 
 export function trialPaths(workDir) {
   const trialDir = join(workDir, 'trial');
@@ -31,17 +31,19 @@ export function loadedDigests(build, workDir) {
   }));
 }
 
-/** sandbox: { database, template, createdAt }; the top-level `database` always equals sandbox.database. */
+/** sandbox: { container, host, database, templateImage, templateImageRef, createdAt }; templateImage is the image ID. */
 export function newTrialRecord({ genomeBuildSha256, loaded, release, taxonId, image, sandbox, trialDatabases, startedAt }) {
   return {
     schemaVersion: TRIAL_SCHEMA_VERSION, generator: generator(), genomeBuild: { sha256: genomeBuildSha256 }, loaded,
-    image, sandbox, database: sandbox.database, release, taxonId, trialDatabases, startedAt,
+    image, sandbox, release, taxonId, trialDatabases, startedAt,
     steps: [], outputs: {}, findings: [], profile: {}, result: 'incomplete'
   };
 }
 
 const UNREADABLE_NEXT = 'delete trial/trial.json and run trial again';
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const SANDBOX_FIELDS = ['container', 'host', 'database', 'templateImage', 'templateImageRef', 'createdAt'];
+const LEGACY_SCHEMA_VERSION = 3;
 
 /** The first required field the record lacks, or null. */
 function missingField(record) {
@@ -49,8 +51,7 @@ function missingField(record) {
     genomeBuild: isObject(record.genomeBuild) && typeof record.genomeBuild.sha256 === 'string',
     loaded: isObject(record.loaded),
     image: isObject(record.image) && typeof record.image.digest === 'string',
-    sandbox: isObject(record.sandbox) && typeof record.sandbox.database === 'string' && record.sandbox.database === record.database
-      && typeof record.sandbox.template === 'string' && typeof record.sandbox.createdAt === 'string',
+    sandbox: isObject(record.sandbox) && SANDBOX_FIELDS.every((field) => typeof record.sandbox[field] === 'string'),
     release: typeof record.release === 'string',
     taxonId: record.taxonId != null,
     trialDatabases: isObject(record.trialDatabases),
@@ -63,11 +64,26 @@ function missingField(record) {
   return Object.keys(checks).find((field) => !checks[field]) ?? null;
 }
 
+/** The server database a schema 3 record (sandboxes on a database server) names, or null for any other record or none. */
+export function legacyDatabase(path) {
+  if (!existsSync(path)) return null;
+  let record;
+  try {
+    record = JSON.parse(readFileSync(path, 'utf-8'));
+  } catch {
+    return null;
+  }
+  const database = record?.schemaVersion === LEGACY_SCHEMA_VERSION ? record.sandbox?.database : null;
+  return typeof database === 'string' ? database : null;
+}
+
 export function readTrialRecord(path) {
   if (!existsSync(path)) return null;
   const record = readJson(path, 'trial', UNREADABLE_NEXT);
   if (record?.schemaVersion < TRIAL_SCHEMA_VERSION) {
-    throw new PipelineError('trial', path, `has schemaVersion ${record.schemaVersion}: written by an older trial`, UNREADABLE_NEXT);
+    const server = legacyDatabase(path);
+    throw new PipelineError('trial', path, `has schemaVersion ${record.schemaVersion}: written by an older trial`,
+      server ? `drop the server database ${server} by hand, then delete trial/trial.json and run trial again` : UNREADABLE_NEXT);
   }
   if (record?.schemaVersion !== TRIAL_SCHEMA_VERSION) {
     throw new PipelineError('trial', path, `has schemaVersion ${record?.schemaVersion}, not ${TRIAL_SCHEMA_VERSION}`,

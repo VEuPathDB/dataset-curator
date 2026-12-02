@@ -39,7 +39,7 @@ test('readPreprocessed refuses a missing record, naming the file and the step th
 test('readPreprocessed refuses an unknown schema version and an incomplete fetch record', () => {
   for (const [file, message] of [
     ['genome-build.json', /has schemaVersion 9, not 1/],
-    ['trial/trial.json', /has schemaVersion 9, not 3/],
+    ['trial/trial.json', /has schemaVersion 9, not 4/],
     ['functional.json', /has schemaVersion 9, not 1/]
   ]) {
     const workArea = genomeWorkArea();

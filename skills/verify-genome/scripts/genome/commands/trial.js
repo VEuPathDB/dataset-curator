@@ -1,9 +1,10 @@
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, rmSync, statSync, writeSync } from 'node:fs';
-import { userInfo } from 'node:os';
+import { hostname, userInfo } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import {
-  dropSandbox, ensureSandbox, listSandboxes, openSandboxEnv, sandboxGusConfigPath, sandboxName, writeSandboxGusConfig
+  connectSandbox, dropSandbox, ensureSandbox, listSandboxes, openSandboxEnv, sandboxName, templateImageInfo
 } from '../../lib/sandbox-db.js';
+import { removeSandboxFiles, sandboxFiles } from '../../lib/sandbox-files.js';
 import { defaultExec } from '../../lib/tools/exec.js';
 import { workAreaContext } from '../../lib/validation-workspace.js';
 import { BUILD_FILES } from '../record.js';
@@ -15,7 +16,8 @@ import {
   profileFindings, profileSource, qaFindings, releasesSql, snapshot, sqlList, sqlString, TABLES_PROBE, transcriptsSql
 } from '../trial/qa.js';
 import {
-  committedFailure, isDone, loadedDigests, newTrialRecord, readTrialRecord, recoverInvocationIds, saveTrialRecord, staleProblem, trialPaths
+  committedFailure, isDone, legacyDatabase, loadedDigests, newTrialRecord, readTrialRecord, recoverInvocationIds, saveTrialRecord, staleProblem,
+  trialPaths
 } from '../trial/record.js';
 import {
   ISF_KINDS, isfFiles, isfMapIn, planSteps, releaseVersion, stepKey, TRANSCRIPT_IDS, TRANSCRIPT_INFO, trialDatabaseName
@@ -123,14 +125,14 @@ export function checkImageMap(image, gusHome, build, { exec }) {
   }
 }
 
-export const contextOf = ({ workDir, image, gusConfig, user }, gusHome) =>
-  ({ workDir: resolve(workDir), image, gusHome, gusConfig: resolve(gusConfig), user });
+export const contextOf = ({ workDir, image, gusConfig, serviceFile, user }, gusHome) =>
+  ({ workDir: resolve(workDir), image, gusHome, gusConfig: resolve(gusConfig), serviceFile: resolve(serviceFile), user });
 
 export function currentDatabase(ctx, expected, { exec }) {
   const database = selectRows(ctx, DATABASE_SQL, { exec, mounted: true })[0]?.name ?? null;
   if (database !== expected) {
-    throw new PipelineError('trial', ctx.gusConfig, `names database ${database}, not the sandbox ${expected}`,
-      'check the dbiDsn of "sandbox.gusConfig" in env.json, then run trial again');
+    throw new PipelineError('trial', ctx.serviceFile, `names database ${database}, not the sandbox database ${expected}`,
+      'check the org.veupathdb.isf-template.database label of "sandbox.templateImage", then run trial --undo and trial again');
   }
   return database;
 }
@@ -139,7 +141,7 @@ export function currentDatabase(ctx, expected, { exec }) {
  * The global rows the trial reads (SO, taxon, genetic code), and, for a fresh trial, no database, release or sequence an earlier load
  * left. A fresh sandbox is a copy of the template, so anything found there came from the template.
  */
-export function preflightReferenceData(ctx, { database, template, accession, taxonId, names, release, fresh, sourceIds = [] }, { exec }) {
+export function preflightReferenceData(ctx, { database, templateImage, accession, taxonId, names, release, fresh, sourceIds = [] }, { exec }) {
   const select = (sql) => selectRows(ctx, sql, { exec, mounted: true });
   if (Number(select(SO_SQL)[0]?.n ?? 0) === 0) {
     throw new PipelineError('trial', database, 'has no SO_RSRC release', 'load the Sequence Ontology (InsertSequenceOntologyOBO), or use a seeded database');
@@ -151,8 +153,8 @@ export function preflightReferenceData(ctx, { database, template, accession, tax
   }
   if (!fresh) return;
   const leftover = select(leftoverDatabasesSql(accession));
-  const dirty = `template ${template} is not clean`;
-  const cleanTemplate = `remove the earlier trial's rows from ${template}, or point "sandbox.template" in env.json at a clean template; then run trial again`;
+  const dirty = `template image ${templateImage} is not clean`;
+  const cleanTemplate = `rebuild ${templateImage} without the earlier trial's rows, or point "sandbox.templateImage" in env.json at a clean template image; then run trial again`;
   if (leftover.length) {
     throw new PipelineError('trial', database, `already has trial database ${leftover.map((r) => r.name).join(', ')}: ${dirty}`, cleanTemplate);
   }
@@ -166,8 +168,8 @@ export function preflightReferenceData(ctx, { database, template, accession, tax
     const holders = [...new Set(taken.map((r) => r.name ?? 'no external database'))].join(', ');
     const sample = taken.slice(0, 3).map((r) => r.source_id).join(', ');
     throw new PipelineError('trial', database,
-      `already has ${taken.length} of this genome's ${sourceIds.length} sequence IDs (${sample}${taken.length > 3 ? ', ...' : ''}) in ${holders}: template ${template} already holds them`,
-      `source_id is unique in dots.nasequenceimp: point "sandbox.template" in env.json at a template without this genome, or remove that load from ${template}`);
+      `already has ${taken.length} of this genome's ${sourceIds.length} sequence IDs (${sample}${taken.length > 3 ? ', ...' : ''}) in ${holders}: template image ${templateImage} already holds them`,
+      `source_id is unique in dots.nasequenceimp: point "sandbox.templateImage" in env.json at a template image without this genome, or rebuild ${templateImage} without that load`);
   }
 }
 
@@ -226,7 +228,7 @@ function processExists(pid) {
 }
 
 function useModelImage(record, ctx, env) {
-  const model = ensureModelImage(ctx, record.sandbox.template, { exec: env.exec, logPath: env.paths.logOf('modelImage') });
+  const model = ensureModelImage(ctx, record.sandbox.database, { exec: env.exec, logPath: env.paths.logOf('modelImage') });
   record.image = { ...record.image, modelTag: model.modelTag, schemaFingerprint: model.schemaFingerprint };
   env.save();
   return { ...ctx, image: model.modelTag };
@@ -420,77 +422,80 @@ const settleRunning = (record) => {
   for (const attempt of record.steps) if (attempt.status === 'running') attempt.status = 'failed';
 };
 
-/** This proposal's sandbox of that name, as the server lists it, or null. */
-function listedSandbox({ sandbox, proposalId, exec }, database) {
-  return asPipelineError('sandbox', SANDBOX_NEXT, () => listSandboxes({ sandbox, allUsers: true, exec }))
-    .find((s) => s.database === database && s.proposalId === proposalId) ?? null;
+/** This proposal's sandbox container of that name, as Docker lists it, or null. */
+function listedSandbox({ proposalId, exec }, container) {
+  return asPipelineError('sandbox', SANDBOX_NEXT, () => listSandboxes({ allUsers: true, exec }))
+    .find((s) => s.container === container && s.proposalId === proposalId) ?? null;
 }
 
 /**
- * Why the previous trial cannot be resumed, or null when it can: unfinished, current, no committed failure, same image and template,
- * and the very sandbox it loaded into; a sandbox recreated under the same name since holds none of its rows.
+ * Why the previous trial cannot be resumed, or, when it can (unfinished, current, no committed failure, same images, this host, and
+ * the very container it loaded into), null with the files of the connected sandbox.
  */
-function restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, info, sandbox, proposalId, exec }) {
-  if (isDone(previous, 'qa')) return 'trial already finished';
+function restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, info, template, sandbox, typeDir, proposalId, host, exec, sleep }) {
+  const restart = (reason) => ({ reason, files: null });
+  if (isDone(previous, 'qa')) return restart('trial already finished');
   const stale = staleProblem(previous, { genomeBuildSha256, loaded, taxonId });
-  if (stale) return stale;
+  if (stale) return restart(stale);
   recoverInvocationIds(previous, workDir);
   const failed = committedFailure(previous);
-  if (failed) return `${failed.key} failed after loading rows (AlgInvocationId ${failed.algInvocationId ?? 'not logged'})`;
-  if (info.id !== previous.image.digest) return `image ${sandbox.image} is ${info.id}, not ${previous.image.digest} the trial started with`;
-  if (previous.sandbox.template !== sandbox.template) return `template changed from ${previous.sandbox.template} to ${sandbox.template}`;
-  const { database, createdAt } = previous.sandbox;
-  if (previous.steps.length === 0) return `no step ran in ${database}; starting from a fresh copy of ${sandbox.template}`;
-  const listed = listedSandbox({ sandbox, proposalId, exec }, database);
-  if (!listed) return `sandbox ${database} no longer exists`;
-  if (listed.createdAt !== createdAt) return `sandbox ${database} was created again at ${listed.createdAt}; the trial loaded into the one created at ${createdAt}`;
-  return null;
+  if (failed) return restart(`${failed.key} failed after loading rows (AlgInvocationId ${failed.algInvocationId ?? 'not logged'})`);
+  if (info.id !== previous.image.digest) return restart(`image ${sandbox.image} is ${info.id}, not ${previous.image.digest} the trial started with`);
+  const { container, createdAt } = previous.sandbox;
+  if (previous.sandbox.templateImage !== template.id) return restart(`template image changed from ${previous.sandbox.templateImage} to ${template.id}`);
+  if (previous.sandbox.host !== host) return restart(`sandbox ${container} is on host ${previous.sandbox.host}, not this one`);
+  if (previous.steps.length === 0) return restart(`no step ran in ${container}; starting from a fresh container`);
+  const listed = listedSandbox({ proposalId, exec }, container);
+  if (!listed) return restart(`sandbox ${container} no longer exists`);
+  if (listed.createdAt !== createdAt) return restart(`sandbox ${container} was created again at ${listed.createdAt}; the trial loaded into the one created at ${createdAt}`);
+  const connected = asPipelineError('sandbox', SANDBOX_NEXT, () => connectSandbox({ typeDir, proposalId, container, exec, sleep }));
+  if (connected.missing === 'container') return restart(`sandbox ${container} no longer exists`);
+  if (connected.missing === 'serviceFile') return restart(`${sandboxFiles(typeDir, proposalId).serviceFile} is missing; the sandbox password cannot be recovered`);
+  return { reason: null, files: connected.files };
 }
 
-/** A restart by another user makes a sandbox of another name; the earlier one, still this proposal's, is dropped rather than orphaned. */
-function dropEarlierSandbox(previous, { sandbox, proposalId, sandboxUser, exec }) {
-  const { database } = previous.sandbox;
+/** A restart by another user makes a container of another name; the earlier one on this host, still this proposal's, is removed rather than orphaned. */
+function removeEarlierSandbox(previous, { proposalId, sandboxUser, host, exec }) {
+  const { container } = previous.sandbox;
   const ours = asPipelineError('sandbox', SANDBOX_NEXT, () => sandboxName(sandboxUser, proposalId));
-  if (database === ours || !listedSandbox({ sandbox, proposalId, exec }, database)) return null;
-  asPipelineError('sandbox', `drop ${database} by hand once nothing uses it, then run trial again`,
-    () => dropSandbox({ sandbox, database, proposalId, exec }));
-  return database;
+  if (container === ours || previous.sandbox.host !== host) return null;
+  const result = asPipelineError('sandbox', `remove ${container} with sandbox.js drop ${proposalId}, then run trial again`,
+    () => dropSandbox({ container, proposalId, exec }));
+  return result === 'removed' ? container : null;
 }
 
-/** The resumed sandbox may have been made by another user, so its gus.config is rewritten for the name the record holds. */
-function resumeGusConfig({ typeDir, proposalId, sandbox }, database) {
-  const path = sandboxGusConfigPath(typeDir, proposalId);
-  asPipelineError(sandbox.gusConfig, FIX_ENV, () => writeSandboxGusConfig(sandbox.gusConfig, path, database));
-  return path;
-}
-
-/** A fresh record is saved as soon as its sandbox exists, so whatever fails next, trial --undo and disposal can still find the sandbox. */
-function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser }, { build, genomeBuildSha256, paths, where }) {
+/** A fresh record is saved as soon as its container exists, so whatever fails next, trial --undo and disposal can still find it. */
+function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser, host, newPassword, sleep }, { build, genomeBuildSha256, paths, where }) {
   const { typeDir, proposalId, sandbox } = where;
   const loaded = loadedDigests(build, workDir);
   const previous = readTrialRecord(paths.trialJson);
   if (previous) assertNoRunningContainers(previous, exec);
   const info = imageInfo(sandbox.image, { exec });
   checkImageMap(sandbox.image, info.gusHome, build, { exec });
-  let restarted = previous ? restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, info, sandbox, proposalId, exec }) : null;
+  const template = asPipelineError(join(typeDir, 'env.json'), FIX_ENV, () => templateImageInfo(sandbox.templateImage, { exec }));
+  const resume = previous
+    ? restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, info, template, sandbox, typeDir, proposalId, host, exec, sleep })
+    : null;
+  let restarted = resume?.reason ?? null;
   const resuming = previous !== null && restarted === null;
   const startedAt = now();
   let record;
-  let gusConfig;
+  let files;
   if (resuming) {
     settleRunning(previous);
     record = previous;
-    gusConfig = resumeGusConfig(where, record.sandbox.database);
+    files = resume.files;
   } else {
-    const dropped = previous ? dropEarlierSandbox(previous, { sandbox, proposalId, sandboxUser, exec }) : null;
-    if (dropped) restarted = `${restarted}; dropped the earlier sandbox ${dropped}`;
+    const removed = previous ? removeEarlierSandbox(previous, { proposalId, sandboxUser, host, exec }) : null;
+    if (removed) restarted = `${restarted}; removed the earlier sandbox ${removed}`;
     const made = asPipelineError('sandbox', SANDBOX_NEXT, () => ensureSandbox({
-      typeDir, sandbox, proposalId, fresh: true, user: sandboxUser, exec, now: () => startedAt.toISOString()
+      typeDir, sandbox, proposalId, user: sandboxUser, host, exec, now: () => startedAt.toISOString(), newPassword, sleep
     }));
-    gusConfig = made.gusConfig;
+    files = made.files;
+    const { container, database, templateImage, templateImageRef, createdAt } = made;
     record = newTrialRecord({
       genomeBuildSha256, loaded, taxonId, release: releaseVersion(startedAt), startedAt: startedAt.toISOString(),
-      sandbox: { database: made.database, template: made.template, createdAt: made.createdAt },
+      sandbox: { container, host: made.host, database, templateImage, templateImageRef, createdAt },
       trialDatabases: Object.fromEntries(build.partitions.map((part) => [partitionName(part), trialDatabaseName(build.accession, part)])),
       image: {
         name: sandbox.image, digest: info.id, apiCommonDataCommit: readImageFile(sandbox.image, `${info.gusHome}/APICOMMONDATA_COMMIT`, { exec })?.trim() ?? null,
@@ -499,18 +504,20 @@ function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser }, { bui
     });
     saveTrialRecord(paths.trialJson, record);
   }
-  const ctx = contextOf({ workDir, image: sandbox.image, gusConfig, user }, info.gusHome);
+  const ctx = contextOf({ workDir, image: sandbox.image, gusConfig: files.gusConfig, serviceFile: files.serviceFile, user }, info.gusHome);
   currentDatabase(ctx, record.sandbox.database, { exec });
   preflightReferenceData(ctx, {
-    database: record.sandbox.database, template: record.sandbox.template, accession: build.accession, taxonId,
+    database: record.sandbox.database, templateImage: record.sandbox.templateImageRef, accession: build.accession, taxonId,
     names: Object.values(record.trialDatabases), release: record.release, fresh: !resuming, sourceIds: resuming ? [] : fastaSourceIds(build, workDir)
   }, { exec });
-  return { record, ctx, restarted };
+  return { record, ctx, restarted, connect: { container: record.sandbox.container, serviceFile: files.serviceFile } };
 }
 
-/** Loads into this proposal's sandbox: resumed when it can be, otherwise a fresh copy of the template with `restarted` saying why. */
+/** Loads into this proposal's sandbox container: resumed when it can be, otherwise a fresh one with `restarted` saying why. */
 export async function runTrial(options) {
-  const { workDir, taxonId, exec = defaultExec, now = () => new Date(), user = hostUser(), sandboxUser = userInfo().username } = options;
+  const {
+    workDir, taxonId, exec = defaultExec, now = () => new Date(), user = hostUser(), sandboxUser = userInfo().username, host = hostname(), newPassword, sleep
+  } = options;
   checkTrialOptions({ taxonId });
   const where = proposalOf(workDir);
   const sandbox = sandboxOf(where);
@@ -521,14 +528,15 @@ export async function runTrial(options) {
   const env = { exec, now, workDir, paths, interrupted: null, save: () => saveTrialRecord(paths.trialJson, record) };
   const stopWatching = watchInterrupts(env);
   try {
-    const started = startOrResume({ workDir, taxonId, exec, now, user, sandboxUser }, { build, genomeBuildSha256, paths, where: { ...where, sandbox } });
+    const started = startOrResume({ workDir, taxonId, exec, now, user, sandboxUser, host, newPassword, sleep },
+      { build, genomeBuildSha256, paths, where: { ...where, sandbox } });
     record = started.record;
     const modelCtx = useModelImage(record, started.ctx, env);
     runForward(record, build, modelCtx, env);
     checkInterrupted(env);
     runQa(record, build, modelCtx, env);
     checkInterrupted(env);
-    return { record, restarted: started.restarted };
+    return { record, restarted: started.restarted, connect: started.connect };
   } finally {
     stopWatching();
     release();
@@ -551,22 +559,36 @@ function checkInterrupted(env) {
   throw Object.assign(new PipelineError('trial', env.paths.trialJson, `was interrupted by ${env.interrupted}`, RESUME), { exitCode: 130 });
 }
 
-/** `trial --undo`: drops the sandbox the record names and forgets the trial. */
-export async function dropTrial({ workDir, exec = defaultExec }) {
-  const where = proposalOf(workDir);
+/**
+ * `trial --undo`: removes the container the record names and forgets the trial. A schema 3 record names a server database, which is
+ * left for the loader to drop by hand.
+ */
+export async function dropTrial({ workDir, exec = defaultExec, host = hostname() }) {
+  const { typeDir, proposalId } = proposalOf(workDir);
   const paths = trialPaths(workDir);
   const release = acquireTrialLock(paths);
+  const forget = () => {
+    rmSync(paths.trialJson, { force: true });
+    removeSandboxFiles(typeDir, proposalId);
+  };
   try {
+    const legacy = legacyDatabase(paths.trialJson);
+    if (legacy) {
+      forget();
+      return { legacy };
+    }
     const record = readTrialRecord(paths.trialJson);
     if (!record) return { dropped: null };
     assertNoRunningContainers(record, exec);
-    const sandbox = sandboxOf(where);
-    const { database } = record.sandbox;
-    asPipelineError('sandbox', `drop ${database} by hand once nothing uses it, then delete trial/trial.json`,
-      () => dropSandbox({ sandbox, database, proposalId: where.proposalId, exec }));
-    rmSync(paths.trialJson, { force: true });
-    rmSync(sandboxGusConfigPath(where.typeDir, where.proposalId), { force: true });
-    return { dropped: database };
+    const { container, host: recordedHost } = record.sandbox;
+    if (recordedHost !== host) {
+      throw new PipelineError('trial', paths.trialJson, `sandbox ${container} is on host ${recordedHost}`,
+        `run trial --undo on ${recordedHost}, or drop it there with sandbox.js drop`);
+    }
+    asPipelineError('sandbox', `remove ${container} with sandbox.js drop ${proposalId}, then delete trial/trial.json`,
+      () => dropSandbox({ container, proposalId, exec }));
+    forget();
+    return { dropped: container };
   } finally {
     release();
   }
