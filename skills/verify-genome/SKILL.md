@@ -33,6 +33,11 @@ that the `gus.config` login is a member of, for a login without `CREATEDB`;
 sandboxes are then created and dropped as that role. Never read the
 `gus.config`.
 
+The data loader builds the template image with
+`scripts/isf-template/buildIsfTemplateImage.bash`; Claude never runs it. It
+restores the dump through `scripts/isf-template/filterRestoreList.js`, which
+applies the reviewed rules in `restore-filter.json`.
+
 The proposal's work area is
 `<root>/annotated-genome-validation/proposals/<PROPOSAL>/preprocess/`; below
 it is `<work>`. Every `genome-pipeline.js` command takes it as `--workDir`.

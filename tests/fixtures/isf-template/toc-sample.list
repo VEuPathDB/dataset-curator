@@ -1,0 +1,49 @@
+;
+; Archive created at 2026-12-02 18:24:37 UTC
+;     dbname: unidb_rebuild02_isftest
+;     Format: DIRECTORY
+;
+; Selected TOC Entries:
+;
+16; 2615 8742234 SCHEMA - apidb gus_w
+10122; 0 0 ACL - SCHEMA apidb gus_w
+19; 2615 8742240 SCHEMA - chebi gus_w
+10124; 0 0 ACL - SCHEMA chebi gus_w
+10130; 0 0 ACL - SCHEMA public pg_database_owner
+3; 3079 8745718 EXTENSION - postgres_fdw 
+10137; 0 0 COMMENT - EXTENSION postgres_fdw 
+1232; 1255 8743117 FUNCTION apidb compute_end(numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric) gus_w
+4857; 1417 8745770 SERVER - reflow_manager mnural
+10139; 0 0 USER MAPPING - USER MAPPING apidbtuning SERVER reflow_manager mnural
+10140; 0 0 USER MAPPING - USER MAPPING someone SERVER reflow_manager mnural
+10141; 0 0 USER MAPPING - USER MAPPING someone2 SERVER reflow_manager mnural
+10146; 0 0 USER MAPPING - USER MAPPING gus_r SERVER reflow_manager mnural
+10147; 0 0 USER MAPPING - USER MAPPING gus_w SERVER reflow_manager mnural
+10149; 0 0 USER MAPPING - USER MAPPING mnural SERVER reflow_manager mnural
+917; 1259 8743079 TABLE apidb aasequenceattribute gus_w
+1005; 1259 8744153 TABLE apidb whostandards gus_w
+10322; 0 0 ACL apidb TABLE whostandards gus_w
+1121; 1259 8745808 FOREIGN TABLE apidb workflow mnural
+10324; 0 0 ACL apidb TABLE workflow mnural
+1122; 1259 8745812 FOREIGN TABLE apidb workflowstep mnural
+10325; 0 0 ACL apidb TABLE workflowstep mnural
+1123; 1259 8745816 FOREIGN TABLE apidb workflowstepalginvocation mnural
+10326; 0 0 ACL apidb TABLE workflowstepalginvocation mnural
+1124; 1259 8745821 FOREIGN TABLE apidb workflowstepdependency mnural
+10327; 0 0 ACL apidb TABLE workflowstepdependency mnural
+1125; 1259 8745825 FOREIGN TABLE apidb workflowstepparamvalue mnural
+10328; 0 0 ACL apidb TABLE workflowstepparamvalue mnural
+853; 1259 8742241 TABLE chebi compounds gus_w
+10331; 0 0 ACL chebi TABLE compounds gus_w
+857; 1259 8742310 TABLE chebi names gus_w
+251; 1259 8732612 TABLE core userinfo gus_w
+553; 1259 8738475 TABLE sres taxon gus_w
+9830; 0 8742241 TABLE DATA chebi compounds gus_w
+9834; 0 8742310 TABLE DATA chebi names gus_w
+9308; 0 8732612 TABLE DATA core userinfo gus_w
+9531; 0 8738475 TABLE DATA sres taxon gus_w
+10789; 0 0 SEQUENCE SET apidb aasequenceattribute_sq gus_w
+7367; 2606 8742252 CONSTRAINT chebi compounds compounds_pkey gus_w
+8585; 2606 8742325 FK CONSTRAINT chebi names names_compound_id_fkey gus_w
+4858; 826 8742236 DEFAULT ACL apidbtuning DEFAULT PRIVILEGES FOR TABLES apidbtuning
+4859; 826 8742239 DEFAULT ACL webready DEFAULT PRIVILEGES FOR TABLES gus_w

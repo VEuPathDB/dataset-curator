@@ -1,0 +1,12 @@
+{
+  "exclude": [
+    { "type": "SERVER", "schema": "-", "name": "reflow_manager", "reason": "foreign data wrapper; ISF does not use it" },
+    { "type": "USER MAPPING", "schema": "*", "name": "*", "reason": "names personal roles not in the image, and could carry passwords; never shipped" },
+    { "type": "FOREIGN TABLE", "schema": "apidb", "name": "workflow*", "reason": "depends on the reflow_manager server" },
+    { "type": "ACL", "schema": "apidb", "name": "* workflow*", "reason": "grants on the excluded foreign tables" },
+    { "type": "TABLE DATA", "schema": "chebi", "name": "*", "reason": "2.9 GB the trial does not touch; the schema stays" }
+  ],
+  "roles": { "owners": ["mnural", "apidbtuning", "gus_r", "gus_w"], "grantees": ["gus_r", "gus_w", "apidbtuning"] },
+  "nonEmpty": ["sres.taxon", "sres.ontologyterm", "sres.ontologyrelationship", "sres.geneticcode",
+    "core.userinfo", "core.groupinfo", "core.projectinfo", "core.usergroup", "core.userproject", "core.databaseinfo", "core.tableinfo"]
+}
