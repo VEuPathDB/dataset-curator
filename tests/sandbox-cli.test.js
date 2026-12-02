@@ -116,6 +116,23 @@ describe('sandbox.js command line', () => {
     assert.match(r.stderr, /no-such-type/);
   });
 
+  it('refuses a root without the type directory before calling docker, for list and drop', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sbx-cli-root-'));
+    const noDocker = mkdtempSync(join(tmpdir(), 'sbx-cli-path-'));
+    const env = { ...process.env, PATH: noDocker };
+    for (const command of [['list'], ['drop', 'P']]) {
+      const r = spawnSync(process.execPath, [script, '--workspace', root, '--type', 'genome-assembly', ...command], { encoding: 'utf8', env });
+      assert.equal(r.status, 1);
+      assert.equal(r.stderr.trim(), `Error: ${join(root, 'annotated-genome-validation')} does not exist; check --workspace`);
+    }
+  });
+
+  it('refuses a type without sandboxes', () => {
+    const r = run('--workspace', tmpdir(), '--type', 'bulk-rnaseq', 'list');
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr.trim(), 'Error: bulk-rnaseq has no sandboxes');
+  });
+
   it('rejects a bad proposal id before reading the workspace', () => {
     const r = run('--workspace', tmpdir(), '--type', 'genome-assembly', 'drop', '../x');
     assert.equal(r.status, 1);

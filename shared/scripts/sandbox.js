@@ -12,6 +12,7 @@ import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { listSandboxes, disposeSandbox } from './lib/sandbox-db.js';
+import { hasSandbox } from './dataset-types/meta.js';
 import { typeDirOf, workAreaOf, badProposalId } from './lib/validation-workspace.js';
 
 const USAGE = `Usage: node sandbox.js --workspace <root> --type <datasetType> [--all-users] list
@@ -51,7 +52,10 @@ function main() {
   if (command === 'drop') assertPlainProposalId(proposalId);
   const t = typeDirOf(values.workspace, values.type);
   if (t.error) throw new Error(t.error);
+  if (!hasSandbox(values.type)) throw new Error(`${values.type} has no sandboxes`);
   const { typeDir } = t;
+  // A wrong root would make every sandbox look orphaned, and drop would remove a live proposal's.
+  if (!existsSync(typeDir)) throw new Error(`${typeDir} does not exist; check --workspace`);
   const allUsers = values['all-users'];
   if (command === 'list') {
     for (const s of listWithStatus({ typeDir, allUsers })) {

@@ -74,6 +74,8 @@ test('recorded names the container trial.json records, or a legacy record\'s dat
   assert.equal(recorded(null), null);
   assert.equal(recorded({}), null);
   assert.equal(recorded({ schemaVersion: 4 }), null);
+  assert.equal(recorded({ schemaVersion: 4, sandbox: { container: CONTAINER } }), null);
+  assert.equal(recorded({ schemaVersion: 4, sandbox: { container: CONTAINER, host: 7 } }), null);
 });
 
 test('drop removes the recorded container and the proposal\'s sandbox/ files, and says whether it was there', async () => {
@@ -127,12 +129,14 @@ test('drop defaults host to this machine\'s', async () => {
   assert.deepEqual(await disposal.drop('genome-assembly'), { container: CONTAINER, result: 'removed' });
 });
 
-test('drop with nothing recorded names the record it looked for and runs nothing', async () => {
+test('drop with nothing recorded, or a container without a host, names the record it looked for and runs nothing', async () => {
   const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
-  const calls = [];
-  const disposal = sandboxDisposal({ root: genomeWorkspace(null), proposalId: 'P', exec: (...a) => calls.push(a) });
-  assert.deepEqual(await disposal.drop('genome-assembly'), { database: null, result: 'unrecorded', recordPath: disposal.recordPath('genome-assembly') });
-  assert.deepEqual(calls, []);
+  for (const trial of [null, { schemaVersion: 4, sandbox: { container: CONTAINER } }]) {
+    const calls = [];
+    const disposal = sandboxDisposal({ root: genomeWorkspace(trial), proposalId: 'P', exec: (...a) => calls.push(a) });
+    assert.deepEqual(await disposal.drop('genome-assembly'), { database: null, result: 'unrecorded', recordPath: disposal.recordPath('genome-assembly') });
+    assert.deepEqual(calls, []);
+  }
 });
 
 test('drop refuses while a trial holds trial/.lock, and runs nothing', async () => {
@@ -173,7 +177,7 @@ test('describeSandboxDrop says what happened, honestly', async () => {
   assert.deepEqual(describeSandboxDrop({ container: CONTAINER, result: 'removed' }), { line: `Removed sandbox: ${CONTAINER}` });
   assert.deepEqual(describeSandboxDrop({ container: CONTAINER, result: 'absent' }), { line: `Sandbox ${CONTAINER} was already gone` });
   assert.deepEqual(describeSandboxDrop({ container: CONTAINER, host: 'h2', result: 'elsewhere' }),
-    { note: `sandbox ${CONTAINER} is on host h2; drop it there with sandbox.js drop` });
+    { note: `sandbox ${CONTAINER} is on host h2; run trial --undo on h2, or drop it there with sandbox.js drop` });
   assert.deepEqual(describeSandboxDrop({ database: SANDBOX_DB, result: 'legacy' }), { note: `server sandbox ${SANDBOX_DB} was not dropped: drop it by hand` });
   assert.deepEqual(describeSandboxDrop({ database: null, result: 'legacy' }), { note: 'no server sandbox recorded; nothing dropped' });
   assert.deepEqual(describeSandboxDrop({ database: null, result: 'unrecorded', recordPath: '/w/trial/trial.json' }), { note: 'no trial record at /w/trial/trial.json; no sandbox dropped' });

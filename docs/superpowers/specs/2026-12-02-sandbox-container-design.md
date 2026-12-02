@@ -402,7 +402,7 @@ is not this one:
 
 - `trial` restarts, with `Restarted: sandbox <s> is on host <h>`;
 - `mark-ready`, `request-revision` and `trial --undo` remove nothing. They
-  report `sandbox <s> is on host <h>; drop it there with sandbox.js drop`
+  report `sandbox <s> is on host <h>; run trial --undo on <h>, or drop it there with sandbox.js drop`
   instead of "already gone".
 
 ### Skill text

@@ -34,7 +34,8 @@ function recordedSandbox(file) {
     return { legacy: true, database: typeof database === 'string' ? database : null };
   }
   const container = record.sandbox?.container;
-  return typeof container === 'string' ? { container, host: record.sandbox.host } : null;
+  const host = record.sandbox?.host;
+  return typeof container === 'string' && typeof host === 'string' ? { container, host } : null;
 }
 
 /**
@@ -83,7 +84,7 @@ export function describeSandboxDrop(drop) {
   if (!drop) return null;
   if (drop.result === 'removed') return { line: `Removed sandbox: ${drop.container}` };
   if (drop.result === 'absent') return { line: `Sandbox ${drop.container} was already gone` };
-  if (drop.result === 'elsewhere') return { note: `sandbox ${drop.container} is on host ${drop.host}; drop it there with sandbox.js drop` };
+  if (drop.result === 'elsewhere') return { note: `sandbox ${drop.container} is on host ${drop.host}; run trial --undo on ${drop.host}, or drop it there with sandbox.js drop` };
   if (drop.result === 'legacy') {
     return { note: drop.database ? `server sandbox ${drop.database} was not dropped: drop it by hand` : 'no server sandbox recorded; nothing dropped' };
   }
