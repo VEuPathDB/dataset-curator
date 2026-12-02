@@ -201,6 +201,59 @@ in `.gitattributes`). They change in these ways:
 - The login role is its own role (build arg `LOGIN_ROLE`, recorded in the
   `login` label). It is never `gus_r` or `gus_w` themselves, and the build
   refuses those names. (Claude's call.)
+- `PGDATA` (`/pgdata`) is created as root and chowned to `postgres` before
+  `USER postgres`. The official image's default data path is a `VOLUME`, so
+  data placed there would be thrown away when the container runs.
+- `pg_dump` and `pg_restore` come from the same `postgres:<major>.<minor>`
+  image as the template, never from the host. This host has 16.15 against a
+  18.4 server.
+
+### What the image restores
+
+A full `pg_dump -Fd` of `unidb_rebuild02_isftest` (641 MB on disk, 11 GB
+restored) holds entries that must not be restored. The dump stays whole. The
+restore uses a filtered table of contents: `pg_restore -l`, then the filter,
+then `pg_restore -L <filtered> --exit-on-error`. A partial restore is never
+accepted.
+
+**The filter is reviewed configuration.** It is a file in
+`isf-template/` (`restore-filter.json`, Claude's name), not greps in a script.
+Each rule matches a TOC entry by its type, schema and name (a glob on the
+name), and carries a one-line reason. A small Node module in the skill
+(`filterRestoreList`) applies it. The build script runs that module on the
+host, before `docker build`, and copies the filtered list into the build
+context. The module is unit-tested against a sample `pg_restore -l` listing.
+It fails if a rule matches nothing, so a renamed object is noticed instead of
+silently restored. The rules at the start:
+
+| Exclude | Why |
+|---|---|
+| `SERVER reflow_manager` | foreign data wrapper; not used by ISF |
+| every `USER MAPPING` | they name about 18 personal roles not in the image, and could carry passwords later. They are never restored or shipped |
+| `FOREIGN TABLE apidb.workflow*` (5) and their `ACL` entries | they depend on the server above |
+| `TABLE DATA chebi.*` | 2.9 GB the trial does not touch. The chebi schema and tables are kept, so constraints and views that refer to them still restore |
+
+**Roles.** The image creates only the roles the remaining entries need: the
+owners `mnural`, `apidbtuning`, `gus_r` and `gus_w`; the grantees `gus_r`,
+`gus_w` and `apidbtuning`; and the login role. The allowed set lives in the
+same configuration file. Before restoring, the build renders the filtered
+list's SQL without data (`pg_restore -L <filtered> --schema-only -f -`) and
+collects every role named in `OWNER TO`, `GRANT … TO` and `REVOKE … FROM`. The
+build fails, naming the role and the entry, if any role is outside the
+allowed set (`PUBLIC` excepted). `--exit-on-error` is the backstop.
+
+**Data the trial reads must be present.** After the restore, the build fails
+if any table in the configuration's `nonEmpty` list has no rows:
+`sres.taxon`, `sres.ontologyterm`, `sres.ontologyrelationship`,
+`sres.geneticcode`, and the `core.*` tables. Which `core.*` tables go in the
+list is decided from the first build: those with rows in the source. The list
+is written out explicitly so that review shows it. (Claude's call; a glob over
+`core.*` would fail on a table that is legitimately empty.)
+
+**Not trimmed yet:** the `dots` data (2 GB, including `dots.aasequenceimp`,
+which the trial seq-scans) and `webready` (0.75 GB). These are candidates only
+once complete trials on several genomes confirm them through
+`pg_stat_user_tables`.
 
 ### After the trial
 
@@ -371,6 +424,7 @@ no real Docker:
   `absent`;
 - orphan listing and `sandbox.js drop`;
 - a sandbox recorded on another host (restart; disposal reports where it is);
+- the restore filter: each rule against a sample `pg_restore -l` listing, a rule that matches nothing, and a role outside the allowed set;
 - the trial lock (held, stale) and a still-running ISF container blocking
   resume and undo;
 - missing image labels, the old env.json keys, a schema-3 record during
