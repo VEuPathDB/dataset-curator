@@ -23,16 +23,37 @@ if [[ $login_role == gus_r || $login_role == gus_w ]]; then
   exit 1
 fi
 [[ $login_role =~ ^[a-z_][a-z0-9_]*$ ]] || { echo "login role must be a plain lower-case identifier: $login_role" >&2; exit 1; }
+[[ -n $gus_user ]] || { echo "gus user must not be empty (gus.config userName; a login in core.userinfo)" >&2; exit 1; }
+[[ -n $project ]] || { echo "project must not be empty (gus.config project; a name in core.projectinfo)" >&2; exit 1; }
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-work=$PWD
-if [[ $here == "$work" || $here == "$work"/* ]]; then
-  echo "run this from a work directory outside the repository, not $work: the dump is hundreds of MB" >&2
-  exit 1
-fi
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+work=$(pwd -P)
+repo_top=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)
+if [[ -n $repo_top ]]; then repo_top=$(cd "$repo_top" && pwd -P); fi
+for guarded in "$here" "$repo_top"; do
+  if [[ -n $guarded && ( $work == "$guarded" || $work == "$guarded"/* ) ]]; then
+    echo "run this from a work directory outside the repository, not $work: the dump is hundreds of MB" >&2
+    exit 1
+  fi
+done
 dump_dir=$work/dump
 config=$here/restore-filter.json
 filter=$here/filterRestoreList.js
+
+node "$filter" build-args "$config" > "$work/build-args.env"
+roles=$(sed -n 's/^ROLES=//p' "$work/build-args.env")
+non_empty=$(sed -n 's/^NON_EMPTY=//p' "$work/build-args.env")
+for role in $roles; do
+  if [[ $role == "$login_role" ]]; then
+    echo "login role $login_role is one of the roles the image creates from restore-filter.json ($roles); pick another" >&2
+    exit 1
+  fi
+done
+
+if [[ $refresh == false && -f $dump_dir/toc.dat && ! -f $dump_dir/DUMPED_AT ]]; then
+  echo "$dump_dir has no DUMPED_AT; write its dump date (YYYYMMDD) there, or rerun with --refresh" >&2
+  exit 1
+fi
 
 if [[ $refresh == true || ! -f $dump_dir/toc.dat ]]; then
   export PGUSER=${PGUSER:-${USER:-}}
@@ -74,10 +95,6 @@ node "$filter" filter "$work/toc.list" "$config" > "$work/filtered.list"
 docker run --rm -v "$dump_dir:/dump:ro" -v "$work/filtered.list:/filtered.list:ro" "$PG_IMAGE" \
   pg_restore -L /filtered.list --schema-only -f - /dump > "$work/schema.sql"
 node "$filter" roles "$work/schema.sql" "$config"
-
-node "$filter" build-args "$config" > "$work/build-args.env"
-roles=$(sed -n 's/^ROLES=//p' "$work/build-args.env")
-non_empty=$(sed -n 's/^NON_EMPTY=//p' "$work/build-args.env")
 
 # The context is the work directory; only the dump and the filtered list may enter it.
 printf '%s\n' '*' '!dump' '!filtered.list' > "$work/.dockerignore"

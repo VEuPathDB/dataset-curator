@@ -7,6 +7,8 @@ ARG TEMPLATE_DB
 ARG LOGIN_ROLE
 ARG ROLES
 ARG NON_EMPTY
+ARG GUS_USER
+ARG PROJECT
 ENV PGDATA=/pgdata
 USER root
 RUN mkdir /pgdata && chown postgres:postgres /pgdata
@@ -15,12 +17,13 @@ COPY --chown=postgres:postgres dump/ /dump/
 COPY --chown=postgres:postgres filtered.list /filtered.list
 RUN set -eu \
  && case "$LOGIN_ROLE" in ''|gus_r|gus_w) echo "LOGIN_ROLE must be a role of its own, not '$LOGIN_ROLE'" >&2; exit 1;; esac \
- && if [ -z "$TEMPLATE_DB" ] || [ -z "$ROLES" ] || [ -z "$NON_EMPTY" ]; then echo "TEMPLATE_DB, ROLES and NON_EMPTY are required" >&2; exit 1; fi \
+ && if [ -z "$TEMPLATE_DB" ] || [ -z "$ROLES" ] || [ -z "$NON_EMPTY" ] || [ -z "$GUS_USER" ] || [ -z "$PROJECT" ]; then \
+      echo "TEMPLATE_DB, ROLES, NON_EMPTY, GUS_USER and PROJECT are required" >&2; exit 1; fi \
  && initdb --auth-local=trust --auth-host=scram-sha-256 \
  && echo "shared_preload_libraries = 'pg_stat_statements'" >> "$PGDATA/postgresql.conf" \
  && echo "listen_addresses = '*'" >> "$PGDATA/postgresql.conf" \
  && echo "host all all all scram-sha-256" >> "$PGDATA/pg_hba.conf" \
- && pg_ctl start -w -o "-c listen_addresses='' -c maintenance_work_mem=1GB -c max_wal_size=8GB" \
+ && pg_ctl start -w -o "-c listen_addresses='' -c maintenance_work_mem=1GB -c max_wal_size=8GB -c pg_stat_statements.save=off" \
  && for role in $ROLES; do echo 'create role :"r";' | psql -v ON_ERROR_STOP=1 -v r="$role" || exit 1; done \
  && echo 'create role :"r" login createdb in role gus_r, gus_w;' | psql -v ON_ERROR_STOP=1 -v r="$LOGIN_ROLE" \
  && createdb "$TEMPLATE_DB" \
@@ -34,6 +37,10 @@ RUN set -eu \
       [ "$has" = t ] || empty="$empty $t"; \
     done \
  && if [ -n "$empty" ]; then echo "tables the trial needs are empty:$empty" >&2; exit 1; fi \
+ && users=$(echo "SELECT count(*) FROM core.userinfo WHERE login = :'u'" | psql -tA -v ON_ERROR_STOP=1 -d "$TEMPLATE_DB" -v u="$GUS_USER") \
+ && if [ "$users" = 0 ]; then echo "core.userinfo has no row with login = '$GUS_USER' (GUS_USER)" >&2; exit 1; fi \
+ && projects=$(echo "SELECT count(*) FROM core.projectinfo WHERE name = :'p'" | psql -tA -v ON_ERROR_STOP=1 -d "$TEMPLATE_DB" -v p="$PROJECT") \
+ && if [ "$projects" = 0 ]; then echo "core.projectinfo has no row with name = '$PROJECT' (PROJECT)" >&2; exit 1; fi \
  && psql -v ON_ERROR_STOP=1 -c "alter database \"$TEMPLATE_DB\" is_template true" \
  && pg_ctl stop -w -m fast
 RUN pg_controldata | grep -q '^Database cluster state: *shut down$' \

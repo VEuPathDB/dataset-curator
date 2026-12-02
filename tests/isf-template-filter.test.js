@@ -89,6 +89,14 @@ test('CLI filter prints the kept list; an unmatched rule exits 1 naming it', () 
   const ok = run('filter', TOC_PATH, CONFIG_PATH);
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(ok.stdout, filterToc(TOC, CONFIG).kept);
+  assert.equal(ok.stderr, [
+    'excluded 1: foreign data wrapper; ISF does not use it',
+    'excluded 6: names personal roles not in the image, and could carry passwords; never shipped',
+    'excluded 5: depends on the reflow_manager server',
+    'excluded 5: grants on the excluded foreign tables',
+    'excluded 2: 2.9 GB the trial does not touch; the schema stays',
+    ''
+  ].join('\n'));
 
   const dir = tempDir('isf-filter-');
   const config = join(dir, 'restore-filter.json');

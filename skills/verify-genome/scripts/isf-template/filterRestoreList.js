@@ -49,7 +49,7 @@ export function filterToc(listText, config) {
       continue;
     }
     hit.hits++;
-    excluded.push({ line, reason: hit.rule.reason });
+    excluded.push({ line, reason: hit.rule.reason, rule: hit.rule });
   }
   return { kept: kept.join('\n'), excluded, unmatched: rules.filter((r) => r.hits === 0).map((r) => r.rule) };
 }
@@ -103,7 +103,11 @@ function main([command, file, configPath = DEFAULT_CONFIG]) {
   const config = JSON.parse(readFileSync(configPath, 'utf-8'));
   const text = readFileSync(file, 'utf-8');
   if (command === 'filter') {
-    const { kept, unmatched } = filterToc(text, config);
+    const { kept, excluded, unmatched } = filterToc(text, config);
+    for (const rule of config.exclude) {
+      const n = excluded.filter((e) => e.rule === rule).length;
+      if (n) console.error(`excluded ${n}: ${rule.reason}`);
+    }
     if (unmatched.length) {
       console.error(`${configPath}: these rules match no entry in ${file}; fix them to the listing:`);
       for (const r of unmatched) console.error(`  ${r.type} ${r.schema} ${r.name}`);
