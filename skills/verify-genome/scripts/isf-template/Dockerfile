@@ -47,8 +47,13 @@ RUN set -eu \
  && if [ "$projects" = 0 ]; then echo "core.projectinfo has no row with name = '$PROJECT' (PROJECT)" >&2; exit 1; fi \
  && psql -v ON_ERROR_STOP=1 -c "alter database \"$TEMPLATE_DB\" is_template true" \
  && pg_ctl stop -w -m fast
+# The restore's WAL still holds the unredacted rows; after a clean stop, drop it for one empty segment.
 RUN pg_controldata | grep -q '^Database cluster state: *shut down$' \
- && pg_resetwal "$PGDATA" \
+ && pg_resetwal -f "$PGDATA" \
+ && pg_ctl start -w -o "-c listen_addresses='' -c pg_stat_statements.save=off" \
+ && psql -v ON_ERROR_STOP=1 -c 'select 1' > /dev/null \
+ && pg_ctl stop -w -m fast \
+ && pg_controldata | grep -q '^Database cluster state: *shut down$' \
  && du -sh "$PGDATA/pg_wal"
 
 FROM ${PG_IMAGE}
