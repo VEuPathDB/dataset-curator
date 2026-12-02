@@ -1729,7 +1729,7 @@ const NO_WORKSPACE = { assertDisposable() {}, where: () => ({ typeDir: '/ws', di
 const SANDBOX_WORK = '/ws/proposals/GCA_000001.1/preprocess';
 /**
  * A sandbox disposal that appends its drop to log; failDrop makes drop throw, failRecord makes recorded throw,
- * absent makes the drop find the database gone, noWorkspace makes assertWorkspace refuse.
+ * absent makes the drop find the database gone, noWorkspace makes assertWorkspace refuse (no type directory).
  */
 const sandboxStub = (log, { database = 'j_sbx_gca_000001_1_0123abcd', failDrop = false, failRecord = false, absent = false, noWorkspace = false } = {}) => ({
   applies: (type) => type === 'genome-assembly',
@@ -1741,7 +1741,7 @@ const sandboxStub = (log, { database = 'j_sbx_gca_000001_1_0123abcd', failDrop =
   recordPath: () => `${SANDBOX_WORK}/trial/trial.json`,
   assertWorkspace(type) {
     log.push(['assertWorkspace', type]);
-    if (noWorkspace) throw new Error('no validation workspace for GCA_000001.1 under /ws; check --workspace');
+    if (noWorkspace) throw new Error('/ws does not exist; check --workspace');
   },
   async drop(type) {
     log.push(['drop', type]);
@@ -2062,23 +2062,37 @@ test('requestRevision warns when the drop fails, with the ticket still at revisi
   assert.match(result.dropError, /j_sbx_gca_000001_1_0123abcd was not dropped: permission denied; .*by hand with scripts\/genome\/genome-pipeline\.js trial --workDir \/ws\/proposals\/GCA_000001\.1\/preprocess --undo/);
 });
 
-test('requestRevision refuses a --workspace with no proposals/<id>/ before any ticket call', async () => {
+test('requestRevision refuses a --workspace without the type directory before any ticket call', async () => {
   const { repo, git } = genomeOnMaster();
   const ticket = stubTicket({ status: 'verifying' });
   await assert.rejects(requestRevision({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r', sandbox: sandboxStub(ticket.calls, { noWorkspace: true }) }),
-    /no validation workspace for GCA_000001\.1 under \/ws; check --workspace/);
+    /\/ws does not exist; check --workspace/);
   assert.deepEqual(ticket.calls, [['assertWorkspace', 'genome-assembly']]);
 });
 
-test('requestRevision refuses a real root that holds no workspace for the proposal', async (t) => {
+test('requestRevision refuses a real root that holds no type directory', async (t) => {
   const { repo, git } = genomeOnMaster();
-  const { root } = sandboxRoot(t, '{}');
-  rmSync(join(root, 'annotated-genome-validation', 'proposals'), { recursive: true });
+  const root = mkdtempSync(join(tmpdir(), 'sandbox-wrong-root-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const ticket = stubTicket({ status: 'verifying' });
   const calls = [];
   await assert.rejects(requestRevision({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r', sandbox: sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: fakeDocker(calls) }) }),
-    { message: `no validation workspace for GCA_000001.1 under ${join(root, 'annotated-genome-validation')}; check --workspace` });
+    { message: `${join(root, 'annotated-genome-validation')} does not exist; check --workspace` });
   assert.deepEqual(ticket.calls, []);
+  assert.deepEqual(calls, []);
+});
+
+test('requestRevision sends back a ready genome proposal whose proposals/<id>/ mark-ready removed', async (t) => {
+  const { repo, git } = genomeOnMaster();
+  const { root } = sandboxRoot(t, '{}');
+  rmSync(join(root, 'annotated-genome-validation', 'proposals'), { recursive: true });
+  const ticket = stubTicket({ status: 'ready' });
+  const calls = [];
+  const result = await requestRevision({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r', sandbox: sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: fakeDocker(calls) }) });
+  assert.equal(result.status, 'revision');
+  assert.deepEqual(ticket.calls.filter(c => c[0] === 'setStatus'), [['setStatus', '42', 'revision']]);
+  assert.deepEqual(result.sandboxDrop, { database: null, result: 'noWorkspace', typeDir: join(root, 'annotated-genome-validation'), proposalId: 'GCA_000001.1' });
+  assert.equal(result.dropError, null);
   assert.deepEqual(calls, []);
 });
 

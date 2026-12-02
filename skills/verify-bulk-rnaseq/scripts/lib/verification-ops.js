@@ -63,7 +63,7 @@ async function dropSandboxOf(sandbox, datasetType, ticketStatus) {
  * sets the ticket `revision` (one already there keeps it). The ticket comes from
  * the proposal on origin/master, else (an unmerged draft) from the working tree.
  * For a merged proposal whose type has a sandbox, sandbox (sandboxDisposal) is
- * required, and its root must hold proposals/<id>/, before any ticket call; it
+ * required, and its root must hold the type directory, before any ticket call; it
  * drops the sandbox once the ticket is at revision; a failed drop comes back as
  * dropError. proposals/<id>/ stays.
  * Returns { ticket, status, notice, sandboxDrop, dropError }.

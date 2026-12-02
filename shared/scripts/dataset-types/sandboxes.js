@@ -27,22 +27,23 @@ function recordedDatabase(file) {
 }
 
 /**
- * drop resolves to null for a type without a sandbox, else { database, result }: result is
- * 'dropped', 'absent' (already gone) or 'unrecorded' (no trial record, with its recordPath).
+ * drop resolves to null for a type without a sandbox, else { database, result }: result is 'dropped',
+ * 'absent' (already gone), 'unrecorded' (no trial record; recordPath) or 'noWorkspace' (no proposals/<id>/; typeDir).
  */
 export function sandboxDisposal({ root, proposalId, exec }) {
   const workArea = (datasetType) => workAreaFor(root, datasetType, proposalId);
   const recordPath = (datasetType) => recordPathFor(root, datasetType, proposalId);
   const recorded = (datasetType) => (hasSandbox(datasetType) ? recordedDatabase(recordPath(datasetType)) : null);
+  // A missing type directory is a wrong root; a missing proposals/<id>/ is normal after mark-ready.
   const assertWorkspace = (datasetType) => {
     if (!hasSandbox(datasetType)) return;
     const typeDir = typeDirFor(root, datasetType);
-    if (!existsSync(join(typeDir, 'proposals', proposalId))) {
-      throw new Error(`no validation workspace for ${proposalId} under ${typeDir}; check --workspace`);
-    }
+    if (!existsSync(typeDir)) throw new Error(`${typeDir} does not exist; check --workspace`);
   };
   const drop = async (datasetType) => {
     if (!hasSandbox(datasetType)) return null;
+    const typeDir = typeDirFor(root, datasetType);
+    if (!existsSync(join(typeDir, 'proposals', proposalId))) return { database: null, result: 'noWorkspace', typeDir, proposalId };
     if (existsSync(join(workArea(datasetType), 'trial', '.lock'))) {
       throw new Error(`a trial is running for ${proposalId} (trial/.lock); wait for it or remove a stale lock`);
     }
@@ -60,5 +61,6 @@ export function describeSandboxDrop(drop) {
   if (!drop) return null;
   if (drop.result === 'dropped') return { line: `Dropped sandbox: ${drop.database}` };
   if (drop.result === 'absent') return { line: `Sandbox ${drop.database} was already gone` };
+  if (drop.result === 'noWorkspace') return { note: `no workspace for ${drop.proposalId} under ${drop.typeDir}; no sandbox to drop` };
   return { note: `no trial record at ${drop.recordPath}; no sandbox dropped` };
 }

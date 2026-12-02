@@ -105,14 +105,24 @@ test('drop refuses a sandbox.gusConfig that is not a file before running anythin
   assert.deepEqual(calls, []);
 });
 
-test('assertWorkspace refuses a root with no proposals/<id>/ for a sandbox type only', async () => {
+test('assertWorkspace refuses a root without the type directory, for a sandbox type only', async () => {
   const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
   const root = genomeWorkspace(null);
   sandboxDisposal({ root, proposalId: 'P' }).assertWorkspace('genome-assembly');
-  const typeDir = join(root, 'annotated-genome-validation');
-  assert.throws(() => sandboxDisposal({ root, proposalId: 'Q' }).assertWorkspace('genome-assembly'),
-    { message: `no validation workspace for Q under ${typeDir}; check --workspace` });
+  sandboxDisposal({ root, proposalId: 'Q' }).assertWorkspace('genome-assembly');
+  const wrong = mkdtempSync(join(tmpdir(), 'sbx-wrong-'));
+  assert.throws(() => sandboxDisposal({ root: wrong, proposalId: 'P' }).assertWorkspace('genome-assembly'),
+    { message: `${join(wrong, 'annotated-genome-validation')} does not exist; check --workspace` });
   sandboxDisposal({ root: '/nowhere', proposalId: 'Q' }).assertWorkspace('bulk-rnaseq');
+});
+
+test('drop with no proposals/<id>/ says there is no workspace and runs nothing', async () => {
+  const { sandboxDisposal } = await import('../shared/scripts/dataset-types/sandboxes.js');
+  const root = genomeWorkspace(null);
+  const calls = [];
+  const disposal = sandboxDisposal({ root, proposalId: 'Q', exec: (...a) => calls.push(a) });
+  assert.deepEqual(await disposal.drop('genome-assembly'), { database: null, result: 'noWorkspace', typeDir: join(root, 'annotated-genome-validation'), proposalId: 'Q' });
+  assert.deepEqual(calls, []);
 });
 
 test('describeSandboxDrop says what happened, honestly', async () => {
@@ -121,6 +131,7 @@ test('describeSandboxDrop says what happened, honestly', async () => {
   assert.deepEqual(describeSandboxDrop({ database: SANDBOX_DB, result: 'dropped' }), { line: `Dropped sandbox: ${SANDBOX_DB}` });
   assert.deepEqual(describeSandboxDrop({ database: SANDBOX_DB, result: 'absent' }), { line: `Sandbox ${SANDBOX_DB} was already gone` });
   assert.deepEqual(describeSandboxDrop({ database: null, result: 'unrecorded', recordPath: '/w/trial/trial.json' }), { note: 'no trial record at /w/trial/trial.json; no sandbox dropped' });
+  assert.deepEqual(describeSandboxDrop({ database: null, result: 'noWorkspace', typeDir: '/r/t', proposalId: 'P' }), { note: 'no workspace for P under /r/t; no sandbox to drop' });
 });
 
 test('recorded refuses a trial.json that is not a JSON object, naming the file', async () => {

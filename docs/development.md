@@ -593,8 +593,9 @@ has an error finding.
   `mark-ready --workspace` and `request-revision --workspace` drop the sandbox
   (`verification-ops.js`, `sandboxDisposal`); those two commands require
   `--workspace` for a type with a sandbox, and request-revision refuses a root
-  without `proposals/<id>/` before any ticket call. A drop reports `dropped`,
-  `absent` or no trial record; a live `trial/.lock` refuses it. A failed drop
+  without the type directory before any ticket call. A drop reports `dropped`,
+  `absent`, no trial record, or no `proposals/<id>/` (a proposal sent back after
+  mark-ready removed it); a live `trial/.lock` refuses it. A failed drop
   leaves the ticket changed and prints the `--undo` command to run by hand.
 - **`sandbox.js`.** `node scripts/sandbox.js --workspace <root> --type
   <datasetType> list [--all-users]` lists sandboxes on the template's server
