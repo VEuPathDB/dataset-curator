@@ -68,6 +68,6 @@ export function preprocessedFiles(proposalDir, location, { workArea, report = nu
   return {
     files: own.files ?? [],
     problems: [...problems, ...(own.problem ? [own.problem] : [])],
-    provenance: { ...records.sha256, database: records.trial.sandbox.database, template: records.trial.sandbox.template, release: records.trial.release, generator: records.genomeBuild.generator?.version ?? null }
+    provenance: { ...records.sha256, database: records.trial.sandbox.database, templateImage: records.trial.sandbox.templateImage, release: records.trial.release, generator: records.genomeBuild.generator?.version ?? null }
   };
 }

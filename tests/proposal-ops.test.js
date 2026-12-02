@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync, existsSync, readFileSync, cpSync, readdirSync, statSync, mkdtempSync, rmSync, renameSync } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
+import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
@@ -9,6 +9,9 @@ import { startProposal, writeProposal, publishProposal, artifactsToWrite } from 
 import { readOnRef } from '../shared/scripts/lib/manifest.js';
 import { requestRevision, markReady, startVerification } from '../shared/scripts/lib/verification-ops.js';
 import { sandboxDisposal } from '../shared/scripts/dataset-types/sandboxes.js';
+import { sandboxName } from '../shared/scripts/lib/sandbox-db.js';
+import { fakeContainers } from './sandbox-docker-fake.js';
+import { sandboxLabels } from './genome-trial-helpers.js';
 import { mergeProposal } from '../shared/scripts/lib/merge-ops.js';
 import { formatReportComment } from '../shared/scripts/lib/validation.js';
 import { fixtures, initRepo, otherClone, stubTicket, stubGh, loaded, loadedIn } from './helpers.js';
@@ -1729,13 +1732,13 @@ const NO_WORKSPACE = { assertDisposable() {}, where: () => ({ typeDir: '/ws', di
 const SANDBOX_WORK = '/ws/proposals/GCA_000001.1/preprocess';
 /**
  * A sandbox disposal that appends its drop to log; failDrop makes drop throw, failRecord makes recorded throw,
- * absent makes the drop find the database gone, noWorkspace makes assertWorkspace refuse (no type directory).
+ * absent makes the drop find the container gone, noWorkspace makes assertWorkspace refuse (no type directory).
  */
-const sandboxStub = (log, { database = 'j_sbx_gca_000001_1_0123abcd', failDrop = false, failRecord = false, absent = false, noWorkspace = false } = {}) => ({
+const sandboxStub = (log, { container = 'j_sbx_gca_000001_1_0123abcd', failDrop = false, failRecord = false, absent = false, noWorkspace = false } = {}) => ({
   applies: (type) => type === 'genome-assembly',
   recorded(type) {
     if (failRecord) throw new Error(`${SANDBOX_WORK}/trial/trial.json is not valid JSON`);
-    return type === 'genome-assembly' ? database : null;
+    return type === 'genome-assembly' ? container : null;
   },
   workArea: () => SANDBOX_WORK,
   recordPath: () => `${SANDBOX_WORK}/trial/trial.json`,
@@ -1748,12 +1751,12 @@ const sandboxStub = (log, { database = 'j_sbx_gca_000001_1_0123abcd', failDrop =
     if (failDrop || failRecord) throw new Error('permission denied');
     const recorded = this.recorded(type);
     if (!recorded) return { database: null, result: 'unrecorded', recordPath: this.recordPath(type) };
-    return { database: recorded, result: absent ? 'absent' : 'dropped' };
+    return { container: recorded, result: absent ? 'absent' : 'removed' };
   }
 });
-const DROPPED = { database: 'j_sbx_gca_000001_1_0123abcd', result: 'dropped' };
+const DROPPED = { container: 'j_sbx_gca_000001_1_0123abcd', result: 'removed' };
 /** A sandbox disposal with nothing recorded. */
-const NO_SANDBOX = sandboxStub([], { database: null });
+const NO_SANDBOX = sandboxStub([], { container: null });
 /** A validation workspace that appends its calls to log. */
 const loggingWorkspace = (log) => ({
   assertDisposable(type) { log.push(['assert', type]); },
@@ -1968,18 +1971,21 @@ function genomeOnMaster() {
 }
 
 /** A validation root whose genome work area for GCA_000001.1 holds trialText as trial/trial.json. */
-function sandboxRoot(t, trialText, sandboxExtra = {}) {
+function sandboxRoot(t, trialText) {
   const root = mkdtempSync(join(tmpdir(), 'sandbox-root-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const typeDir = join(root, 'annotated-genome-validation');
-  mkdirSync(join(typeDir, 'proposals/GCA_000001.1/preprocess/trial'), { recursive: true });
-  writeFileSync(join(typeDir, 'template.gus.config'), 'dbiDsn=dbi:Pg:dbname=t\n');
-  writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox: { image: 'img:1', gusConfig: join(typeDir, 'template.gus.config'), template: 't', ...sandboxExtra } }));
-  writeFileSync(join(typeDir, 'proposals/GCA_000001.1/preprocess/trial/trial.json'), trialText);
-  return { root, record: join(typeDir, 'proposals/GCA_000001.1/preprocess/trial/trial.json'), work: join(typeDir, 'proposals/GCA_000001.1/preprocess') };
+  const proposalDir = join(typeDir, 'proposals/GCA_000001.1');
+  mkdirSync(join(proposalDir, 'preprocess/trial'), { recursive: true });
+  mkdirSync(join(proposalDir, 'sandbox'));
+  writeFileSync(join(proposalDir, 'sandbox/pg_service.conf'), '[x]\n');
+  writeFileSync(join(proposalDir, 'preprocess/trial/trial.json'), trialText);
+  return { root, proposalDir, sandboxDir: join(proposalDir, 'sandbox'), record: join(proposalDir, 'preprocess/trial/trial.json'), work: join(proposalDir, 'preprocess') };
 }
-const IMAGE_JSON = JSON.stringify([{ Id: 'sha256:1', Config: { Env: ['GUS_HOME=/gus'], Labels: {} } }]);
-const fakeDocker = (calls) => (cmd, args) => { calls.push(args); return args[0] === 'image' ? IMAGE_JSON : 'dropped\n'; };
+const fakeDocker = (calls) => (cmd, args) => { calls.push(args); return ''; };
+const ALICE_SANDBOX = sandboxName('alice', 'GCA_000001.1');
+const containerTrial = (host = hostname()) => JSON.stringify({ schemaVersion: 4, sandbox: { container: ALICE_SANDBOX, host } });
+const aliceContainer = () => fakeContainers({ containers: { [ALICE_SANDBOX]: { labels: sandboxLabels('GCA_000001.1', 'alice') } } });
 
 test('markReady drops the sandbox after setting ready and before removing the workspace', async () => {
   const { git, ticket } = genomeOnMaster();
@@ -2006,7 +2012,7 @@ test('markReady keeps the workspace when the drop fails, naming the database and
   assert.equal(result.sandboxDrop, null);
   assert.equal(result.disposed, null);
   assert.equal(result.noWorkspaceUnder, null);
-  assert.match(result.disposeError, /j_sbx_gca_000001_1_0123abcd was not dropped: permission denied; .*by hand with scripts\/genome\/genome-pipeline\.js trial --workDir \/ws\/proposals\/GCA_000001\.1\/preprocess --undo/);
+  assert.match(result.disposeError, /j_sbx_gca_000001_1_0123abcd was not removed: permission denied; .*remove it by hand with scripts\/genome\/genome-pipeline\.js trial --workDir \/ws\/proposals\/GCA_000001\.1\/preprocess --undo/);
 });
 
 test('markReady names the trial record when it cannot read the database from it', async (t) => {
@@ -2018,21 +2024,67 @@ test('markReady names the trial record when it cannot read the database from it'
     const result = await markReady({ git, ticket, proposalId: 'GCA_000001.1', workspace: loggingWorkspace(ticket.calls), sandbox });
     assert.equal(result.status, 'ready');
     assert.equal(ticket.calls.some(c => c[0] === 'dispose'), false);
-    assert.ok(result.disposeError.startsWith(`the sandbox named in ${record} was not dropped: ${record} is not`), result.disposeError);
+    assert.ok(result.disposeError.startsWith(`the sandbox named in ${record} was not removed: ${record} is not`), result.disposeError);
     assert.deepEqual(calls, []);
   }
 });
 
-test('markReady drops the sandbox the trial recorded, whoever runs it', async (t) => {
+test('markReady removes the container the trial recorded, whoever runs it', async (t) => {
   assert.notEqual(userInfo().username, 'alice');
   const { git, ticket } = genomeOnMaster();
-  const { root } = sandboxRoot(t, JSON.stringify({ schemaVersion: 3, sandbox: { database: 'alice_sbx_p_0123abcd' } }));
-  const calls = [];
-  const sandbox = sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: fakeDocker(calls) });
+  const { root, sandboxDir } = sandboxRoot(t, containerTrial());
+  const docker = aliceContainer();
+  const sandbox = sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: docker.exec });
   const result = await markReady({ git, ticket, proposalId: 'GCA_000001.1', workspace: NO_WORKSPACE, sandbox });
-  assert.deepEqual(result.sandboxDrop, { database: 'alice_sbx_p_0123abcd', result: 'dropped' });
-  assert.deepEqual(calls.at(-1).slice(-3), ['drop', 'alice_sbx_p_0123abcd', 'GCA_000001.1']);
+  assert.deepEqual(result.sandboxDrop, { container: ALICE_SANDBOX, result: 'removed' });
+  assert.deepEqual(docker.calls.filter((c) => c.args[0] === 'rm').map((c) => c.args), [['rm', '-f', '-v', ALICE_SANDBOX]]);
+  assert.deepEqual(docker.state.containers, {});
+  assert.equal(existsSync(sandboxDir), false);
   assert.equal(result.disposeError, null);
+});
+
+test('requestRevision removes the container and sandbox/ but keeps proposals/<id>/', async (t) => {
+  const { repo, git } = genomeOnMaster();
+  const { root, proposalDir, sandboxDir, record } = sandboxRoot(t, containerTrial());
+  const docker = aliceContainer();
+  const result = await requestRevision({ git, ticket: stubTicket({ status: 'verifying' }), repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r',
+    sandbox: sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: docker.exec }) });
+  assert.deepEqual(result.sandboxDrop, { container: ALICE_SANDBOX, result: 'removed' });
+  assert.equal(result.dropError, null);
+  assert.deepEqual(docker.state.containers, {});
+  assert.equal(existsSync(sandboxDir), false);
+  assert.ok(existsSync(proposalDir) && existsSync(record));
+});
+
+test('markReady and requestRevision remove nothing for a sandbox on another host', async (t) => {
+  const runs = [
+    (git, ticket, repo, sandbox) => markReady({ git, ticket, proposalId: 'GCA_000001.1', workspace: NO_WORKSPACE, sandbox }),
+    (git, ticket, repo, sandbox) => requestRevision({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r', sandbox }),
+  ];
+  for (const run of runs) {
+    const { repo, git, ticket } = genomeOnMaster();
+    const { root, sandboxDir } = sandboxRoot(t, containerTrial('other-host'));
+    const docker = aliceContainer();
+    const result = await run(git, ticket, repo, sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: docker.exec, host: 'this-host' }));
+    assert.deepEqual(result.sandboxDrop, { container: ALICE_SANDBOX, host: 'other-host', result: 'elsewhere' });
+    assert.deepEqual(docker.calls, []);
+    assert.ok(existsSync(sandboxDir));
+  }
+});
+
+test('markReady and requestRevision note a legacy server sandbox, running nothing', async (t) => {
+  const runs = [
+    (git, ticket, repo, sandbox) => markReady({ git, ticket, proposalId: 'GCA_000001.1', workspace: NO_WORKSPACE, sandbox }),
+    (git, ticket, repo, sandbox) => requestRevision({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r', sandbox }),
+  ];
+  for (const run of runs) {
+    const { repo, git, ticket } = genomeOnMaster();
+    const { root } = sandboxRoot(t, JSON.stringify({ schemaVersion: 3, sandbox: { database: 'alice_sbx_p_0123abcd' } }));
+    const calls = [];
+    const result = await run(git, ticket, repo, sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: fakeDocker(calls) }));
+    assert.deepEqual(result.sandboxDrop, { database: 'alice_sbx_p_0123abcd', result: 'legacy' });
+    assert.deepEqual(calls, []);
+  }
 });
 
 test('requestRevision refuses a genome proposal on master without its sandbox before any ticket call', async () => {
@@ -2059,7 +2111,7 @@ test('requestRevision warns when the drop fails, with the ticket still at revisi
   assert.equal(result.status, 'revision');
   assert.ok(ticket.calls.some(c => c[0] === 'setStatus' && c[2] === 'revision'));
   assert.equal(result.sandboxDrop, null);
-  assert.match(result.dropError, /j_sbx_gca_000001_1_0123abcd was not dropped: permission denied; .*by hand with scripts\/genome\/genome-pipeline\.js trial --workDir \/ws\/proposals\/GCA_000001\.1\/preprocess --undo/);
+  assert.match(result.dropError, /j_sbx_gca_000001_1_0123abcd was not removed: permission denied; .*remove it by hand with scripts\/genome\/genome-pipeline\.js trial --workDir \/ws\/proposals\/GCA_000001\.1\/preprocess --undo/);
 });
 
 test('requestRevision refuses a --workspace without the type directory before any ticket call', async () => {
@@ -2080,21 +2132,6 @@ test('requestRevision refuses a real root that holds no type directory', async (
     { message: `${join(root, 'annotated-genome-validation')} does not exist; check --workspace` });
   assert.deepEqual(ticket.calls, []);
   assert.deepEqual(calls, []);
-});
-
-test('markReady and requestRevision drop as sandbox.role when env.json names one', async (t) => {
-  const trialText = JSON.stringify({ schemaVersion: 3, sandbox: { database: 'alice_sbx_p_0123abcd' } });
-  const runs = [
-    (git, ticket, repo, sandbox) => markReady({ git, ticket, proposalId: 'GCA_000001.1', workspace: NO_WORKSPACE, sandbox }),
-    (git, ticket, repo, sandbox) => requestRevision({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', reason: 'r', sandbox }),
-  ];
-  for (const run of runs) {
-    const { repo, git, ticket } = genomeOnMaster();
-    const { root } = sandboxRoot(t, trialText, { role: 'gus_w' });
-    const calls = [];
-    await run(git, ticket, repo, sandboxDisposal({ root, proposalId: 'GCA_000001.1', exec: fakeDocker(calls) }));
-    assert.deepEqual(calls.at(-1).slice(-4), ['drop', 'alice_sbx_p_0123abcd', 'GCA_000001.1', 'gus_w']);
-  }
 });
 
 test('requestRevision sends back a ready genome proposal whose proposals/<id>/ mark-ready removed', async (t) => {
@@ -2125,7 +2162,7 @@ test('requestRevision and markReady report a workspace with no trial record, and
 
 test('a live trial/.lock stops the drop: markReady keeps the workspace, requestRevision warns', async (t) => {
   const lockedRoot = () => {
-    const { root, work } = sandboxRoot(t, JSON.stringify({ schemaVersion: 3, sandbox: { database: 'j_sbx_gca_000001_1_0123abcd' } }));
+    const { root, work } = sandboxRoot(t, containerTrial());
     writeFileSync(join(work, 'trial', '.lock'), '{}');
     return root;
   };
@@ -2137,7 +2174,7 @@ test('a live trial/.lock stops the drop: markReady keeps the workspace, requestR
     sandbox: sandboxDisposal({ root: lockedRoot(), proposalId: 'GCA_000001.1', exec: fakeDocker(calls) }) });
   assert.equal(marked.status, 'ready');
   assert.equal(ready.ticket.calls.some(c => c[0] === 'dispose'), false);
-  assert.ok(marked.disposeError.includes(`j_sbx_gca_000001_1_0123abcd was not dropped: ${running}`), marked.disposeError);
+  assert.ok(marked.disposeError.includes(`${ALICE_SANDBOX} was not removed: ${running}`), marked.disposeError);
 
   const sent = genomeOnMaster();
   const revision = await requestRevision({ git: sent.git, ticket: stubTicket({ status: 'verifying' }), repoPath: sent.repo, proposalId: 'GCA_000001.1', reason: 'r',

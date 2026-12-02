@@ -237,6 +237,15 @@ export function dropSandbox({ container, proposalId, exec = defaultExec }) {
   return 'removed';
 }
 
+/** Removes the proposal's container, then its sandbox/ files; dropSandbox's result. */
+export function disposeSandbox({ typeDir, proposalId, container, exec = defaultExec }) {
+  const result = dropSandbox({ container, proposalId, exec });
+  removeSandboxFiles(typeDir, proposalId);
+  return result;
+}
+
+export { removeSandboxFiles };
+
 /** A container removed between `ps` and `inspect` fails the whole batch; then inspect one at a time and skip the gone. */
 function inspectListed(exec, ids) {
   try {

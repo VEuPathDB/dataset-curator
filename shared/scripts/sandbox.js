@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * sandbox.js - Lists the sandbox databases on the template's server, flagging those
- * whose proposals/<id>/ workspace is gone (orphans), and drops an orphan by proposal id.
+ * sandbox.js - Lists this machine's sandbox containers, flagging those whose
+ * proposals/<id>/ workspace is gone (orphans), and removes an orphan's by proposal id.
  *
  * Usage: node sandbox.js --workspace <root> --type <datasetType> [--all-users] list
  *        node sandbox.js --workspace <root> --type <datasetType> [--all-users] drop <proposalId>
@@ -11,8 +11,8 @@ import { dirname } from 'node:path';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { openSandboxEnv, listSandboxes, dropSandbox } from './lib/sandbox-db.js';
-import { workAreaOf, badProposalId } from './lib/validation-workspace.js';
+import { listSandboxes, disposeSandbox } from './lib/sandbox-db.js';
+import { typeDirOf, workAreaOf, badProposalId } from './lib/validation-workspace.js';
 
 const USAGE = `Usage: node sandbox.js --workspace <root> --type <datasetType> [--all-users] list
        node sandbox.js --workspace <root> --type <datasetType> [--all-users] drop <proposalId>`;
@@ -23,21 +23,21 @@ function assertPlainProposalId(proposalId) {
 
 const hasWorkspace = (typeDir, proposalId) => existsSync(dirname(workAreaOf(typeDir, proposalId)));
 
-export function listWithStatus({ typeDir, sandbox, user = userInfo().username, allUsers = false, exec }) {
-  return listSandboxes({ sandbox, user, allUsers, exec }).map((s) => ({
+export function listWithStatus({ typeDir, user = userInfo().username, allUsers = false, exec }) {
+  return listSandboxes({ user, allUsers, exec }).map((s) => ({
     ...s,
     status: hasWorkspace(typeDir, s.proposalId) ? 'workspace' : 'orphan',
   }));
 }
 
-export function dropOrphan({ typeDir, sandbox, proposalId, user = userInfo().username, allUsers = false, exec }) {
+export function dropOrphan({ typeDir, proposalId, user = userInfo().username, allUsers = false, exec }) {
   assertPlainProposalId(proposalId);
   if (hasWorkspace(typeDir, proposalId)) {
-    throw new Error(`proposals/${proposalId}/ still exists under ${typeDir}; use mark-ready, request-revision or trial --undo to drop its sandbox`);
+    throw new Error(`proposals/${proposalId}/ still exists under ${typeDir}; use mark-ready, request-revision or trial --undo to remove its sandbox`);
   }
-  return listSandboxes({ sandbox, user, allUsers, exec })
+  return listSandboxes({ user, allUsers, exec })
     .filter((s) => s.proposalId === proposalId)
-    .map(({ database }) => ({ database, result: dropSandbox({ sandbox, database, proposalId, exec }) }));
+    .map(({ container }) => ({ container, result: disposeSandbox({ typeDir, proposalId, container, exec }) }));
 }
 
 function main() {
@@ -49,17 +49,19 @@ function main() {
   const valid = (command === 'list' && positionals.length === 1) || (command === 'drop' && positionals.length === 2);
   if (!values.workspace || !values.type || !valid) { console.error(USAGE); process.exit(1); }
   if (command === 'drop') assertPlainProposalId(proposalId);
-  const { typeDir, sandbox } = openSandboxEnv({ root: values.workspace, datasetType: values.type });
+  const t = typeDirOf(values.workspace, values.type);
+  if (t.error) throw new Error(t.error);
+  const { typeDir } = t;
   const allUsers = values['all-users'];
   if (command === 'list') {
-    for (const s of listWithStatus({ typeDir, sandbox, allUsers })) {
-      console.log([s.database, s.proposalId, s.user, s.createdAt, s.status].join('\t'));
+    for (const s of listWithStatus({ typeDir, allUsers })) {
+      console.log([s.container, s.proposalId, s.user, s.createdAt, s.status, s.state].join('\t'));
     }
     return;
   }
-  const dropped = dropOrphan({ typeDir, sandbox, proposalId, allUsers });
+  const dropped = dropOrphan({ typeDir, proposalId, allUsers });
   if (!dropped.length) console.log(`No sandbox listed for ${proposalId}${allUsers ? '' : ' for you (try --all-users)'}`);
-  for (const { database, result } of dropped) console.log(`${result === 'dropped' ? 'Dropped' : 'Already absent'}: ${database}`);
+  for (const { container, result } of dropped) console.log(`${result === 'removed' ? 'Removed' : 'Already absent'}: ${container}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
