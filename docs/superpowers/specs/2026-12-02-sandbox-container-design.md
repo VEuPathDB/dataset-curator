@@ -181,7 +181,7 @@ digest.
 ### Template image build
 
 The Dockerfile and build script move to
-`skills/verify-genome/resources/isf-template/` (local to the skill, un-marked
+`skills/verify-genome/scripts/isf-template/` (local to the skill, un-marked
 in `.gitattributes`). They change in these ways:
 
 - The login role is created `LOGIN CREATEDB IN ROLE gus_r, gus_w` with **no
