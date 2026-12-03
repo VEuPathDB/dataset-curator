@@ -16,7 +16,7 @@ const FINGERPRINT = sha256(`${TABLES}\n--columns--\n${COLUMNS}`);
 const TAG = `gus_isf-model:${TEMPLATE}-${FINGERPRINT.slice(0, 12)}`;
 const SUFFIX = 'a1b2c3d4';
 const CONTAINER = `gus_isf-model-build-${FINGERPRINT.slice(0, 12)}-${SUFFIX}`;
-const baseCtx = () => ({ workDir: tempDir('trial-work-'), image: IMAGE, gusHome: GUS_HOME, gusConfig: '/home/me/gus.config', user: USER });
+const baseCtx = () => ({ workDir: tempDir('trial-work-'), image: IMAGE, gusHome: GUS_HOME, gusConfig: '/home/me/gus.config', serviceFile: '/home/me/pg_service.conf', user: USER });
 const logOf = (ctx) => join(ctx.workDir, 'trial/logs/modelImage.log');
 const ensure = (docker, ctx, options = {}) => ensureModelImage(ctx, TEMPLATE, { exec: docker.exec, logPath: logOf(ctx), suffix: SUFFIX, ...options });
 const currentLabels = () => ({ [SELECT_ROWS_LABEL]: sha256File(SELECT_ROWS_SCRIPT), [BASE_IMAGE_LABEL]: IMAGE_ID });
@@ -63,6 +63,8 @@ test('a missing model image is generated in the base image with bld GUS/Model, l
     ['rm', '-f', CONTAINER],
     ['run', '--name', CONTAINER, '--pull', 'never', '--network', 'host',
       '--mount', `type=bind,src=/home/me/gus.config,dst=${GUS_HOME}/config/gus.config,readonly`,
+      '-e', 'PGSERVICEFILE=/opt/curator/pg_service.conf',
+      '--mount', 'type=bind,src=/home/me/pg_service.conf,dst=/opt/curator/pg_service.conf,readonly',
       '--mount', `type=bind,src=${SELECT_ROWS_SCRIPT},dst=${SELECT_ROWS_MOUNT},readonly`, IMAGE, 'bash', '-c', BUILD_MODEL],
     ['commit', '--change', `LABEL ${SELECT_ROWS_LABEL}=${sha256File(SELECT_ROWS_SCRIPT)}`, '--change', `LABEL ${BASE_IMAGE_LABEL}=${IMAGE_ID}`,
       '--change', 'CMD ["bash"]', CONTAINER, TAG],

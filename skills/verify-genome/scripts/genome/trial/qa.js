@@ -123,7 +123,9 @@ export function profileDiff(source, before, after) {
   if (source === 'pg_stat_statements') {
     const rows = differences(before, after, (r) => r.queryid ?? r.query, ['calls', 'total_exec_time']);
     const shape = (t) => ({ query: t.row.query, calls: t.calls, totalMs: Math.round(t.total_exec_time) });
-    return { source, byCalls: top(rows, 'calls', shape), byTotalTime: top(rows, 'total_exec_time', shape) };
+    const sum = (field) => rows.reduce((n, r) => n + r[field], 0);
+    const dbSeconds = Math.round(sum('total_exec_time')) / 1000;
+    return { source, statements: sum('calls'), dbSeconds, byCalls: top(rows, 'calls', shape), byTotalTime: top(rows, 'total_exec_time', shape) };
   }
   const rows = differences(before, after, (r) => r.name, ['seq_scan', 'idx_scan', 'n_tup_ins']);
   const shape = (t) => ({ table: t.key, seqScans: t.seq_scan, idxScans: t.idx_scan, inserts: t.n_tup_ins });
@@ -135,7 +137,11 @@ export const profileEntry = (diff, { seconds, genes }) =>
 
 export function profileFindings(profile) {
   return Object.entries(profile).flatMap(([key, p]) => {
-    const time = finding('trial', 'isfTime', 'info', [], `${key}: ${p.seconds} s, ${p.secondsPerGene ?? 'n/a'} s per gene`, null, 1);
+    const perGene = `${p.secondsPerGene ?? 'n/a'} s per gene`;
+    const wall = p.source === 'pg_stat_statements'
+      ? `${p.seconds} s wall, ${p.dbSeconds} s in the database over ${p.statements} statements, ${perGene}`
+      : `${p.seconds} s, ${perGene}`;
+    const time = finding('trial', 'isfTime', 'info', [], `${key}: ${wall}`, null, 1);
     if (p.error) return [time, finding('trial', 'isfProfile', 'info', [], `${key}: profiling unavailable: ${p.error}`, null, 1)];
     const statements = p.source === 'pg_stat_statements';
     const busiest = statements

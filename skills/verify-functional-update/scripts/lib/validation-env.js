@@ -43,15 +43,14 @@ function envProblem(v) {
     if (h?.host.startsWith('-')) return `"${key}" host must not start with "-"; ssh and rsync would read it as an option`;
   }
   const sb = v.sandbox;
-  if (sb !== undefined && !(isObject(sb) && typeof sb.image === 'string' && sb.image && typeof sb.gusConfig === 'string' && isAbsolute(sb.gusConfig)
-    && isIdentifier(sb.template) && (sb.role === undefined || isIdentifier(sb.role)))) {
-    return '"sandbox" must be { "image", "gusConfig": "<absolute path>", "template", optional "role" }';
+  if (sb !== undefined) {
+    const legacy = ['gusConfig', 'template', 'role'].filter((k) => isObject(sb) && k in sb).map((k) => `"${k}"`);
+    if (legacy.length) return `"sandbox" changed: it is now { "image", "templateImage" }; remove ${legacy.slice(0, -1).join(', ')}${legacy.length > 1 ? ' and ' : ''}${legacy.at(-1)}`;
+    if (!(isObject(sb) && typeof sb.image === 'string' && sb.image && typeof sb.templateImage === 'string' && sb.templateImage)) {
+      return '"sandbox" must be { "image", "templateImage" }';
+    }
   }
   return null;
-}
-
-function isIdentifier(name) {
-  return typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(name);
 }
 
 const RESOLVERS = { apiCommonData: resolveApiCommonData, studyWrangler: resolveStudyWrangler };

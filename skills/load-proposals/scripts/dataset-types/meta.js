@@ -24,7 +24,7 @@ export const DATASET_TYPE_NAMES = Object.keys(DATASET_TYPE_META);
 /** True for a type whose proposals have validators (and so need a validation report before mark-ready). */
 export const hasValidators = (name) => isDatasetTypeName(name) && DATASET_TYPE_META[name].hasValidators === true;
 
-/** True for a type whose trial load runs in a per-proposal sandbox database. */
+/** True for a type whose trial load runs in a per-proposal sandbox. */
 export const hasSandbox = (name) => isDatasetTypeName(name) && DATASET_TYPE_META[name].sandbox === true;
 
 export const isDatasetTypeName = (name) => Object.hasOwn(DATASET_TYPE_META, name);

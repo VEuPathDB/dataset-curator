@@ -2,7 +2,7 @@
 /**
  * request-revision.js - Sends a proposal that fails review or the loading
  * requirements back to its curator: comments the reason on the ticket and sets
- * its Status to Needs revision, then drops the proposal's sandbox database when
+ * its Status to Needs revision, then removes the proposal's sandbox when
  * its type has one. --workspace is required for such a type once merged.
  *
  * Usage: node request-revision.js [--workspace <root>] <proposal> "<reason>"

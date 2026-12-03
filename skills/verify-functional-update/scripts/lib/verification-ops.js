@@ -39,21 +39,22 @@ function resolveDraft(git, ticket, proposalId, status, onMaster, refusal) {
 }
 
 const sandboxRequired = (datasetType, command) =>
-  new Error(`--workspace is required for ${datasetType}: ${command} drops the proposal's sandbox database (ask the data loader which one)`);
+  new Error(`--workspace is required for ${datasetType}: ${command} removes the proposal's sandbox (ask the data loader which one)`);
 
 /**
- * Drops the proposal's sandbox (sandboxDisposal); sandboxDrop is what its drop resolved to. A failure
- * comes back as dropFailure, naming the database, or the trial record when that is unreadable, and how to drop it by hand.
+ * Removes the proposal's sandbox (sandboxDisposal); sandboxDrop is what its drop resolved to. A failure
+ * comes back as dropFailure, naming the sandbox, or the trial record when that is unreadable, and how to remove it by hand.
  */
 async function dropSandboxOf(sandbox, datasetType, ticketStatus) {
   if (!sandbox) return { sandboxDrop: null, dropFailure: null };
   try {
     return { sandboxDrop: await sandbox.drop(datasetType), dropFailure: null };
   } catch (e) {
-    let database = null;
-    try { database = sandbox.recorded(datasetType); } catch { database = null; }
-    const name = database ?? `the sandbox named in ${sandbox.recordPath(datasetType)}`;
-    const dropFailure = `${name} was not dropped: ${e.message}; the ticket is already ${ticketStatus}, so drop it by hand with scripts/genome/genome-pipeline.js trial --workDir ${sandbox.workArea(datasetType)} --undo`;
+    if (e.containerResult) return { sandboxDrop: null, dropFailure: e.message };
+    let recorded = null;
+    try { recorded = sandbox.recorded(datasetType); } catch { recorded = null; }
+    const name = recorded ?? `the sandbox named in ${sandbox.recordPath(datasetType)}`;
+    const dropFailure = `${name} was not removed: ${e.message}; the ticket is already ${ticketStatus}, so remove it by hand with scripts/genome/genome-pipeline.js trial --workDir ${sandbox.workArea(datasetType)} --undo`;
     return { sandboxDrop: null, dropFailure };
   }
 }

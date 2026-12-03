@@ -2,7 +2,7 @@
 /**
  * mark-ready.js - Records that a person verified a merged proposal: sets its
  * ticket to Ready to load, the only status load accepts, with an optional note,
- * then posts the delivery record, drops the proposal's sandbox database when its
+ * then posts the delivery record, removes the proposal's sandbox when its
  * type has one, and removes the proposal's validation workspace (never its delivery/). Refuses first while a
  * worktree there holds uncommitted or unpushed work, unless --discard-changes.
  *

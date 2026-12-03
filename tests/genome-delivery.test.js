@@ -41,7 +41,7 @@ test('the genome hook delivers each partition\'s files and each functional file 
     'FungiDB/tfakST-1/dbxref/uniprot_from_annotation/2024-04-01/final/mapping.txt': from('final/function/dbxref_simple/uniprot_from_annotation/mapping.txt'),
     'FungiDB/tfakST-1/dbxref/ensemblgenomes_gn_from_annotation/2024-04-01/final/mapping.txt': from('final/function/dbxref_simple/ensemblgenomes_gn_from_annotation/mapping.txt')
   });
-  const summary = { ...d.report.preprocess, database: SANDBOX.database, template: 'unidb_rebuild02_isftest', release: '20261105T000000', generator: '4.0.0' };
+  const summary = { ...d.report.preprocess, database: SANDBOX.database, templateImage: SANDBOX.templateImage, release: '20261105T000000', generator: '4.0.0' };
   assert.deepEqual(Object.values(provenance), d.locations.map(() => summary));
 });
 

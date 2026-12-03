@@ -159,22 +159,21 @@ test('an env.json host that ssh would read as an option is refused', (t) => {
   assert.match(readEnvJson(envDir(t, { ...base, staging: { host: '-oProxyCommand=x', root: '/s' } })).error, /"staging" host must not start with "-"/);
 });
 
-const SANDBOX = { image: 'gus_isf:local', gusConfig: '/x/gus.config', template: 'unidb_rebuild02_isftest' };
-const SANDBOX_ERROR = /"sandbox" must be \{ "image", "gusConfig": "<absolute path>", "template", optional "role" \}/;
+const SANDBOX = { image: 'gus_isf:local', templateImage: 'veupathdb/isf-template:rebuild02' };
+const SANDBOX_ERROR = /"sandbox" must be \{ "image", "templateImage" \}/;
 
 test('env.json sandbox block is optional and validated', (t) => {
   const base = { schemaVersion: 2, repos: {}, executables: {} };
   assert.deepEqual(readEnvJson(envDir(t, { ...base, sandbox: SANDBOX })).values, { ...base, sandbox: SANDBOX });
-  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { ...SANDBOX, gusConfig: 'gus.config' } })).error, SANDBOX_ERROR);
-  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { ...SANDBOX, template: 'uni db; drop' } })).error, SANDBOX_ERROR);
-  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { gusConfig: SANDBOX.gusConfig, template: SANDBOX.template } })).error, SANDBOX_ERROR);
+  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { image: 'gus_isf:local' } })).error, SANDBOX_ERROR);
+  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { ...SANDBOX, templateImage: '' } })).error, SANDBOX_ERROR);
+  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { ...SANDBOX, image: 7 } })).error, SANDBOX_ERROR);
 });
 
-test('env.json sandbox.role is optional, and must be a plain identifier', (t) => {
+test('env.json sandbox from the server-database era says what changed', (t) => {
   const base = { schemaVersion: 2, repos: {}, executables: {} };
-  const withRole = { ...SANDBOX, role: 'gus_w' };
-  assert.deepEqual(readEnvJson(envDir(t, { ...base, sandbox: withRole })).values, { ...base, sandbox: withRole });
-  for (const role of ['gus w', 'gus_w"; drop', '', 7, 'a'.repeat(64)]) {
-    assert.match(readEnvJson(envDir(t, { ...base, sandbox: { ...SANDBOX, role } })).error, SANDBOX_ERROR, String(role));
-  }
+  const old = { ...SANDBOX, gusConfig: '/x/gus.config', template: 'unidb', role: 'gus_w' };
+  assert.ok(readEnvJson(envDir(t, { ...base, sandbox: old })).error.endsWith(
+    '"sandbox" changed: it is now { "image", "templateImage" }; remove "gusConfig", "template" and "role"'));
+  assert.match(readEnvJson(envDir(t, { ...base, sandbox: { ...SANDBOX, role: 'gus_w' } })).error, /remove "role"$/);
 });

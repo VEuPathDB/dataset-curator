@@ -4,21 +4,23 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generator } from '../shared/scripts/genome/record.js';
 import {
-  committedFailure, isDone, lastAttempt, loadedDigests, newTrialRecord, readTrialRecord, saveTrialRecord, staleProblem, trialPaths,
+  committedFailure, isDone, lastAttempt, legacyDatabase, loadedDigests, newTrialRecord, readTrialRecord, saveTrialRecord, staleProblem, trialPaths,
   trialResult, TRIAL_SCHEMA_VERSION
 } from '../shared/scripts/genome/trial/record.js';
 import { PipelineError, sha256 } from '../shared/scripts/genome/workdir.js';
 import { tempDir } from './genome-helpers.js';
 import {
-  IMAGE, ORGANELLE, ORGANELLE_FASTA, PRIMARY, PRIMARY_CHROMOSOME_MAP, PRIMARY_FASTA, PRIMARY_GFF, RELEASE, SANDBOX, START, TAXON_ID, TEMPLATE,
-  trialBuild, trialDb, trialWorkDir
+  FAKE_TEMPLATE_ID, FAKE_TEMPLATE_REF, IMAGE, ORGANELLE, ORGANELLE_FASTA, PRIMARY, PRIMARY_CHROMOSOME_MAP, PRIMARY_FASTA, PRIMARY_GFF, RELEASE, SANDBOX,
+  START, TAXON_ID, TEMPLATE, trialBuild, trialDb, trialWorkDir
 } from './genome-trial-helpers.js';
 
 const LOADED = {
   [PRIMARY]: { gff: sha256(PRIMARY_GFF), fasta: sha256(PRIMARY_FASTA), chromosomeMap: sha256(PRIMARY_CHROMOSOME_MAP) },
   [ORGANELLE]: { gff: null, fasta: sha256(ORGANELLE_FASTA), chromosomeMap: null }
 };
-const SANDBOX_RECORD = { database: SANDBOX, template: TEMPLATE, createdAt: START.toISOString() };
+const SANDBOX_RECORD = {
+  container: SANDBOX, host: 'curator-host', database: TEMPLATE, templateImage: FAKE_TEMPLATE_ID, templateImageRef: FAKE_TEMPLATE_REF, createdAt: START.toISOString()
+};
 const fresh = () => newTrialRecord({
   genomeBuildSha256: 'b'.repeat(64), loaded: LOADED, release: RELEASE, taxonId: TAXON_ID, startedAt: START.toISOString(), sandbox: SANDBOX_RECORD,
   image: { name: IMAGE, digest: 'sha256:1', apiCommonDataCommit: null, modelTag: null, schemaFingerprint: null },
@@ -40,11 +42,11 @@ test('loadedDigests hashes the final/ files each partition loads, null where it 
 });
 
 test('a new record names its sandbox and starts with no steps, findings or profile', () => {
-  assert.equal(TRIAL_SCHEMA_VERSION, 3);
+  assert.equal(TRIAL_SCHEMA_VERSION, 4);
   assert.deepEqual(fresh(), {
     schemaVersion: TRIAL_SCHEMA_VERSION, generator: generator(), genomeBuild: { sha256: 'b'.repeat(64) }, loaded: LOADED,
     image: { name: IMAGE, digest: 'sha256:1', apiCommonDataCommit: null, modelTag: null, schemaFingerprint: null },
-    sandbox: SANDBOX_RECORD, database: SANDBOX, release: RELEASE, taxonId: TAXON_ID,
+    sandbox: SANDBOX_RECORD, release: RELEASE, taxonId: TAXON_ID,
     trialDatabases: { [PRIMARY]: trialDb(PRIMARY), [ORGANELLE]: trialDb(ORGANELLE) },
     startedAt: START.toISOString(), steps: [], outputs: {}, findings: [], profile: {}, result: 'incomplete'
   });
@@ -82,8 +84,37 @@ test('readTrialRecord refuses a newer schemaVersion', () => {
   const dir = tempDir('trial-record-');
   mkdirSync(join(dir, 'trial'));
   const path = join(dir, 'trial', 'trial.json');
-  writeFileSync(path, JSON.stringify({ ...fresh(), schemaVersion: 4 }));
-  assert.throws(() => readTrialRecord(path), (e) => e instanceof PipelineError && e.problem === 'has schemaVersion 4, not 3');
+  writeFileSync(path, JSON.stringify({ ...fresh(), schemaVersion: 5 }));
+  assert.throws(() => readTrialRecord(path), (e) => e instanceof PipelineError && e.problem === 'has schemaVersion 5, not 4');
+});
+
+const SERVER_SANDBOX = 'jbrestel_sbx_gca_000000001_1_0a1b2c3d';
+const schema3 = () => ({
+  ...fresh(), schemaVersion: 3, sandbox: { database: SERVER_SANDBOX, template: 'unidb_rebuild02_isftest', createdAt: START.toISOString() }, database: SERVER_SANDBOX
+});
+
+test('a version 3 trial.json, from server sandboxes, is refused: drop the server database it names by hand', () => {
+  const dir = tempDir('trial-record-');
+  mkdirSync(join(dir, 'trial'));
+  const path = join(dir, 'trial', 'trial.json');
+  writeFileSync(path, JSON.stringify(schema3()));
+  assert.throws(() => readTrialRecord(path), (e) => e instanceof PipelineError && e.problem === 'has schemaVersion 3: written by an older trial'
+    && e.next === `drop the server database ${SERVER_SANDBOX} by hand, then delete trial/trial.json and run trial again`);
+});
+
+test('legacyDatabase names the server sandbox of a version 3 record, and nothing for any other record', () => {
+  const dir = tempDir('trial-record-');
+  mkdirSync(join(dir, 'trial'));
+  const path = join(dir, 'trial', 'trial.json');
+  assert.equal(legacyDatabase(path), null);
+  writeFileSync(path, JSON.stringify(schema3()));
+  assert.equal(legacyDatabase(path), SERVER_SANDBOX);
+  for (const record of [fresh(), { ...schema3(), sandbox: {} }, { ...schema3(), schemaVersion: 2 }]) {
+    writeFileSync(path, JSON.stringify(record));
+    assert.equal(legacyDatabase(path), null);
+  }
+  writeFileSync(path, '{ not json');
+  assert.equal(legacyDatabase(path), null);
 });
 
 test('a version 2 trial.json, from before sandboxes, is refused: delete it and run trial again', () => {
@@ -108,10 +139,11 @@ test('a trial.json missing steps or another required field is refused: delete it
     assert.throws(() => readTrialRecord(path),
       (e) => e instanceof PipelineError && e.problem === `is missing or has a malformed ${field}` && e.next === 'delete trial/trial.json and run trial again', field);
   }
-  writeFileSync(path, JSON.stringify({ ...fresh(), sandbox: { ...SANDBOX_RECORD, database: 'unidb_rebuild02_isftest' } }));
-  assert.throws(() => readTrialRecord(path), (e) => /malformed sandbox/.test(e.problem));
-  writeFileSync(path, JSON.stringify({ ...fresh(), sandbox: { database: SANDBOX, template: TEMPLATE } }));
-  assert.throws(() => readTrialRecord(path), (e) => /malformed sandbox/.test(e.problem));
+  for (const field of Object.keys(SANDBOX_RECORD)) {
+    const { [field]: omitted, ...rest } = SANDBOX_RECORD;
+    writeFileSync(path, JSON.stringify({ ...fresh(), sandbox: rest }));
+    assert.throws(() => readTrialRecord(path), (e) => /malformed sandbox/.test(e.problem), field);
+  }
   writeFileSync(path, JSON.stringify({ ...fresh(), steps: [{ kind: 'sequences' }] }));
   assert.throws(() => readTrialRecord(path), (e) => /malformed steps/.test(e.problem));
   writeFileSync(path, JSON.stringify({ ...fresh(), image: { name: 'x', digest: null } }));

@@ -2,20 +2,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { dropTrial, runTrial } from '../shared/scripts/genome/commands/trial.js';
-import { SANDBOX_ADMIN_MOUNT } from '../shared/scripts/lib/sandbox-db.js';
-import { parseTsv } from '../shared/scripts/genome/trial/gus.js';
+import { sandboxName } from '../shared/scripts/lib/sandbox-db.js';
+import { parseTsv, SERVICE_FILE_MOUNT } from '../shared/scripts/genome/trial/gus.js';
 import { modelTag, schemaFingerprint } from '../shared/scripts/genome/trial/model-image.js';
 import { PipelineError, sha256, sha256File } from '../shared/scripts/genome/workdir.js';
 import {
-  ACCESSION, ACD_COMMIT, fakeClock, fakeDocker, gaLog, IMAGE, IMAGE_ID, INSPECT_BASE, ORGANELLE, PLUGIN, PRIMARY, RELEASE, SANDBOX, SANDBOX_USER,
-  sandboxComment, SELECTS, START, TAXON_ID, TEMPLATE, TRANSCRIPT_IDS_TEXT, trialBuild, trialDb, trialWorkDir, USER
+  ACCESSION, ACD_COMMIT, FAKE_PASSWORD, FAKE_TEMPLATE_ID, FAKE_TEMPLATE_REF, fakeClock, fakeDocker, gaLog, IMAGE, IMAGE_ID, INSPECT_BASE, ORGANELLE, PLUGIN,
+  PRIMARY, RELEASE, SANDBOX, SANDBOX_USER, sandboxLabels, SELECTS, START, TAXON_ID, TEMPLATE, TRANSCRIPT_IDS_TEXT, trialBuild, trialDb, trialWorkDir, USER
 } from './genome-trial-helpers.js';
 
 const trialRun = (ctx, docker, options = {}) =>
-  runTrial({ workDir: ctx.workDir, taxonId: TAXON_ID, exec: docker.exec, now: fakeClock(), user: USER, sandboxUser: SANDBOX_USER, ...options });
-const drop = (ctx, docker) => dropTrial({ workDir: ctx.workDir, exec: docker.exec });
+  runTrial({
+    workDir: ctx.workDir, taxonId: TAXON_ID, exec: docker.exec, now: fakeClock(), user: USER, sandboxUser: SANDBOX_USER, newPassword: () => FAKE_PASSWORD,
+    sleep: () => {}, ...options
+  });
+const drop = (ctx, docker, options = {}) => dropTrial({ workDir: ctx.workDir, exec: docker.exec, ...options });
 const trial = async (ctx, docker, options = {}) => (await trialRun(ctx, docker, options)).record;
 const readRecord = (workDir) => JSON.parse(readFileSync(join(workDir, 'trial/trial.json'), 'utf-8'));
 const FORWARD = [
@@ -29,7 +33,8 @@ const FRESH = 'run trial again; it starts from a fresh sandbox';
 const isPrint = (call) => call.directive === 'PRINT_TRANSCRIPT_IDS';
 const killed = () => Object.assign(new Error('killed'), { signal: 'SIGKILL' });
 const logOf = (call, key) => join(call.host, 'trial/logs', `${key}.log`);
-const FRESH_SANDBOX = ['istemplate', 'drop', 'create'];
+const RECREATED = ['run', 'rm', 'run'];
+const editRecord = (workDir, edit) => writeFileSync(join(workDir, 'trial/trial.json'), JSON.stringify(edit(readRecord(workDir))));
 const printFailsOnce = () => fakeDocker({ ga: (call, state) => (isPrint(call) && !state.printFailed ? (state.printFailed = true, { exitCode: 255 }) : undefined) });
 
 test('trial loads sequences for every partition, runs both ISF passes where there are features, and records each step', async () => {
@@ -55,8 +60,8 @@ test('trial loads sequences for every partition, runs both ISF passes where ther
   assert.deepEqual(record.image, {
     name: IMAGE, digest: IMAGE_ID, apiCommonDataCommit: ACD_COMMIT, modelTag: modelTag(TEMPLATE, FINGERPRINT), schemaFingerprint: FINGERPRINT
   });
-  assert.equal(record.schemaVersion, 3);
-  assert.equal(record.database, SANDBOX);
+  assert.equal(record.schemaVersion, 4);
+  assert.ok(!('database' in record));
   assert.equal(record.release, RELEASE);
   assert.equal(record.startedAt, START.toISOString());
   assert.equal(record.taxonId, TAXON_ID);
@@ -70,71 +75,36 @@ test('trial loads sequences for every partition, runs both ISF passes where ther
   assert.equal(existsSync(join(ctx.workDir, 'trial/.lock')), false);
 });
 
-test('fresh trial creates the sandbox and loads into it', async () => {
+test('fresh trial creates a sandbox container and loads into it through its files', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker();
-  const { record, restarted } = await trialRun(ctx, docker);
-  const order = docker.calls.flatMap((c) => (c.admin ? [c.admin] : c.command?.[0] === 'ga' ? ['ga'] : []));
-  assert.deepEqual(order, [...FRESH_SANDBOX, ...FORWARD.map(() => 'ga')]);
-  const gaMounts = docker.calls.filter((c) => c.command?.[0] === 'ga').map((c) => c.args.find((a) => a.endsWith('/config/gus.config,readonly')));
-  assert.equal(gaMounts.length, FORWARD.length);
-  assert.ok(gaMounts.every((m) => m.includes(`src=${ctx.sandboxGusConfig},`)), gaMounts[0]);
-  assert.ok(ctx.sandboxGusConfig.endsWith(`proposals/${ACCESSION}/sandbox/gus.config`));
-  assert.match(readFileSync(ctx.sandboxGusConfig, 'utf-8'), new RegExp(`dbname=${SANDBOX};`));
-  assert.deepEqual(record.sandbox, { database: SANDBOX, template: TEMPLATE, createdAt: START.toISOString() });
-  assert.equal(record.database, record.sandbox.database);
+  const { record, restarted, connect } = await trialRun(ctx, docker);
+  const order = docker.calls.flatMap((c) => (c.sandbox && c.args[0] === 'run' ? ['run'] : c.command?.[0] === 'ga' ? ['ga'] : []));
+  assert.deepEqual(order, ['run', ...FORWARD.map(() => 'ga')]);
+  assert.deepEqual(docker.sandboxActions(), ['run']);
+  const gaArgs = docker.calls.filter((c) => c.command?.[0] === 'ga').map((c) => c.args);
+  assert.ok(gaArgs.every((a) => a.some((m) => m === `type=bind,src=${ctx.files.gusConfig},dst=/opt/veupathdb/gus_home/config/gus.config,readonly`)));
+  assert.ok(gaArgs.every((a) => a.some((m) => m === `type=bind,src=${ctx.files.serviceFile},dst=${SERVICE_FILE_MOUNT},readonly`)));
+  assert.ok(ctx.files.serviceFile.endsWith(`proposals/${ACCESSION}/sandbox/pg_service.conf`));
+  assert.match(readFileSync(ctx.files.gusConfig, 'utf-8'), new RegExp(`^dbiDsn=dbi:Pg:service=${SANDBOX}$`, 'm'));
+  assert.deepEqual(record.sandbox, {
+    container: SANDBOX, host: hostname(), database: TEMPLATE, templateImage: FAKE_TEMPLATE_ID, templateImageRef: FAKE_TEMPLATE_REF, createdAt: START.toISOString()
+  });
   assert.equal(record.result, 'passed');
   assert.equal(restarted, null);
-  assert.equal(docker.state.createdFrom, TEMPLATE);
-  assert.deepEqual(docker.state.sandboxes[SANDBOX], { proposalId: ACCESSION, user: SANDBOX_USER, createdAt: START.toISOString() });
+  assert.deepEqual(connect, { container: SANDBOX, login: 'isf_login', database: TEMPLATE });
+  const labels = docker.containers[SANDBOX].labels;
+  assert.deepEqual([labels['org.veupathdb.curator.proposalId'], labels['org.veupathdb.curator.user']], [ACCESSION, SANDBOX_USER]);
+  assert.equal(docker.containers[SANDBOX].status, 'running');
   assert.ok(docker.gaCalls().every((c) => c.plugin !== PLUGIN.undo && c.plugin !== PLUGIN.isfUndo));
-  assert.equal(docker.adminCalls().filter((a) => a === 'drop').length, 1);
 });
 
-test('model image tagged by template', async () => {
+test('the model image is tagged by the template image\'s labelled database', async () => {
   const docker = fakeDocker();
   const record = await trial(trialWorkDir(), docker);
   assert.ok(record.image.modelTag.startsWith(`gus_isf-model:${TEMPLATE}-`), record.image.modelTag);
   const commit = docker.calls.find((c) => c.args[0] === 'commit');
   assert.equal(commit.args.at(-1), record.image.modelTag);
-});
-
-test('a template whose IS_TEMPLATE flag is off is refused before anything is created or loaded', async () => {
-  const ctx = trialWorkDir();
-  const docker = fakeDocker({ templateFlag: 'f' });
-  await assert.rejects(trial(ctx, docker), (e) => e instanceof PipelineError && e.problem.includes(`ALTER DATABASE ${TEMPLATE} IS_TEMPLATE true`));
-  assert.deepEqual(docker.adminCalls(), ['istemplate']);
-  assert.deepEqual(docker.gaCalls(), []);
-  assert.equal(existsSync(join(ctx.workDir, 'trial')), false);
-});
-
-const adminArgs = (docker, action) => docker.calls.filter((c) => c.admin === action)
-  .map((c) => c.args.slice(c.args.indexOf(SANDBOX_ADMIN_MOUNT) + 1));
-
-test('sandbox.role is passed to every create and drop, trial --undo included', async () => {
-  const ctx = trialWorkDir(undefined, { role: 'gus_w' });
-  const docker = fakeDocker();
-  await trial(ctx, docker);
-  await drop(ctx, docker);
-  assert.deepEqual(adminArgs(docker, 'create').map((a) => a.at(-1)), ['gus_w']);
-  assert.deepEqual(adminArgs(docker, 'drop').map((a) => a.at(-1)), ['gus_w', 'gus_w']);
-});
-
-test('without sandbox.role, create and drop take no role argument', async () => {
-  const ctx = trialWorkDir();
-  const docker = fakeDocker();
-  await trial(ctx, docker);
-  await drop(ctx, docker);
-  assert.deepEqual(adminArgs(docker, 'create').map((a) => a.length), [4]);
-  assert.deepEqual(adminArgs(docker, 'drop').map((a) => a.length), [3, 3]);
-});
-
-test('a login without CREATEDB is told, as the next step, to set sandbox.role', async () => {
-  const ctx = trialWorkDir();
-  const docker = fakeDocker({ adminStderr: { create: 'sandboxAdmin: create failed: ERROR: permission denied to create database\n' } });
-  await assert.rejects(trial(ctx, docker), (e) => e instanceof PipelineError
-    && e.problem === 'sandbox create failed: create failed: ERROR: permission denied to create database'
-    && /set "sandbox\.role" in env\.json to a role with CREATEDB/.test(e.next));
 });
 
 test('ISF run 1 finds its postprocessing directory made, and run 2 finds transcriptInfoAndIds already in final/', async () => {
@@ -201,7 +171,7 @@ test('a committing ga that exits 0 without an AlgInvocationId may have committed
   assert.deepEqual(readRecord(ctx.workDir).steps.map((s) => [s.status, s.exitCode, s.algInvocationId]), [['failed', 0, null]]);
   const { record, restarted } = await trialRun(ctx, docker);
   assert.equal(restarted, `externalDatabase:${PRIMARY} failed after loading rows (AlgInvocationId not logged)`);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
   assert.deepEqual(record.steps.map((s) => s.key), [...FORWARD, 'qa']);
   assert.equal(record.result, 'passed');
 });
@@ -236,7 +206,7 @@ test('when Docker never started, the attempt is failed with no ID, so the rerun 
   assert.deepEqual(readRecord(ctx.workDir).steps.map((s) => [s.key, s.status, s.algInvocationId]), [[`externalDatabase:${PRIMARY}`, 'failed', null]]);
   const { record, restarted } = await trialRun(ctx, docker);
   assert.equal(restarted, null);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list']);
+  assert.deepEqual(docker.sandboxActions(), ['run']);
   assert.deepEqual(record.steps.slice(0, 2).map((s) => [s.key, s.status]), [[`externalDatabase:${PRIMARY}`, 'failed'], [`externalDatabase:${PRIMARY}`, 'done']]);
 });
 
@@ -334,7 +304,7 @@ test('committed failure starts fresh: a committed step that failed after its inv
   const { record, restarted } = await trialRun(ctx, docker);
   assert.match(restarted, /failed after loading rows/);
   assert.equal(restarted, `sequences:${PRIMARY} failed after loading rows (AlgInvocationId 7321)`);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
   assert.deepEqual(docker.gaCalls().slice(3).map((c) => c.plugin), [
     PLUGIN.externalDatabase, PLUGIN.externalDatabaseRls, PLUGIN.sequences, PLUGIN.externalDatabase, PLUGIN.externalDatabaseRls, PLUGIN.sequences,
     PLUGIN.isf, PLUGIN.isf
@@ -357,7 +327,7 @@ test('a run killed before its result was saved is recovered from its log: the ru
   assert.equal(existsSync(join(ctx.workDir, 'trial/.lock')), false);
   const { restarted } = await trialRun(ctx, docker);
   assert.equal(restarted, `sequences:${PRIMARY} failed after loading rows (AlgInvocationId 7321)`);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
 });
 
 test('a running committing step whose log has no AlgInvocationId still starts fresh', async () => {
@@ -411,13 +381,13 @@ test('a trial started for older D output or another taxon starts fresh', async (
   await assert.rejects(trial(stale, again), /exited 255/);
   appendFileSync(join(stale.workDir, `final/${ORGANELLE}/genome.fasta`), 'ACGT\n');
   assert.equal((await trialRun(stale, again)).restarted, 'trial is for an older build');
-  assert.deepEqual(again.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.deepEqual(again.sandboxActions(), RECREATED);
 });
 
-test('trial refuses a sandbox gus.config that names another database, and runs no ga', async () => {
+test('trial refuses a sandbox that answers as another database, and runs no ga', async () => {
   const ctx = trialWorkDir();
   const other = fakeDocker({ selects: { database: 'name\nother_db\n' } });
-  await assert.rejects(trial(ctx, other), (e) => e instanceof PipelineError && e.problem === `names database other_db, not the sandbox ${SANDBOX}`);
+  await assert.rejects(trial(ctx, other), (e) => e instanceof PipelineError && e.problem === `names database other_db, not the sandbox database ${TEMPLATE}`);
   assert.deepEqual(other.gaCalls(), []);
 });
 
@@ -430,74 +400,117 @@ test('image changed starts fresh', async () => {
   assert.match(restarted, /image/);
   assert.equal(restarted, `image ${IMAGE} is sha256:0000000000000000, not ${IMAGE_ID} the trial started with`);
   assert.equal(record.image.digest, 'sha256:0000000000000000');
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
 });
 
-test('resume reuses the sandbox', async () => {
+test('resume reuses a running sandbox container and its files', async () => {
   const ctx = trialWorkDir();
   const docker = printFailsOnce();
   await assert.rejects(trial(ctx, docker), /exited 255/);
-  const { record, restarted } = await trialRun(ctx, docker);
+  const { record, restarted, connect } = await trialRun(ctx, docker);
   assert.equal(restarted, null);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list']);
+  assert.deepEqual(docker.sandboxActions(), ['run']);
   assert.equal(docker.gaCalls().length, 9);
   assert.deepEqual(record.steps.filter((s) => s.key === `isfPrint:${PRIMARY}`).map((s) => s.status), ['failed', 'done']);
   assert.equal(record.result, 'passed');
+  assert.deepEqual(connect, { container: SANDBOX, login: 'isf_login', database: TEMPLATE });
 });
 
-test('resume reuses a sandbox another user created for this proposal', async () => {
+test('resume starts an exited sandbox container and rewrites the port it now publishes', async () => {
   const ctx = trialWorkDir();
   const docker = printFailsOnce();
   await assert.rejects(trial(ctx, docker), /exited 255/);
-  docker.state.sandboxes[SANDBOX].user = 'someone';
-  const { restarted } = await trialRun(ctx, docker, { sandboxUser: 'loader2' });
+  docker.containers[SANDBOX].status = 'exited';
+  const { restarted, connect } = await trialRun(ctx, docker);
   assert.equal(restarted, null);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list']);
-  assert.match(readFileSync(ctx.sandboxGusConfig, 'utf-8'), new RegExp(`dbname=${SANDBOX};`));
+  assert.deepEqual(docker.sandboxActions(), ['run', 'start']);
+  assert.equal(docker.containers[SANDBOX].status, 'running');
+  assert.match(readFileSync(ctx.files.serviceFile, 'utf-8'), new RegExp(`^port=${docker.containers[SANDBOX].port}$`, 'm'));
+  assert.deepEqual(connect, { container: SANDBOX, login: 'isf_login', database: TEMPLATE, started: { was: 'exited', port: docker.containers[SANDBOX].port } });
 });
 
-test('resume with sandbox gone starts fresh', async () => {
+test('resume reuses a sandbox container another user created for this proposal', async () => {
   const ctx = trialWorkDir();
   const docker = printFailsOnce();
   await assert.rejects(trial(ctx, docker), /exited 255/);
-  delete docker.state.sandboxes[SANDBOX];
-  const { record, restarted } = await trialRun(ctx, docker);
-  assert.match(restarted, /sandbox .* no longer exists/);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list', ...FRESH_SANDBOX]);
-  assert.deepEqual(record.steps.map((s) => s.key), [...FORWARD, 'qa']);
-  assert.ok(SANDBOX in docker.state.sandboxes);
+  docker.containers[SANDBOX].labels['org.veupathdb.curator.user'] = 'someone';
+  const { record, restarted } = await trialRun(ctx, docker, { sandboxUser: 'loader2' });
+  assert.equal(restarted, null);
+  assert.deepEqual(docker.sandboxActions(), ['run']);
+  assert.equal(record.sandbox.container, SANDBOX);
+  assert.equal(record.result, 'passed');
 });
 
-test('a refused preflight runs no ga, but its record names the sandbox so trial --undo drops it', async () => {
+test('resume with the sandbox container gone starts fresh', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trial(ctx, docker), /exited 255/);
+  delete docker.containers[SANDBOX];
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.equal(restarted, `sandbox ${SANDBOX} no longer exists`);
+  assert.deepEqual(docker.sandboxActions(), ['run', 'run']);
+  assert.deepEqual(record.steps.map((s) => s.key), [...FORWARD, 'qa']);
+  assert.ok(SANDBOX in docker.containers);
+});
+
+test('resume with gus.config gone starts fresh: its password cannot be recovered', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trial(ctx, docker), /exited 255/);
+  rmSync(ctx.files.gusConfig);
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.equal(restarted, `${ctx.files.gusConfig} is missing; the sandbox password cannot be recovered`);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
+  assert.equal(record.result, 'passed');
+  assert.ok(existsSync(ctx.files.gusConfig));
+});
+
+test('resume with the service file gone regenerates it and keeps the sandbox and gus.config', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trial(ctx, docker), /exited 255/);
+  const gusConfig = readFileSync(ctx.files.gusConfig, 'utf-8');
+  rmSync(ctx.files.serviceFile);
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.equal(restarted, null);
+  assert.deepEqual(docker.sandboxActions(), ['run']);
+  assert.equal(record.result, 'passed');
+  assert.match(readFileSync(ctx.files.serviceFile, 'utf-8'), new RegExp(`^port=${docker.containers[SANDBOX].port}$`, 'm'));
+  assert.equal(readFileSync(ctx.files.gusConfig, 'utf-8'), gusConfig);
+});
+
+test('a refused preflight runs no ga, but its record names the container so trial --undo removes it', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker({ selects: { taxon: 'taxon_id\tgenetic_code_id\tcodes\n' } });
   await assert.rejects(trial(ctx, docker), /has no sres\.taxon row for NCBI taxon 284813/);
   assert.deepEqual(docker.gaCalls(), []);
   const saved = readRecord(ctx.workDir);
-  assert.deepEqual([saved.sandbox.database, saved.steps, saved.result], [SANDBOX, [], 'incomplete']);
+  assert.deepEqual([saved.sandbox.container, saved.steps, saved.result], [SANDBOX, [], 'incomplete']);
   assert.deepEqual(await drop(ctx, docker), { dropped: SANDBOX });
-  assert.ok(!(SANDBOX in docker.state.sandboxes));
+  assert.ok(!(SANDBOX in docker.containers));
+  assert.equal(existsSync(ctx.files.dir), false);
 });
 
-test('a record with no steps yet starts from a fresh copy of the template', async () => {
+test('a record with no steps yet starts from a fresh container', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker({ selects: { taxon: (sql, state) => (state.taxonLoaded ? SELECTS.taxon : (state.taxonLoaded = true, 'taxon_id\tgenetic_code_id\tcodes\n')) } });
   await assert.rejects(trial(ctx, docker), /has no sres\.taxon row/);
   const { record, restarted } = await trialRun(ctx, docker);
-  assert.equal(restarted, `no step ran in ${SANDBOX}; starting from a fresh copy of ${TEMPLATE}`);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.equal(restarted, `no step ran in ${SANDBOX}; starting from a fresh container`);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
   assert.equal(record.result, 'passed');
 });
 
-test('a preflight refused for a dirty template passes once the template is cleaned, in a fresh copy', async () => {
+test('a preflight refused for a dirty template image passes once the image is clean, in a fresh container', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker({ selects: { leftoverDatabases: (sql, state) => (state.cleaned ? 'name\n' : `name\n${trialDb(PRIMARY)}\n`) } });
-  await assert.rejects(trial(ctx, docker), (e) => e.message.includes(`template ${TEMPLATE} is not clean`));
-  await assert.rejects(trial(ctx, docker), (e) => e.message.includes(`template ${TEMPLATE} is not clean`));
+  const dirty = (e) => e.message.includes(`template image ${FAKE_TEMPLATE_REF} is not clean`) && e.next.includes('"sandbox.templateImage"');
+  await assert.rejects(trial(ctx, docker), dirty);
+  await assert.rejects(trial(ctx, docker), dirty);
   docker.state.cleaned = true;
   const { record, restarted } = await trialRun(ctx, docker);
-  assert.match(restarted, /no step ran in .*; starting from a fresh copy of/);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.equal(restarted, `no step ran in ${SANDBOX}; starting from a fresh container`);
+  assert.deepEqual(docker.sandboxActions(), [...RECREATED, 'rm', 'run']);
   assert.equal(docker.queries().filter((q) => q === 'leftoverDatabases').length, 3);
   assert.equal(record.result, 'passed');
 });
@@ -509,45 +522,74 @@ test('a restart by a user whose name cannot make a sandbox name is refused as a 
   await assert.rejects(trialRun(ctx, docker, { sandboxUser: 'a'.repeat(60) }), (e) => e instanceof PipelineError && /60 characters/.test(e.problem));
 });
 
-test('a sandbox recreated under the same name since the trial loaded is not resumed', async () => {
+test('a sandbox container created again under the same name since the trial loaded is not resumed', async () => {
   const ctx = trialWorkDir();
   const docker = printFailsOnce();
   await assert.rejects(trial(ctx, docker), /exited 255/);
-  docker.state.sandboxes[SANDBOX].createdAt = '2026-11-05T11:00:00.000Z';
+  docker.containers[SANDBOX].labels['org.veupathdb.curator.createdAt'] = '2026-11-05T11:00:00.000Z';
   const { record, restarted } = await trialRun(ctx, docker);
   assert.equal(restarted, `sandbox ${SANDBOX} was created again at 2026-11-05T11:00:00.000Z; the trial loaded into the one created at ${START.toISOString()}`);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list', ...FRESH_SANDBOX]);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
   assert.deepEqual(record.steps.map((s) => s.key), [...FORWARD, 'qa']);
 });
 
-test('a restart by another user drops the earlier sandbox of this proposal before creating its own', async () => {
+test('a restart by another user removes the earlier container of this proposal before creating its own', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker();
   await trial(ctx, docker);
   const { record, restarted } = await trialRun(ctx, docker, { sandboxUser: 'loader2' });
-  assert.equal(restarted, `trial already finished; dropped the earlier sandbox ${SANDBOX}`);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'list', 'drop', ...FRESH_SANDBOX]);
-  assert.ok(!(SANDBOX in docker.state.sandboxes));
-  assert.ok(record.sandbox.database in docker.state.sandboxes);
-  assert.ok(record.sandbox.database.startsWith('loader2_sbx_'));
+  assert.equal(restarted, `trial already finished; removed the earlier sandbox ${SANDBOX}`);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
+  assert.ok(!(SANDBOX in docker.containers));
+  assert.equal(record.sandbox.container, sandboxName('loader2', ACCESSION));
+  assert.ok(record.sandbox.container in docker.containers);
 });
 
-test('a changed template starts fresh', async () => {
+test('a changed template image digest starts fresh', async () => {
   const ctx = trialWorkDir();
   const docker = printFailsOnce();
   await assert.rejects(trial(ctx, docker), /exited 255/);
-  writeFileSync(join(ctx.typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, sandbox: { ...ctx.sandbox, template: 'other_template' } }));
+  const rebuilt = `sha256:${'cd'.repeat(32)}`;
+  docker.template.inspect = { ...docker.template.inspect, Id: rebuilt };
   const { record, restarted } = await trialRun(ctx, docker);
-  assert.equal(restarted, `template changed from ${TEMPLATE} to other_template`);
-  assert.equal(record.sandbox.template, 'other_template');
-  assert.equal(docker.state.createdFrom, 'other_template');
+  assert.equal(restarted, `template image changed from ${FAKE_TEMPLATE_ID} to ${rebuilt}`);
+  assert.equal(record.sandbox.templateImage, rebuilt);
+  assert.equal(docker.containers[SANDBOX].labels['org.veupathdb.curator.templateImage'], rebuilt);
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
+});
+
+test('restart reasons keep their order: template image before host, host before no steps', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trial(ctx, docker), /exited 255/);
+  editRecord(ctx.workDir, (r) => ({ ...r, sandbox: { ...r.sandbox, host: 'otherhost', templateImage: 'sha256:old' } }));
+  assert.equal((await trialRun(ctx, docker)).restarted, `template image changed from sha256:old to ${FAKE_TEMPLATE_ID}`);
+  const noSteps = trialWorkDir();
+  const refused = fakeDocker({ selects: { taxon: (sql, state) => (state.taxonLoaded ? SELECTS.taxon : (state.taxonLoaded = true, 'taxon_id\tgenetic_code_id\tcodes\n')) } });
+  await assert.rejects(trial(noSteps, refused), /has no sres\.taxon row/);
+  editRecord(noSteps.workDir, (r) => ({ ...r, sandbox: { ...r.sandbox, host: 'otherhost' } }));
+  assert.equal((await trialRun(noSteps, refused)).restarted, `sandbox ${SANDBOX} is on host otherhost, not this one; it stays there until removed on otherhost (sandbox.js list, or docker rm -f -v ${SANDBOX})`);
+});
+
+test('a sandbox recorded on another host starts fresh here, and leaves a container of that name on this host alone', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trialRun(ctx, docker, { sandboxUser: 'someone' }), /exited 255/);
+  const theirs = sandboxName('someone', ACCESSION);
+  editRecord(ctx.workDir, (r) => ({ ...r, sandbox: { ...r.sandbox, host: 'otherhost' } }));
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.equal(restarted, `sandbox ${theirs} is on host otherhost, not this one; it stays there until removed on otherhost (sandbox.js list, or docker rm -f -v ${theirs})`);
+  assert.ok(theirs in docker.containers);
+  assert.equal(record.sandbox.container, SANDBOX);
+  assert.equal(record.sandbox.host, hostname());
+  assert.deepEqual(docker.sandboxActions(), ['run', 'run']);
 });
 
 test('a leftover trial database in a fresh sandbox says the template is not clean, before any ga', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker({ selects: { leftoverDatabases: `name\n${trialDb(PRIMARY)}\n` } });
   await assert.rejects(trial(ctx, docker), (e) => e.problem.startsWith(`already has trial database ${trialDb(PRIMARY)}`)
-    && e.message.includes(`template ${TEMPLATE} is not clean`));
+    && e.message.includes(`template image ${FAKE_TEMPLATE_REF} is not clean`));
   assert.deepEqual(docker.gaCalls(), []);
 });
 
@@ -566,7 +608,7 @@ test('QA runs scoped to the trial release and records only info findings for a c
   assert.equal(record.steps.at(-1).key, 'qa');
   assert.equal(record.steps.at(-1).status, 'done');
   assert.deepEqual(record.findings.map((f) => [f.check, f.severity]), [['isfTime', 'info'], ['isfProfile', 'info'], ['isfTime', 'info'], ['isfProfile', 'info']]);
-  assert.equal(record.findings[0].message, `isfPrint:${PRIMARY}: 1 s, 0.5 s per gene`);
+  assert.equal(record.findings[0].message, `isfPrint:${PRIMARY}: 1 s wall, 0.032 s in the database over 3 statements, 0.5 s per gene`);
   const genes = docker.calls.find((c) => c.input?.startsWith('-- trial:genes')).input;
   assert.match(genes, /IN \(501\)$/);
   assert.match(docker.calls.filter((c) => c.input?.startsWith('-- trial:releases')).at(-1).input, new RegExp(`IN \\('${trialDb(PRIMARY)}'\\)`));
@@ -591,8 +633,8 @@ test('finished trial re-run starts fresh', async () => {
   await trial(ctx, docker);
   const asked = docker.queries().filter((q) => q === 'genes').length;
   const { record, restarted } = await trialRun(ctx, docker, { now: fakeClock(new Date('2026-11-06T08:00:00.000Z')) });
-  assert.match(restarted, /already finished/);
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, ...FRESH_SANDBOX]);
+  assert.equal(restarted, 'trial already finished');
+  assert.deepEqual(docker.sandboxActions(), RECREATED);
   assert.equal(record.release, '20261106T080000');
   assert.equal(record.sandbox.createdAt, '2026-11-06T08:00:00.000Z');
   assert.equal(docker.queries().filter((q) => q === 'genes').length, asked * 2);
@@ -656,28 +698,87 @@ test('a final GFF missing for a partition with features, or a missing FASTA, is 
   }
 });
 
-test('dropTrial drops the recorded sandbox and removes trial.json and the sandbox gus.config', async () => {
+test('dropTrial removes the recorded container, trial.json and the sandbox files', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker();
   await trial(ctx, docker);
-  assert.ok(existsSync(ctx.sandboxGusConfig));
+  assert.ok(existsSync(ctx.files.serviceFile) && existsSync(ctx.files.gusConfig));
   assert.deepEqual(await drop(ctx, docker), { dropped: SANDBOX });
-  assert.deepEqual(docker.adminCalls(), [...FRESH_SANDBOX, 'drop']);
-  assert.ok(!(SANDBOX in docker.state.sandboxes));
+  assert.deepEqual(docker.sandboxActions(), ['run', 'rm']);
+  assert.ok(docker.calls.some((c) => c.args.join(' ') === `rm -f -v ${SANDBOX}`));
+  assert.ok(!(SANDBOX in docker.containers));
   assert.equal(existsSync(join(ctx.workDir, 'trial/trial.json')), false);
-  assert.equal(existsSync(ctx.sandboxGusConfig), false);
+  assert.equal(existsSync(ctx.files.dir), false);
   assert.equal(existsSync(join(ctx.workDir, 'trial/.lock')), false);
   assert.ok(docker.gaCalls().every((c) => c.plugin !== PLUGIN.undo && c.plugin !== PLUGIN.isfUndo));
 });
 
-test('dropTrial drops the sandbox the record names, even one another user created', async () => {
+test('dropTrial removes the container the record names, even one another user created', async () => {
+  const ctx = trialWorkDir();
+  await trial(ctx, fakeDocker());
+  const other = fakeDocker({ containers: { [SANDBOX]: { labels: sandboxLabels(ACCESSION, 'someone') } } });
+  assert.deepEqual(await drop(ctx, other), { dropped: SANDBOX });
+  assert.deepEqual(other.sandboxActions(), ['rm']);
+  assert.ok(!(SANDBOX in other.containers));
+});
+
+test('dropTrial of a container already gone says so and still forgets the trial', async () => {
+  const ctx = trialWorkDir();
+  await trial(ctx, fakeDocker());
+  const docker = fakeDocker();
+  assert.deepEqual(await drop(ctx, docker), { dropped: SANDBOX, absent: true });
+  assert.deepEqual(docker.sandboxActions(), []);
+  assert.equal(existsSync(join(ctx.workDir, 'trial/trial.json')), false);
+});
+
+test('dropTrial refuses a sandbox recorded on another host and removes nothing', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker();
   await trial(ctx, docker);
-  const other = fakeDocker({ sandboxes: { [SANDBOX]: sandboxComment(ACCESSION, 'someone') } });
-  assert.deepEqual(await drop(ctx, other), { dropped: SANDBOX });
-  assert.deepEqual(other.adminCalls(), ['drop']);
-  assert.ok(other.calls.find((c) => c.admin === 'drop').args.slice(-2).join(' ') === `${SANDBOX} ${ACCESSION}`);
+  editRecord(ctx.workDir, (r) => ({ ...r, sandbox: { ...r.sandbox, host: 'otherhost' } }));
+  await assert.rejects(drop(ctx, docker), (e) => e instanceof PipelineError && e.problem === `sandbox ${SANDBOX} is on host otherhost`
+    && e.next === 'run trial --undo on otherhost, or drop it there with sandbox.js drop');
+  assert.deepEqual(docker.sandboxActions(), ['run']);
+  assert.ok(existsSync(join(ctx.workDir, 'trial/trial.json')) && existsSync(ctx.files.serviceFile));
+});
+
+test('dropTrial of a schema 3 record drops nothing, names the server sandbox, and forgets the trial', async () => {
+  const ctx = trialWorkDir();
+  const server = 'curator_sbx_gca_000000001_1_0a1b2c3d';
+  mkdirSync(join(ctx.workDir, 'trial'), { recursive: true });
+  writeFileSync(join(ctx.workDir, 'trial/trial.json'), JSON.stringify({
+    schemaVersion: 3, sandbox: { database: server, template: 'unidb_rebuild02_isftest', createdAt: START.toISOString() }, database: server, steps: []
+  }));
+  mkdirSync(ctx.files.dir, { recursive: true });
+  writeFileSync(ctx.files.gusConfig, 'dbiDsn=dbi:Pg:dbname=x\n');
+  const docker = fakeDocker();
+  assert.deepEqual(await drop(ctx, docker), { legacy: server });
+  assert.deepEqual(docker.calls, []);
+  assert.equal(existsSync(join(ctx.workDir, 'trial/trial.json')), false);
+  assert.equal(existsSync(ctx.files.dir), false);
+});
+
+const writeSchema3 = (ctx, fields) => {
+  mkdirSync(join(ctx.workDir, 'trial'), { recursive: true });
+  writeFileSync(join(ctx.workDir, 'trial/trial.json'), JSON.stringify({ schemaVersion: 3, steps: [], ...fields }));
+};
+
+test('dropTrial of a schema 3 record that names no server sandbox still forgets the trial', async () => {
+  const ctx = trialWorkDir();
+  writeSchema3(ctx, { sandbox: {} });
+  const docker = fakeDocker();
+  assert.deepEqual(await drop(ctx, docker), { legacy: null });
+  assert.deepEqual(docker.calls, []);
+  assert.equal(existsSync(join(ctx.workDir, 'trial/trial.json')), false);
+});
+
+test('dropTrial of a schema 3 record refuses while one of its ISF containers is still running', async () => {
+  const ctx = trialWorkDir();
+  const name = containerOf(`sequences:${PRIMARY}`);
+  writeSchema3(ctx, { sandbox: { database: 'old_sbx' }, steps: [{ key: `sequences:${PRIMARY}`, status: 'running', container: name }] });
+  const busy = fakeDocker({ running: [name] });
+  await assert.rejects(drop(ctx, busy), (e) => e instanceof PipelineError && e.problem === `container ${name} of this trial is still running`);
+  assert.ok(existsSync(join(ctx.workDir, 'trial/trial.json')));
 });
 
 test('dropTrial with no record drops nothing', async () => {
@@ -758,7 +859,7 @@ test('a rerun or --undo refuses while a container of this trial is still running
     const busy = fakeDocker({ running: [name, 'curator-trial-1-other'] });
     await assert.rejects(attempt(busy), (e) => e instanceof PipelineError && e.problem === `container ${name} of this trial is still running` && e.next === `wait for it, or docker rm -f ${name}`);
     assert.deepEqual(busy.gaCalls(), []);
-    assert.deepEqual(busy.adminCalls(), []);
+    assert.deepEqual(busy.sandboxActions(), []);
     assert.equal(existsSync(join(ctx.workDir, 'trial/.lock')), false);
   }
   const free = fakeDocker({ running: ['curator-trial-1-other'] });

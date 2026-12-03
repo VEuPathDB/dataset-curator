@@ -5,7 +5,9 @@
  * Specs: docs/superpowers/specs/2026-11-04-gff-pipeline-design.md, docs/superpowers/specs/2026-11-05-trial-isf-runner-design.md,
  * docs/superpowers/specs/2026-11-05-functional-extraction-design.md
  */
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { formatFinding } from './checks.js';
 import { runBuild } from './commands/build.js';
@@ -14,6 +16,7 @@ import { runFinalize } from './commands/finalize.js';
 import { runFunctional } from './commands/functional.js';
 import { runSurvey } from './commands/survey.js';
 import { dropTrial, runTrial } from './commands/trial.js';
+import { connectLine, startedLine } from '../lib/sandbox-files.js';
 import { PipelineError } from './workdir.js';
 
 const USAGE = [
@@ -45,15 +48,27 @@ function fail(message, exitCode = 1) {
 
 const print = (lines) => console.log(lines.join('\n'));
 
-function trialLines({ record, restarted }, workDir) {
+export function trialLines({ record, restarted, connect }, workDir) {
   const last = new Map(record.steps.map((s) => [s.key, s]));
+  const { container, templateImageRef, templateImage } = record.sandbox;
   return [
-    `Sandbox: ${record.sandbox.database} (from ${record.sandbox.template})`,
+    `Sandbox: ${container} (${templateImageRef}, ${templateImage.replace(/^sha256:/, '').slice(0, 12)})`,
+    connectLine(connect.container, connect.login, connect.database),
+    ...(connect.started ? [startedLine(connect.container, connect.started)] : []),
     ...(restarted ? [`Restarted: ${restarted}`] : []),
     ...[...last.values()].map((s) => `  ${s.key}: ${s.status}${s.algInvocationId == null ? '' : ` (AlgInvocationId ${s.algInvocationId})`}, ${s.seconds} s`),
     ...record.findings.map(formatFinding),
     `Wrote ${join(workDir, 'trial', 'trial.json')}`
   ];
+}
+
+export function undoLine(result, workDir) {
+  const trialJson = join(workDir, 'trial', 'trial.json');
+  if ('legacy' in result) {
+    return result.legacy ? `Server sandbox ${result.legacy} was not dropped: drop it by hand; removed ${trialJson}` : `No server sandbox recorded; removed ${trialJson}`;
+  }
+  if (!result.dropped) return 'No trial.json; nothing to drop';
+  return result.absent ? `Sandbox ${result.dropped} was already gone; removed ${trialJson}` : `Removed sandbox ${result.dropped}; removed ${trialJson}`;
 }
 
 async function main() {
@@ -96,8 +111,7 @@ async function main() {
     const { taxonId, undo } = values;
     if (undo) {
       if (taxonId !== undefined) fail(`trial --undo takes no --taxonId.\n${USAGE}`);
-      const { dropped } = await dropTrial({ workDir });
-      print([dropped ? `Dropped sandbox ${dropped}; removed ${join(workDir, 'trial', 'trial.json')}` : 'No trial.json; nothing to drop']);
+      print([undoLine(await dropTrial({ workDir }), workDir)]);
       return;
     }
     const result = await runTrial({ workDir, taxonId: taxonId === undefined ? undefined : Number(taxonId) });
@@ -106,8 +120,10 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  if (err instanceof PipelineError) fail(`Error: ${err.message}`, err.exitCode);
-  if (err.code?.startsWith('ERR_PARSE_ARGS')) fail(`${err.message}\n${USAGE}`);
-  fail(err.stack ?? String(err));
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+  main().catch((err) => {
+    if (err instanceof PipelineError) fail(`Error: ${err.message}`, err.exitCode);
+    if (err.code?.startsWith('ERR_PARSE_ARGS')) fail(`${err.message}\n${USAGE}`);
+    fail(err.stack ?? String(err));
+  });
+}
