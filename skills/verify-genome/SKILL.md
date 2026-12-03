@@ -127,15 +127,16 @@ When `trial` finishes it prints two lines, then the steps and findings:
 
 ```
 Sandbox: <container> (<template image>, <short image ID>)
-Connect: PGSERVICEFILE=<abs path>/proposals/<PROPOSAL>/sandbox/pg_service.conf psql "service=<container>"
+Connect: docker exec -it <container> psql -U <login> -d <database>
 ```
 
 A resume that had to start a stopped container adds `Started sandbox
 <container> again (it was <status>); port <port>` after them.
 
 Show the `Connect:` line to the data loader, who runs it to inspect the
-sandbox. **Never read `proposals/<PROPOSAL>/sandbox/pg_service.conf`** (it holds
-the sandbox's password), `gus.config` or `.pgpass`. To remove the sandbox
+sandbox (psql inside the container, no password). **Never read
+`proposals/<PROPOSAL>/sandbox/gus.config`** (it holds the sandbox's password),
+`pg_service.conf` or `.pgpass`. To remove the sandbox
 container and clear `trial.json`:
 
 ```bash
@@ -172,7 +173,7 @@ node scripts/genome/genome-pipeline.js functional --workDir <work>
 
 **ID prompt 2.** Show the user the built IDs (`final/<partition>/transcriptInfoAndIds`
 and the functional files) and ask the same question. A change goes back to
-`ids.tsv`, then build, finalize, `trial` (it restarts from a fresh copy) and functional.
+`ids.tsv`, then build, finalize, `trial` (it restarts with a fresh container) and functional.
 
 ## Amend
 
@@ -244,7 +245,7 @@ the project file.
 - Create or remove sandboxes only through `trial`, `trial --undo`, mark-ready,
   request-revision, and `sandbox.js drop` for a proposal id the data loader
   names (`--all-users` only on their explicit say-so). Never read
-  `proposals/<PROPOSAL>/sandbox/pg_service.conf`, a gus.config or a `.pgpass`;
+  `proposals/<PROPOSAL>/sandbox/gus.config`, a `pg_service.conf` or a `.pgpass`;
   show the `Connect:` line instead. Never build the template image.
 - Never pass a `--workDir` other than the proposal's work area.
 - Never choose `orthomclAbbrev` or family props on the user's behalf.

@@ -16,7 +16,7 @@ import {
   TEMPLATE_LABEL,
   templateImageInfo,
 } from '../shared/scripts/lib/sandbox-db.js';
-import { sandboxFiles, serviceFileText } from '../shared/scripts/lib/sandbox-files.js';
+import { sandboxFiles, sandboxGusConfigText, serviceFileText } from '../shared/scripts/lib/sandbox-files.js';
 import { FAKE_TEMPLATE_ID, FAKE_TEMPLATE_LABELS, FAKE_TEMPLATE_REF, fakeContainers } from './sandbox-docker-fake.js';
 
 describe('sandboxName', () => {
@@ -132,6 +132,7 @@ const DATABASE = FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}database`];
 const LOGIN = FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}login`];
 
 const ourLabels = (over = {}) => ({
+  ...FAKE_TEMPLATE_LABELS,
   [`${SANDBOX_LABEL}sandbox`]: '1',
   [`${SANDBOX_LABEL}proposalId`]: PROPOSAL,
   [`${SANDBOX_LABEL}user`]: USER,
@@ -190,11 +191,14 @@ describe('ensureSandbox', () => {
       createdAt: NOW(), files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, port, login: LOGIN,
     });
     assert.equal(readFileSync(files.serviceFile, 'utf8'),
-      serviceFileText({ service: CONTAINER, port, database: DATABASE, login: LOGIN, password: PASSWORD }));
+      serviceFileText({ service: CONTAINER, port, database: DATABASE, login: LOGIN }));
     assert.equal(statSync(files.serviceFile).mode & 0o777, 0o600);
-    const gusConfig = readFileSync(files.gusConfig, 'utf8');
-    assert.match(gusConfig, new RegExp(`^dbiDsn=dbi:Pg:service=${CONTAINER}$`, 'm'));
-    assert.ok(!gusConfig.includes(PASSWORD));
+    assert.ok(!readFileSync(files.serviceFile, 'utf8').includes(PASSWORD));
+    assert.equal(readFileSync(files.gusConfig, 'utf8'), sandboxGusConfigText({
+      service: CONTAINER, login: LOGIN, password: PASSWORD, gusUser: FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}gusUser`],
+      project: FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}project`],
+    }));
+    assert.equal(statSync(files.gusConfig).mode & 0o777, 0o600);
   });
 
   it('never passes the password to docker, only its verifier', () => {
@@ -308,19 +312,23 @@ describe('ensureSandbox', () => {
 });
 
 describe('connectSandbox', () => {
+  const GUS_CONFIG_TEXT = sandboxGusConfigText({ service: CONTAINER, login: LOGIN, password: PASSWORD, gusUser: 'gus_user', project: 'PlasmoDB' });
   const seeded = (status) => {
     const typeDir = typeDirFor();
     const fake = fakeContainers({ containers: { [CONTAINER]: { labels: ourLabels(), status, port: 40000 } } });
     const files = sandboxFiles(typeDir, PROPOSAL);
     mkdirSync(files.dir, { recursive: true });
-    writeFileSync(files.serviceFile, serviceFileText({ service: CONTAINER, port: 40000, database: DATABASE, login: LOGIN, password: PASSWORD }), { mode: 0o600 });
+    writeFileSync(files.serviceFile, serviceFileText({ service: CONTAINER, port: 40000, database: DATABASE, login: LOGIN }), { mode: 0o600 });
+    writeFileSync(files.gusConfig, GUS_CONFIG_TEXT, { mode: 0o600 });
     const connect = (over = {}) => connectSandbox({ typeDir, proposalId: PROPOSAL, container: CONTAINER, exec: fake.exec, sleep: noSleep, ...over });
     return { fake, files, connect };
   };
 
   it('reads the port of a running container', () => {
     const { fake, files, connect } = seeded('running');
-    assert.deepEqual(connect(), { port: 40000, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, started: null });
+    assert.deepEqual(connect(), {
+      port: 40000, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, started: null, login: LOGIN, database: DATABASE,
+    });
     assert.ok(!verbs(fake.calls).includes('start'));
   });
 
@@ -334,7 +342,7 @@ describe('connectSandbox', () => {
     assert.equal(result.port, port);
     assert.equal(result.started, 'exited');
     assert.equal(readFileSync(files.serviceFile, 'utf8'),
-      serviceFileText({ service: CONTAINER, port, database: DATABASE, login: LOGIN, password: PASSWORD }));
+      serviceFileText({ service: CONTAINER, port, database: DATABASE, login: LOGIN }));
   });
 
   it('reports a missing container', () => {
@@ -343,18 +351,37 @@ describe('connectSandbox', () => {
     assert.deepEqual(connect(), { missing: 'container' });
   });
 
-  it('reports a missing service file', () => {
+  it('reports a missing gus.config, which alone holds the password', () => {
+    const { fake, files, connect } = seeded('exited');
+    rmSync(files.gusConfig);
+    assert.deepEqual(connect(), { missing: 'gusConfig' });
+    assert.ok(!verbs(fake.calls).includes('start'));
+  });
+
+  it('regenerates a missing service file from the container labels and port, leaving gus.config alone', () => {
     const { fake, files, connect } = seeded('exited');
     rmSync(files.serviceFile);
-    assert.deepEqual(connect(), { missing: 'serviceFile' });
-    assert.ok(!verbs(fake.calls).includes('start'));
+    const result = connect();
+    const port = fake.state.containers[CONTAINER].port;
+    assert.equal(result.port, port);
+    assert.equal(result.started, 'exited');
+    assert.equal(readFileSync(files.serviceFile, 'utf8'), serviceFileText({ service: CONTAINER, port, database: DATABASE, login: LOGIN }));
+    assert.equal(statSync(files.serviceFile).mode & 0o777, 0o600);
+    assert.equal(readFileSync(files.gusConfig, 'utf8'), GUS_CONFIG_TEXT);
+  });
+
+  it('refuses a container without the template login label', () => {
+    const { fake, connect } = seeded('running');
+    delete fake.state.containers[CONTAINER].labels[`${TEMPLATE_LABEL}login`];
+    assert.throws(() => connect(), (err) => err.message.includes(`${TEMPLATE_LABEL}login`));
   });
 
   it('refuses a published port that is not one loopback line', () => {
     const typeDir = typeDirFor();
     const files = sandboxFiles(typeDir, PROPOSAL);
     mkdirSync(files.dir, { recursive: true });
-    writeFileSync(files.serviceFile, serviceFileText({ service: CONTAINER, port: 1, database: DATABASE, login: LOGIN, password: PASSWORD }));
+    writeFileSync(files.serviceFile, serviceFileText({ service: CONTAINER, port: 1, database: DATABASE, login: LOGIN }));
+    writeFileSync(files.gusConfig, GUS_CONFIG_TEXT);
     const fake = fakeContainers({ containers: { [CONTAINER]: { labels: ourLabels() } }, portOutput: '0.0.0.0:5000\n' });
     assert.throws(() => connectSandbox({ typeDir, proposalId: PROPOSAL, container: CONTAINER, exec: fake.exec, sleep: noSleep }),
       (err) => err.message.includes('0.0.0.0:5000'));

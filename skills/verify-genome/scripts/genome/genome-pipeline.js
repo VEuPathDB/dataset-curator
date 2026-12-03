@@ -53,7 +53,7 @@ export function trialLines({ record, restarted, connect }, workDir) {
   const { container, templateImageRef, templateImage } = record.sandbox;
   return [
     `Sandbox: ${container} (${templateImageRef}, ${templateImage.replace(/^sha256:/, '').slice(0, 12)})`,
-    connectLine(connect.container, connect.serviceFile),
+    connectLine(connect.container, connect.login, connect.database),
     ...(connect.started ? [startedLine(connect.container, connect.started)] : []),
     ...(restarted ? [`Restarted: ${restarted}`] : []),
     ...[...last.values()].map((s) => `  ${s.key}: ${s.status}${s.algInvocationId == null ? '' : ` (AlgInvocationId ${s.algInvocationId})`}, ${s.seconds} s`),

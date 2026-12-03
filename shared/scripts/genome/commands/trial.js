@@ -453,13 +453,14 @@ function restartReason(previous, { workDir, genomeBuildSha256, loaded, taxonId, 
   return null;
 }
 
-/** Starts the container if it stopped and rewrites its port; a container or service file gone since makes a restart reason instead. */
+/** Starts the container if it stopped and rewrites its port; a container or gus.config gone since makes a restart reason instead. */
 function connectResumed(previous, { typeDir, proposalId, exec, sleep }) {
   const { container } = previous.sandbox;
   const connected = asPipelineError('sandbox', SANDBOX_NEXT, () => connectSandbox({ typeDir, proposalId, container, exec, sleep }));
   if (connected.missing === 'container') return { reason: `sandbox ${container} no longer exists` };
-  if (connected.missing === 'serviceFile') return { reason: `${sandboxFiles(typeDir, proposalId).serviceFile} is missing; the sandbox password cannot be recovered` };
-  return { files: connected.files, started: connected.started ? { was: connected.started, port: connected.port } : null };
+  if (connected.missing === 'gusConfig') return { reason: `${sandboxFiles(typeDir, proposalId).gusConfig} is missing; the sandbox password cannot be recovered` };
+  const { files, login, database } = connected;
+  return { files, login, database, started: connected.started ? { was: connected.started, port: connected.port } : null };
 }
 
 /** A restart by another user makes a container of another name; the earlier one on this host, still this proposal's, is removed rather than orphaned. */
@@ -488,17 +489,18 @@ function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser, host, n
   const startedAt = now();
   let record;
   let files;
+  let login;
   if (resuming) {
     settleRunning(previous);
     record = previous;
-    files = connected.files;
+    ({ files, login } = connected);
   } else {
     const removed = previous ? removeEarlierSandbox(previous, { proposalId, sandboxUser, host, exec }) : null;
     if (removed) restarted = `${restarted}; removed the earlier sandbox ${removed}`;
     const made = asPipelineError('sandbox', SANDBOX_NEXT, () => ensureSandbox({
       typeDir, sandbox, proposalId, user: sandboxUser, host, exec, now: () => startedAt.toISOString(), newPassword, sleep
     }));
-    files = made.files;
+    ({ files, login } = made);
     const { container, database, templateImage, templateImageRef, createdAt } = made;
     record = newTrialRecord({
       genomeBuildSha256, loaded, taxonId, release: releaseVersion(startedAt), startedAt: startedAt.toISOString(),
@@ -518,7 +520,7 @@ function startOrResume({ workDir, taxonId, exec, now, user, sandboxUser, host, n
     names: Object.values(record.trialDatabases), release: record.release, fresh: !resuming, sourceIds: resuming ? [] : fastaSourceIds(build, workDir)
   }, { exec });
   const started = resuming && connected.started ? { started: connected.started } : {};
-  return { record, ctx, restarted, connect: { container: record.sandbox.container, serviceFile: files.serviceFile, ...started } };
+  return { record, ctx, restarted, connect: { container: record.sandbox.container, login, database: record.sandbox.database, ...started } };
 }
 
 /** Loads into this proposal's sandbox container: resumed when it can be, otherwise a fresh one with `restarted` saying why. */

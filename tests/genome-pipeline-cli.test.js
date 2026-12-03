@@ -6,7 +6,7 @@ import { runTrial } from '../shared/scripts/genome/commands/trial.js';
 import { trialLines, undoLine } from '../shared/scripts/genome/genome-pipeline.js';
 import { FUNCTIONAL_GFF3, functionalWorkDir } from './genome-functional-helpers.js';
 import { CM, fakeApiCommonData, fetchedWorkDir, gffLine, perlMissing, tempDir, writeRecipe } from './genome-helpers.js';
-import { FAKE_PASSWORD, FAKE_TEMPLATE_REF, fakeClock, fakeDocker, SANDBOX, SANDBOX_USER, TAXON_ID, trialWorkDir, USER } from './genome-trial-helpers.js';
+import { FAKE_PASSWORD, FAKE_TEMPLATE_REF, fakeClock, fakeDocker, SANDBOX, SANDBOX_USER, TAXON_ID, TEMPLATE, trialWorkDir, USER } from './genome-trial-helpers.js';
 
 const CLI = new URL('../shared/scripts/genome/genome-pipeline.js', import.meta.url).pathname;
 const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf-8' });
@@ -107,7 +107,7 @@ test('after a trial the CLI names the sandbox and how to connect to it, and neve
   });
   const lines = trialLines(result, ctx.workDir);
   assert.equal(lines[0], `Sandbox: ${SANDBOX} (${FAKE_TEMPLATE_REF}, ${'ab'.repeat(6)})`);
-  assert.equal(lines[1], `Connect: PGSERVICEFILE=${ctx.files.serviceFile} psql "service=${SANDBOX}"`);
+  assert.equal(lines[1], `Connect: docker exec -it ${SANDBOX} psql -U isf_login -d ${TEMPLATE}`);
   assert.ok(lines.includes(`Wrote ${join(ctx.workDir, 'trial', 'trial.json')}`));
   assert.ok(lines.every((line) => !line.includes(FAKE_PASSWORD)));
   const restarted = trialLines({ ...result, restarted: 'trial already finished' }, ctx.workDir);

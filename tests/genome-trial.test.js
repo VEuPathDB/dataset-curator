@@ -92,7 +92,7 @@ test('fresh trial creates a sandbox container and loads into it through its file
   });
   assert.equal(record.result, 'passed');
   assert.equal(restarted, null);
-  assert.deepEqual(connect, { container: SANDBOX, serviceFile: ctx.files.serviceFile });
+  assert.deepEqual(connect, { container: SANDBOX, login: 'isf_login', database: TEMPLATE });
   const labels = docker.containers[SANDBOX].labels;
   assert.deepEqual([labels['org.veupathdb.curator.proposalId'], labels['org.veupathdb.curator.user']], [ACCESSION, SANDBOX_USER]);
   assert.equal(docker.containers[SANDBOX].status, 'running');
@@ -413,7 +413,7 @@ test('resume reuses a running sandbox container and its files', async () => {
   assert.equal(docker.gaCalls().length, 9);
   assert.deepEqual(record.steps.filter((s) => s.key === `isfPrint:${PRIMARY}`).map((s) => s.status), ['failed', 'done']);
   assert.equal(record.result, 'passed');
-  assert.deepEqual(connect, { container: SANDBOX, serviceFile: ctx.files.serviceFile });
+  assert.deepEqual(connect, { container: SANDBOX, login: 'isf_login', database: TEMPLATE });
 });
 
 test('resume starts an exited sandbox container and rewrites the port it now publishes', async () => {
@@ -426,7 +426,7 @@ test('resume starts an exited sandbox container and rewrites the port it now pub
   assert.deepEqual(docker.sandboxActions(), ['run', 'start']);
   assert.equal(docker.containers[SANDBOX].status, 'running');
   assert.match(readFileSync(ctx.files.serviceFile, 'utf-8'), new RegExp(`^port=${docker.containers[SANDBOX].port}$`, 'm'));
-  assert.deepEqual(connect, { container: SANDBOX, serviceFile: ctx.files.serviceFile, started: { was: 'exited', port: docker.containers[SANDBOX].port } });
+  assert.deepEqual(connect, { container: SANDBOX, login: 'isf_login', database: TEMPLATE, started: { was: 'exited', port: docker.containers[SANDBOX].port } });
 });
 
 test('resume reuses a sandbox container another user created for this proposal', async () => {
@@ -453,16 +453,30 @@ test('resume with the sandbox container gone starts fresh', async () => {
   assert.ok(SANDBOX in docker.containers);
 });
 
-test('resume with the service file gone starts fresh: its password cannot be recovered', async () => {
+test('resume with gus.config gone starts fresh: its password cannot be recovered', async () => {
   const ctx = trialWorkDir();
   const docker = printFailsOnce();
   await assert.rejects(trial(ctx, docker), /exited 255/);
-  rmSync(ctx.files.serviceFile);
+  rmSync(ctx.files.gusConfig);
   const { record, restarted } = await trialRun(ctx, docker);
-  assert.equal(restarted, `${ctx.files.serviceFile} is missing; the sandbox password cannot be recovered`);
+  assert.equal(restarted, `${ctx.files.gusConfig} is missing; the sandbox password cannot be recovered`);
   assert.deepEqual(docker.sandboxActions(), RECREATED);
   assert.equal(record.result, 'passed');
-  assert.ok(existsSync(ctx.files.serviceFile));
+  assert.ok(existsSync(ctx.files.gusConfig));
+});
+
+test('resume with the service file gone regenerates it and keeps the sandbox and gus.config', async () => {
+  const ctx = trialWorkDir();
+  const docker = printFailsOnce();
+  await assert.rejects(trial(ctx, docker), /exited 255/);
+  const gusConfig = readFileSync(ctx.files.gusConfig, 'utf-8');
+  rmSync(ctx.files.serviceFile);
+  const { record, restarted } = await trialRun(ctx, docker);
+  assert.equal(restarted, null);
+  assert.deepEqual(docker.sandboxActions(), ['run']);
+  assert.equal(record.result, 'passed');
+  assert.match(readFileSync(ctx.files.serviceFile, 'utf-8'), new RegExp(`^port=${docker.containers[SANDBOX].port}$`, 'm'));
+  assert.equal(readFileSync(ctx.files.gusConfig, 'utf-8'), gusConfig);
 });
 
 test('a refused preflight runs no ga, but its record names the container so trial --undo removes it', async () => {

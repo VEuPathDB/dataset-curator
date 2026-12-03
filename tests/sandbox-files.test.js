@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  connectLine,
   removeSandboxFiles,
   sandboxFiles,
   sandboxGusConfigText,
@@ -24,20 +25,18 @@ describe('sandboxFiles', () => {
 });
 
 describe('serviceFileText', () => {
-  it('renders the service entry', () => {
+  it('renders the service entry without a password', () => {
     assert.equal(
-      serviceFileText({ service: 'svc', port: 5433, database: 'db', login: 'me', password: 'pw' }),
-      '[svc]\nhost=127.0.0.1\nport=5433\ndbname=db\nuser=me\npassword=pw\n',
+      serviceFileText({ service: 'svc', port: 5433, database: 'db', login: 'me' }),
+      '[svc]\nhost=127.0.0.1\nport=5433\ndbname=db\nuser=me\n',
     );
   });
 });
 
 describe('withServicePort', () => {
-  const text = serviceFileText({ service: 'svc', port: 5433, database: 'db', login: 'me', password: 'pw' });
+  const text = serviceFileText({ service: 'svc', port: 5433, database: 'db', login: 'me' });
   it('changes only the port line', () => {
-    const out = withServicePort(text, 6000);
-    assert.equal(out, text.replace('port=5433', 'port=6000'));
-    assert.match(out, /password=pw/);
+    assert.equal(withServicePort(text, 6000), text.replace('port=5433', 'port=6000'));
   });
   it('throws unless there is exactly one port line', () => {
     assert.throws(() => withServicePort('[svc]\nhost=x\n', 6000));
@@ -46,9 +45,9 @@ describe('withServicePort', () => {
 });
 
 describe('sandboxGusConfigText', () => {
-  const text = sandboxGusConfigText({ service: 'svc', login: 'me', gusUser: 'gu', project: 'PlasmoDB' });
-  it('holds no password and points at the service', () => {
-    assert.match(text, /^databasePassword=$/m);
+  const text = sandboxGusConfigText({ service: 'svc', login: 'me', password: 'pw', gusUser: 'gu', project: 'PlasmoDB' });
+  it('holds the password and points at the service', () => {
+    assert.match(text, /^databasePassword=pw$/m);
     assert.match(text, /^dbiDsn=dbi:Pg:service=svc$/m);
     assert.match(text, /^dbVendor=Postgres$/m);
     assert.match(text, /^databaseLogin=me$/m);
@@ -57,6 +56,15 @@ describe('sandboxGusConfigText', () => {
     assert.match(text, /^project=PlasmoDB$/m);
     assert.match(text, /^perl=\/usr\/bin\/perl$/m);
     assert.match(text, /^coreSchemaName=core$/m);
+  });
+  it('refuses an empty password, which GUS rejects', () => {
+    assert.throws(() => sandboxGusConfigText({ service: 'svc', login: 'me', password: '', gusUser: 'gu', project: 'PlasmoDB' }), /password/);
+  });
+});
+
+describe('connectLine', () => {
+  it('connects through the container socket, with no password or port', () => {
+    assert.equal(connectLine('c', 'me', 'db'), 'Connect: docker exec -it c psql -U me -d db');
   });
 });
 

@@ -107,14 +107,16 @@ export const FAKE_PASSWORD = 'FakeSandboxPassword0000000000000';
 
 /** The files ensureSandbox writes, for tests that build a run context without a trial. */
 export function writeSandboxFiles({ files }, database = TEMPLATE, port = 49153) {
-  writePrivateFile(files.serviceFile, serviceFileText({ service: SANDBOX, port, database, login: 'isf_login', password: FAKE_PASSWORD }));
-  writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: SANDBOX, login: 'isf_login', gusUser: 'gus_user', project: 'PlasmoDB' }));
+  writePrivateFile(files.serviceFile, serviceFileText({ service: SANDBOX, port, database, login: 'isf_login' }));
+  writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: SANDBOX, login: 'isf_login', password: FAKE_PASSWORD, gusUser: 'gus_user', project: 'PlasmoDB' }));
   return files;
 }
 
-/** The labels ensureSandbox puts on a container, for seeding fakeDocker's containers. */
-export const sandboxLabels = (proposalId, user = SANDBOX_USER, createdAt = START.toISOString(), templateImage = FAKE_TEMPLATE_ID) =>
-  Object.fromEntries(Object.entries({ sandbox: '1', proposalId, user, createdAt, templateImage }).map(([k, v]) => [`${SANDBOX_LABEL}${k}`, v]));
+/** The labels a sandbox container carries (its template image's, then ensureSandbox's), for seeding fakeDocker's containers. */
+export const sandboxLabels = (proposalId, user = SANDBOX_USER, createdAt = START.toISOString(), templateImage = FAKE_TEMPLATE_ID) => ({
+  ...FAKE_TEMPLATE_LABELS,
+  ...Object.fromEntries(Object.entries({ sandbox: '1', proposalId, user, createdAt, templateImage }).map(([k, v]) => [`${SANDBOX_LABEL}${k}`, v])),
+});
 
 /** Each call returns the next second, starting at `start`. */
 export function fakeClock(start = START) {

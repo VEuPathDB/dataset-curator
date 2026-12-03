@@ -29,7 +29,7 @@ export function bindMount(src, dst, { readonly = false } = {}) {
 export const CONTAINER_PREFIX = 'curator-trial-';
 export const containerName = (key) => `${CONTAINER_PREFIX}${process.pid}-${key.replace(/[^A-Za-z0-9_.-]/g, '_')}`;
 
-/** The service file mount and the variable that points libpq at it; the file is the only place the password lives. */
+/** The service file mount and the variable that points libpq at it; the file holds no password, which gus.config carries. */
 export function serviceFileArgs(ctx) {
   if (!ctx.serviceFile) throw new PipelineError('trial', 'docker', 'run context has no serviceFile', 'pass it when building the context');
   return ['-e', `PGSERVICEFILE=${SERVICE_FILE_MOUNT}`, '--mount', bindMount(ctx.serviceFile, SERVICE_FILE_MOUNT, { readonly: true })];

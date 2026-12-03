@@ -192,8 +192,8 @@ export function ensureSandbox({
     docker(exec, ['exec', container, ...PSQL, '-d', database, '-c', 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'],
       `creating the extension of sandbox ${container}`);
     const port = publishedPort(exec, container);
-    writePrivateFile(files.serviceFile, serviceFileText({ service: container, port, database, login, password }));
-    writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: container, login, gusUser: template.gusUser, project: template.project }));
+    writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: container, login, password, gusUser: template.gusUser, project: template.project }));
+    writePrivateFile(files.serviceFile, serviceFileText({ service: container, port, database, login }));
     return {
       container, host, database, templateImage: template.id, templateImageRef: sandbox.templateImage, createdAt,
       files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, port, login,
@@ -211,23 +211,33 @@ export function ensureSandbox({
   }
 }
 
+/** Docker merges the template image's labels into the container's. */
+function containerTemplateLabel(labels, container, name) {
+  const value = labels[`${TEMPLATE_LABEL}${name}`];
+  if (!value) throw sandboxError(`sandbox ${container} has no label ${TEMPLATE_LABEL}${name}`, 'remove it with sandbox.js drop and run trial again');
+  return value;
+}
+
+/** gus.config alone holds the password, so only its loss is unrecoverable; a lost service file is written again. */
 export function connectSandbox({ typeDir, proposalId, container, exec = defaultExec, sleep = defaultSleep, readyTimeoutMs = 120000 }) {
   const files = sandboxFiles(typeDir, proposalId);
   const existing = inspectContainer(exec, container);
   if (!existing) return { missing: 'container' };
   if (!isProposals(existing.labels, proposalId)) throw notOurs(container);
-  if (!existsSync(files.serviceFile)) return { missing: 'serviceFile' };
-  const text = readFileSync(files.serviceFile, 'utf8');
+  if (!existsSync(files.gusConfig)) return { missing: 'gusConfig' };
+  const database = containerTemplateLabel(existing.labels, container, 'database');
+  const login = containerTemplateLabel(existing.labels, container, 'login');
   const started = existing.status === 'running' ? null : existing.status ?? 'stopped';
   if (started) {
     docker(exec, ['start', container], `start of sandbox ${container}`);
-    const database = /^dbname=(.*)$/m.exec(text)?.[1];
-    if (!database) throw sandboxError(`${files.serviceFile} has no dbname= line`, 'run trial again to recreate the sandbox');
     waitUntilReady({ exec, container, database, sleep, readyTimeoutMs });
   }
   const port = publishedPort(exec, container);
-  writePrivateFile(files.serviceFile, withServicePort(text, port));
-  return { port, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, started };
+  const text = existsSync(files.serviceFile)
+    ? withServicePort(readFileSync(files.serviceFile, 'utf8'), port)
+    : serviceFileText({ service: container, port, database, login });
+  writePrivateFile(files.serviceFile, text);
+  return { port, files: { serviceFile: files.serviceFile, gusConfig: files.gusConfig }, started, login, database };
 }
 
 export function dropSandbox({ container, proposalId, exec = defaultExec }) {

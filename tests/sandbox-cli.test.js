@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listWithStatus, dropOrphan, connectProposal } from '../shared/scripts/sandbox.js';
 import { sandboxName } from '../shared/scripts/lib/sandbox-db.js';
-import { sandboxFiles, serviceFileText } from '../shared/scripts/lib/sandbox-files.js';
-import { fakeContainers } from './sandbox-docker-fake.js';
+import { sandboxFiles, sandboxGusConfigText, serviceFileText } from '../shared/scripts/lib/sandbox-files.js';
+import { FAKE_TEMPLATE_LABELS, fakeContainers } from './sandbox-docker-fake.js';
 import { sandboxLabels } from './genome-trial-helpers.js';
 
 /** Containers for [proposalId, user, state?] triples, labelled as ensureSandbox labels them. */
@@ -143,22 +143,24 @@ describe('sandbox.js command line', () => {
 
 describe('connectProposal', () => {
   const PASSWORD = 'PASSWORD-SENTINEL-connect';
-  function seeded(sandboxes, { serviceFile = true } = {}) {
+  const LOGIN = FAKE_TEMPLATE_LABELS['org.veupathdb.isf-template.login'];
+  const DATABASE = FAKE_TEMPLATE_LABELS['org.veupathdb.isf-template.database'];
+  function seeded(sandboxes, { serviceFile = true, gusConfig = true } = {}) {
     const { typeDir } = setup(['A']);
     const fake = docker(sandboxes);
-    if (serviceFile) {
-      const files = sandboxFiles(typeDir, 'A');
-      mkdirSync(files.dir, { recursive: true });
-      writeFileSync(files.serviceFile, serviceFileText({ service: sandboxName('bob', 'A'), port: 1, database: 'db', login: 'l', password: PASSWORD }));
-    }
-    return { typeDir, fake, serviceFile: sandboxFiles(typeDir, 'A').serviceFile };
+    const files = sandboxFiles(typeDir, 'A');
+    mkdirSync(files.dir, { recursive: true });
+    const service = sandboxName('bob', 'A');
+    if (serviceFile) writeFileSync(files.serviceFile, serviceFileText({ service, port: 1, database: DATABASE, login: LOGIN }));
+    if (gusConfig) writeFileSync(files.gusConfig, sandboxGusConfigText({ service, login: LOGIN, password: PASSWORD, gusUser: 'g', project: 'p' }));
+    return { typeDir, fake, serviceFile: files.serviceFile, gusConfig: files.gusConfig };
   }
   const connect = ({ typeDir, fake }, over = {}) => connectProposal({ typeDir, proposalId: 'A', user: 'bob', exec: fake.exec, sleep: () => {}, ...over });
 
   it('prints the Connect line for a running sandbox, without starting it', () => {
     const ctx = seeded([['A', 'bob']]);
     const out = connect(ctx);
-    assert.deepEqual(out, { ok: true, lines: [`Connect: PGSERVICEFILE=${ctx.serviceFile} psql "service=${sandboxName('bob', 'A')}"`] });
+    assert.deepEqual(out, { ok: true, lines: [`Connect: docker exec -it ${sandboxName('bob', 'A')} psql -U ${LOGIN} -d ${DATABASE}`] });
     assert.ok(!ctx.fake.calls.some((c) => c.args[0] === 'start'));
   });
 
@@ -167,15 +169,24 @@ describe('connectProposal', () => {
     const out = connect(ctx);
     const container = sandboxName('bob', 'A');
     const { port } = ctx.fake.state.containers[container];
-    assert.deepEqual(out.lines, [`Connect: PGSERVICEFILE=${ctx.serviceFile} psql "service=${container}"`, `Started sandbox ${container} again (it was exited); port ${port}`]);
+    assert.deepEqual(out.lines, [`Connect: docker exec -it ${container} psql -U ${LOGIN} -d ${DATABASE}`, `Started sandbox ${container} again (it was exited); port ${port}`]);
     assert.equal(ctx.fake.state.containers[container].status, 'running');
     assert.match(readFileSync(ctx.serviceFile, 'utf8'), new RegExp(`^port=${port}$`, 'm'));
     assert.ok(out.lines.every((l) => !l.includes(PASSWORD)));
   });
 
-  it('says why and to run trial again when the service file is gone', () => {
+  it('says why and to run trial again when gus.config is gone', () => {
+    const ctx = seeded([['A', 'bob']], { gusConfig: false });
+    assert.deepEqual(connect(ctx), { ok: false, lines: [`${ctx.gusConfig} is missing; the sandbox password cannot be recovered`, 'Next: run trial again'] });
+  });
+
+  it('regenerates a missing service file and connects', () => {
     const ctx = seeded([['A', 'bob']], { serviceFile: false });
-    assert.deepEqual(connect(ctx), { ok: false, lines: [`${ctx.serviceFile} is missing; the sandbox password cannot be recovered`, 'Next: run trial again'] });
+    const container = sandboxName('bob', 'A');
+    const out = connect(ctx);
+    assert.deepEqual(out, { ok: true, lines: [`Connect: docker exec -it ${container} psql -U ${LOGIN} -d ${DATABASE}`] });
+    assert.match(readFileSync(ctx.serviceFile, 'utf8'), new RegExp(`^port=${ctx.fake.state.containers[container].port}$`, 'm'));
+    assert.ok(!readFileSync(ctx.serviceFile, 'utf8').includes(PASSWORD));
   });
 
   it('says why and to run trial again when the container goes between list and connect', () => {

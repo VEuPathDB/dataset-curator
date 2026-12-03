@@ -57,13 +57,13 @@ export function connectProposal({ typeDir, proposalId, user = userInfo().usernam
   const [{ container }] = listed;
   const connected = connectSandbox({ typeDir, proposalId, container, exec, ...(sleep ? { sleep } : {}) });
   if (connected.missing === 'container') return { ok: false, lines: [`sandbox ${container} no longer exists`, RUN_TRIAL] };
-  if (connected.missing === 'serviceFile') {
-    return { ok: false, lines: [`${sandboxFiles(typeDir, proposalId).serviceFile} is missing; the sandbox password cannot be recovered`, RUN_TRIAL] };
+  if (connected.missing === 'gusConfig') {
+    return { ok: false, lines: [`${sandboxFiles(typeDir, proposalId).gusConfig} is missing; the sandbox password cannot be recovered`, RUN_TRIAL] };
   }
   return {
     ok: true,
     lines: [
-      connectLine(container, connected.files.serviceFile),
+      connectLine(container, connected.login, connected.database),
       ...(connected.started ? [startedLine(container, { was: connected.started, port: connected.port })] : []),
     ],
   };

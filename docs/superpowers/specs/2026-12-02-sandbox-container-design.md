@@ -56,7 +56,9 @@ container's writable layer holds only the files a trial writes to.
 - No secrets in the image: no usable password in an `ARG`, `ENV`, `LABEL`,
   layer or baked password hash. The image must be safe to push to a registry.
   It may predefine roles, but not their passwords.
-- The per-sandbox secret lives in exactly one mode-600 file. It never appears
+- The per-sandbox secret lives in exactly one mode-600 file, `gus.config`
+  (changed 2026-12-03 after the first real trial: GUS PropertySet rejects an
+  empty databasePassword; it was `pg_service.conf`). It never appears
   in `trial.json`, `delivery.json`, validation reports, step logs, error
   messages, `docker run` or `docker exec` arguments, a container's environment
   (`docker inspect`), `pg_stat_statements`, or anything `trial` prints. `trial`
@@ -83,10 +85,14 @@ container's writable layer holds only the files a trial writes to.
   looks them up in the database's `core.userinfo` and `core.projectinfo`. With
   no server gus.config to copy, these must come from somewhere: image labels
   (see Design).
-- **GUS connects through a service file.** In `gus_isf:local`, DBD::Pg connects
-  with `dbi:Pg:service=<s>`, `PGSERVICEFILE` set and an empty password. Without
-  the service file the same connection is refused (probed 2026-12-02). GUS's
-  `databasePassword` defaults to `""`. So gus.config needs no secret.
+- **GUS connects through a service file, with its password in gus.config.** In
+  `gus_isf:local`, DBD::Pg connects with `dbi:Pg:service=<s>` and
+  `PGSERVICEFILE` set; the service file names host, port, database and user.
+  GUS's `CBIL/Util/PropertySet.pm` dies on an empty `databasePassword`
+  ("Cannot find value for property 'databasePassword'"), and a dummy value
+  will not do: DBD::Pg hands a non-empty password to libpq, which overrides
+  the service file's. So gus.config holds the real password, and the service
+  file none. (Changed 2026-12-03 after the first real trial: GUS PropertySet rejects an empty databasePassword.)
 - **`pg_stat_statements` records utility statements** (`track_utility`
   defaults to on), and the profile copies query text into `trial.json`. Setting
   a password must therefore not leave the text in it (see Create).
@@ -299,21 +305,22 @@ sandbox-name form and a `proposalId` label that matches.
 5. `docker exec <s> psql -U postgres -d <database> -c 'CREATE EXTENSION IF NOT
    EXISTS pg_stat_statements'`.
 6. Write the files under `proposals/<id>/sandbox/`:
-   - `pg_service.conf` (mode 600, written to a temporary name and renamed):
-     the **only** file holding the secret. One section, `[<s>]`, with
-     `host=127.0.0.1`, `port`, `dbname`, `user` and `password`.
-   - `gus.config` (mode 600, no secret): `dbVendor=Postgres`,
-     `dbiDsn=dbi:Pg:service=<s>`, `databaseLogin=<login>`, an empty
-     `databasePassword`, `userName` and `project` from the labels, and the
-     other keys of the GUS sample (`group`, `perl`, `coreSchemaName`). The
-     `jdbcDsn` is left out unless a step needs it (the builder checks).
+   - `gus.config` (mode 600, written to a temporary name and renamed): the
+     **only** file holding the secret. `dbVendor=Postgres`,
+     `dbiDsn=dbi:Pg:service=<s>`, `databaseLogin=<login>`,
+     `databasePassword=<password>`, `userName` and `project` from the labels,
+     and the other keys of the GUS sample (`group`, `perl`, `coreSchemaName`).
+     The `jdbcDsn` is left out unless a step needs it (the builder checks).
+   - `pg_service.conf` (mode 600, written the same way, no secret): one
+     section, `[<s>]`, with `host=127.0.0.1`, `port`, `dbname` and `user`.
+   (Changed 2026-12-03 after the first real trial: GUS PropertySet rejects an empty databasePassword.)
 
 Every GUS container (ISF, `selectRows`, the model-image build) mounts both
 files read-only and gets `-e PGSERVICEFILE=<mount path>`, a path, not a
 secret.
 
 When the container is started again, the port can change. Each run rewrites
-`port=` in `pg_service.conf` from `docker port`, keeping the password it holds.
+`port=` in `pg_service.conf` from `docker port`; gus.config is untouched.
 
 ### Resume
 
@@ -325,10 +332,15 @@ When the container is started again, the port can change. Each run rewrites
 - Its `createdAt` label differs from the record →
   `sandbox <s> was created again at …`, as today.
 - It exists but is stopped (after a reboot, say) → `docker start` it, wait
-  until it is ready, read the port again and rewrite gus.config. This is not a
-  restart.
-- `pg_service.conf` is missing → restart with that reason. The password
-  cannot be recovered.
+  until it is ready, read the port again and rewrite `pg_service.conf`'s port.
+  This is not a restart.
+- `gus.config` is missing → restart with the reason `<gus.config path> is
+  missing; the sandbox password cannot be recovered`.
+- `pg_service.conf` is missing → write it again from the container's name, its
+  `org.veupathdb.isf-template.{database,login}` labels (Docker merges the
+  image's labels into the container's) and `docker port`. Not a restart; the
+  password in gus.config is untouched.
+(Changed 2026-12-03 after the first real trial: GUS PropertySet rejects an empty databasePassword.)
 
 `dropEarlierSandbox` (a restart by another user) removes the other user's
 container for this proposal, as it drops the database today.
@@ -377,11 +389,15 @@ After every successful `trial`, it prints:
 
 ```
 Sandbox: <container> (<templateImageRef>, <short image ID>)
-Connect: PGSERVICEFILE=<abs path>/proposals/<id>/sandbox/pg_service.conf psql "service=<container>"
+Connect: docker exec -it <container> psql -U <login> -d <database>
 ```
 
-The password is never printed; the service file's path is. Claude never reads
-`pg_service.conf`, the same rule as gus.config.
+psql runs inside the container over the local socket, which trusts: no
+password, and the line does not depend on the published port. `<login>` is the
+template label `org.veupathdb.isf-template.login` (`sandbox.js connect` reads
+it from the container's labels). The password and gus.config's contents are
+never printed. Claude never reads `gus.config`, `pg_service.conf` or
+`.pgpass`. (Changed 2026-12-03 after the first real trial: GUS PropertySet rejects an empty databasePassword.)
 
 ### Old records
 
@@ -410,7 +426,7 @@ is not this one:
 verify-genome's SKILL.md and verify-procedure.md: the env.json block, how to
 build the template image (the Dockerfile, its labels and the credential
 variables the build script forwards), the inspection line, and that Claude
-never reads `pg_service.conf`. load-proposals' text, wherever
+never reads `gus.config` (it holds the password) or `pg_service.conf`. load-proposals' text, wherever
 it mentions dropping sandboxes.
 
 ## Testing
@@ -421,7 +437,8 @@ no real Docker:
 - create: run arguments (labels, loopback port, no `-v` volume), readiness
   wait and timeout, password on stdin, the generated gus.config and
   connection.json;
-- resume: running, stopped (started again), and missing (restart);
+- resume: running, stopped (started again), missing (restart), gus.config
+  missing (restart) and pg_service.conf missing (written again);
 - a changed template-image digest forcing a restart with its reason;
 - undo and removal: label and name checks, refusal on a foreign proposal id,
   `absent`;
@@ -437,11 +454,12 @@ no real Docker:
   and environment. After a fake trial, undo and resume, the test asserts the
   generated password (fixed by an injected random source) appears in none of
   them except the verifier's stdin. It also greps every file under the work
-  area except `pg_service.conf`, and every printed line. The SCRAM verifier is
-  checked against a known RFC 7677 test vector.
+  area except `gus.config` (asserting `pg_service.conf` holds no password),
+  and every printed line. The SCRAM verifier is checked against a known RFC
+  7677 test vector. (Changed 2026-12-03 after the first real trial: GUS PropertySet rejects an empty databasePassword.)
 
 Checked by hand on the real trial, and reported in the PR: grep the work area
-(excluding `pg_service.conf`), `docker inspect <s>`, and
+(excluding `gus.config`), `docker inspect <s>`, and
 `SELECT query FROM pg_stat_statements` for the password; build the image and
 confirm `pg_authid` holds no password.
 

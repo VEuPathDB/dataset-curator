@@ -583,9 +583,12 @@ has an error finding.
   -f -v` and only for a name that passes `isSandboxName` whose proposal-id label
   matches. `trial` sets the login's password from a SCRAM verifier it computes
   itself (only the verifier goes to `docker exec` on stdin) and writes
-  `proposals/<id>/sandbox/pg_service.conf`, the one file that holds the
-  password, and a `gus.config` with none. Code never prints the password or puts
-  it in a record, log or argument.
+  `proposals/<id>/sandbox/gus.config`, the one file that holds the password
+  (GUS's PropertySet refuses an empty `databasePassword`), and a
+  `pg_service.conf` with none. Code never prints the password or puts it in a
+  record, log or argument. The `Connect:` line is `docker exec -it <container>
+  psql -U <login> -d <database>`: socket trust inside the container, no
+  password.
 - **Template image.** Built by the data loader with
   `skills/verify-genome/scripts/isf-template/buildIsfTemplateImage.bash`, never
   by `trial`. `trial` inspects it and needs the labels
@@ -594,9 +597,10 @@ has an error finding.
 - **Lifecycle.** An interrupted run with nothing changed resumes in the same
   sandbox, starting its container again if it stopped. A finished trial, a
   failure after rows loaded, a changed image or template image, a sandbox that
-  is gone or recreated, a missing `pg_service.conf`, a sandbox made on another
+  is gone or recreated, a missing `gus.config`, a sandbox made on another
   host, or a record with no steps starts from a fresh container and prints
-  `Restarted: <reason>`. `trial --undo`, `mark-ready --workspace` and
+  `Restarted: <reason>`. A missing `pg_service.conf` is written again from the
+  container's labels and published port. `trial --undo`, `mark-ready --workspace` and
   `request-revision --workspace` remove the sandbox (`verification-ops.js`,
   `sandboxDisposal`); those two commands require `--workspace` for a type with
   a sandbox, and request-revision refuses a root without the type directory

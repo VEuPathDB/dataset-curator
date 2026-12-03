@@ -9,8 +9,8 @@ export function sandboxFiles(typeDir, proposalId) {
   return { dir, serviceFile: join(dir, 'pg_service.conf'), gusConfig: join(dir, 'gus.config') };
 }
 
-export const serviceFileText = ({ service, port, database, login, password }) =>
-  `[${service}]\nhost=127.0.0.1\nport=${port}\ndbname=${database}\nuser=${login}\npassword=${password}\n`;
+export const serviceFileText = ({ service, port, database, login }) =>
+  `[${service}]\nhost=127.0.0.1\nport=${port}\ndbname=${database}\nuser=${login}\n`;
 
 export function withServicePort(text, port) {
   const count = text.match(/^port=.*$/gm)?.length ?? 0;
@@ -18,18 +18,22 @@ export function withServicePort(text, port) {
   return text.replace(/^port=.*$/m, `port=${port}`);
 }
 
-export const sandboxGusConfigText = ({ service, login, gusUser, project }) => [
-  'dbVendor=Postgres',
-  `dbiDsn=dbi:Pg:service=${service}`,
-  `databaseLogin=${login}`,
-  'databasePassword=',
-  `userName=${gusUser}`,
-  'group=dontcare',
-  `project=${project}`,
-  'perl=/usr/bin/perl',
-  'coreSchemaName=core',
-  '',
-].join('\n');
+/** The one file holding the sandbox password: GUS's PropertySet refuses an empty databasePassword. */
+export function sandboxGusConfigText({ service, login, password, gusUser, project }) {
+  if (!password) throw new Error('gus.config needs the sandbox password; GUS refuses an empty databasePassword');
+  return [
+    'dbVendor=Postgres',
+    `dbiDsn=dbi:Pg:service=${service}`,
+    `databaseLogin=${login}`,
+    `databasePassword=${password}`,
+    `userName=${gusUser}`,
+    'group=dontcare',
+    `project=${project}`,
+    'perl=/usr/bin/perl',
+    'coreSchemaName=core',
+    '',
+  ].join('\n');
+}
 
 export function writePrivateFile(path, text) {
   mkdirSync(dirname(path), { recursive: true });
@@ -46,6 +50,6 @@ export function removeSandboxFiles(typeDir, proposalId) {
   rmSync(sandboxFiles(typeDir, proposalId).dir, { recursive: true, force: true });
 }
 
-export const connectLine = (container, serviceFile) => `Connect: PGSERVICEFILE=${serviceFile} psql "service=${container}"`;
+export const connectLine = (container, login, database) => `Connect: docker exec -it ${container} psql -U ${login} -d ${database}`;
 
 export const startedLine = (container, { was, port }) => `Started sandbox ${container} again (it was ${was}); port ${port}`;

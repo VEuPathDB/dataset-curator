@@ -13,7 +13,7 @@ const filesUnder = (dir) => readdirSync(dir, { recursive: true, withFileTypes: t
   .filter((e) => e.isFile())
   .map((e) => join(e.parentPath, e.name));
 
-test('the sandbox password stays in its service file across a fresh trial, a resume, a restart and --undo', async () => {
+test('the sandbox password stays in gus.config across a fresh trial, a resume, a restart and --undo', async () => {
   const ctx = trialWorkDir();
   const typeDir = join(ctx.root, 'annotated-genome-validation');
   const passwords = [];
@@ -41,17 +41,18 @@ test('the sandbox password stays in its service file across a fresh trial, a res
       assert.ok(rel.some((f) => f.endsWith('trial/trial.json')), 'trial.json is scanned');
       assert.ok(rel.some((f) => /trial\/logs\/[^/]+\.log$/.test(f)), 'a step log is scanned');
       assert.ok(rel.includes(GUS_CONFIG), 'gus.config is scanned');
+      assert.ok(rel.includes(SERVICE_FILE), 'pg_service.conf is scanned');
     }
     const text = (value) => JSON.stringify(value) ?? '';
     for (const password of passwords) {
-      const strays = files.filter((f) => relative(typeDir, f) !== SERVICE_FILE && readFileSync(f).includes(password));
+      const strays = files.filter((f) => relative(typeDir, f) !== GUS_CONFIG && readFileSync(f).includes(password));
       assert.deepEqual(strays, [], `files holding ${password}`);
       const calls = docker.calls.filter((c) => text(c.args).includes(password) || text(c.input).includes(password) || text(c.env).includes(password));
       assert.deepEqual(calls, [], `calls holding ${password}`);
       assert.ok(!printed.join('\n').includes(password), `printed lines hold ${password}`);
     }
   };
-  const holdsCurrentPassword = () => assert.ok(readFileSync(ctx.files.serviceFile, 'utf-8').includes(passwords.at(-1)));
+  const holdsCurrentPassword = () => assert.ok(readFileSync(ctx.files.gusConfig, 'utf-8').includes(`databasePassword=${passwords.at(-1)}`));
 
   await failing();
   scan();
