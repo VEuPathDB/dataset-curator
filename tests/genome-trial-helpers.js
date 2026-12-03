@@ -108,7 +108,7 @@ export const FAKE_PASSWORD = 'FakeSandboxPassword0000000000000';
 /** The files ensureSandbox writes, for tests that build a run context without a trial. */
 export function writeSandboxFiles({ files }, database = TEMPLATE, port = 49153) {
   writePrivateFile(files.serviceFile, serviceFileText({ service: SANDBOX, port, database, login: 'isf_login' }));
-  writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: SANDBOX, login: 'isf_login', password: FAKE_PASSWORD, gusUser: 'gus_user', project: 'PlasmoDB' }));
+  writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: SANDBOX, login: 'isf_login', password: FAKE_PASSWORD, gusUser: 'gus_user', group: 'UniDB', project: 'PlasmoDB' }));
   return files;
 }
 
