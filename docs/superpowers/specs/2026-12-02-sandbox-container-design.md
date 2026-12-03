@@ -309,7 +309,11 @@ sandbox-name form and a `proposalId` label that matches.
      **only** file holding the secret. `dbVendor=Postgres`,
      `dbiDsn=dbi:Pg:service=<s>`, `databaseLogin=<login>`,
      `databasePassword=<password>`, `userName` and `project` from the labels,
-     and the other keys of the GUS sample (`group`, `perl`, `md5sum` (GusApplication requires it), `coreSchemaName`).
+     `group` from `core.usergroup` for the labelled user (read through
+     `docker exec -i <s> psql -U postgres -d <database> -v u=<gusUser>`, the
+     query on stdin; zero or several groups refuse the sandbox and clean up),
+     and the other keys of the GUS sample (`perl`, `md5sum` (GusApplication requires it), `coreSchemaName`).
+     (`group` changed 2026-12-03 after trial run 3: GUS refuses a group not in `Core.GroupInfo`.)
      The `jdbcDsn` is left out unless a step needs it (the builder checks).
    - `pg_service.conf` (mode 600, written the same way, no secret): one
      section, `[<s>]`, with `host=127.0.0.1`, `port`, `dbname` and `user`.

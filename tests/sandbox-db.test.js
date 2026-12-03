@@ -130,6 +130,7 @@ const PASSWORD = 'PASSWORD-SENTINEL-0123456789';
 const SANDBOX = { image: 'gus_isf:local', templateImage: FAKE_TEMPLATE_REF };
 const DATABASE = FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}database`];
 const LOGIN = FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}login`];
+const GUS_USER = FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}gusUser`];
 
 const ourLabels = (over = {}) => ({
   ...FAKE_TEMPLATE_LABELS,
@@ -171,7 +172,7 @@ describe('ensureSandbox', () => {
     assert.deepEqual(run.slice(-5), ['-p', '127.0.0.1::5432', '--shm-size', '1g', FAKE_TEMPLATE_ID]);
     for (const flag of ['-e', '-v', '--mount', '--env', '--volume']) assert.ok(!run.includes(flag), flag);
 
-    assert.deepEqual(verbs(fake.calls), ['image', 'inspect', 'run', 'exec pg_isready', 'exec psql', 'exec psql', 'port']);
+    assert.deepEqual(verbs(fake.calls), ['image', 'inspect', 'run', 'exec pg_isready', 'exec psql', 'exec psql', 'exec psql', 'port']);
     const ready = fake.calls[3].args;
     assert.deepEqual(ready, ['exec', CONTAINER, 'pg_isready', '-U', 'postgres', '-d', DATABASE]);
 
@@ -182,7 +183,12 @@ describe('ensureSandbox', () => {
 
     assert.deepEqual(fake.calls[5].args, ['exec', CONTAINER, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', DATABASE,
       '-c', 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements']);
-    assert.deepEqual(fake.calls[6].args, ['port', CONTAINER, '5432/tcp']);
+    const group = fake.calls[6];
+    assert.deepEqual(group.args, ['exec', '-i', CONTAINER, 'psql', '-X', '-tA', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', DATABASE,
+      '-v', `u=${GUS_USER}`]);
+    assert.equal(group.opts.input, "SELECT g.name FROM core.usergroup ug JOIN core.userinfo u ON u.user_id = ug.user_id "
+      + "JOIN core.groupinfo g ON g.group_id = ug.group_id WHERE u.login = :'u' ORDER BY g.name\n");
+    assert.deepEqual(fake.calls[7].args, ['port', CONTAINER, '5432/tcp']);
 
     const files = sandboxFiles(typeDir, PROPOSAL);
     const port = fake.state.containers[CONTAINER].port;
@@ -195,9 +201,10 @@ describe('ensureSandbox', () => {
     assert.equal(statSync(files.serviceFile).mode & 0o777, 0o600);
     assert.ok(!readFileSync(files.serviceFile, 'utf8').includes(PASSWORD));
     assert.equal(readFileSync(files.gusConfig, 'utf8'), sandboxGusConfigText({
-      service: CONTAINER, login: LOGIN, password: PASSWORD, gusUser: FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}gusUser`],
+      service: CONTAINER, login: LOGIN, password: PASSWORD, gusUser: GUS_USER, group: 'UniDB',
       project: FAKE_TEMPLATE_LABELS[`${TEMPLATE_LABEL}project`],
     }));
+    assert.match(readFileSync(files.gusConfig, 'utf8'), /^group=UniDB$/m);
     assert.equal(statSync(files.gusConfig).mode & 0o777, 0o600);
   });
 
@@ -290,6 +297,20 @@ describe('ensureSandbox', () => {
     assert.equal(fake.state.containers[CONTAINER], undefined);
   });
 
+  for (const [label, groups, problem] of [
+    ['no group', [], `template user ${GUS_USER} belongs to no group in core.usergroup`],
+    ['several groups', ['UniDB', 'dba'], `template user ${GUS_USER} belongs to several groups (UniDB, dba)`],
+  ]) {
+    it(`refuses a template user in ${label}, then removes the container and files`, () => {
+      const fake = fakeContainers({ groups });
+      const typeDir = typeDirFor();
+      assert.throws(() => ensure(fake, { typeDir }), (err) => err.problem === problem
+        && err.hint === 'rebuild the template image with a user that does' && err.message === `${problem}; ${err.hint}`);
+      assert.equal(fake.state.containers[CONTAINER], undefined);
+      assert.equal(existsSync(sandboxFiles(typeDir, PROPOSAL).dir), false);
+    });
+  }
+
   for (const [label, output] of [['0.0.0.0', '0.0.0.0:5000\n'], ['two lines', '127.0.0.1:5000\n127.0.0.1:5001\n']]) {
     it(`refuses a published port of ${label}`, () => {
       const fake = fakeContainers({ portOutput: output });
@@ -312,7 +333,7 @@ describe('ensureSandbox', () => {
 });
 
 describe('connectSandbox', () => {
-  const GUS_CONFIG_TEXT = sandboxGusConfigText({ service: CONTAINER, login: LOGIN, password: PASSWORD, gusUser: 'gus_user', project: 'PlasmoDB' });
+  const GUS_CONFIG_TEXT = sandboxGusConfigText({ service: CONTAINER, login: LOGIN, password: PASSWORD, gusUser: 'gus_user', group: 'UniDB', project: 'PlasmoDB' });
   const seeded = (status) => {
     const typeDir = typeDirFor();
     const fake = fakeContainers({ containers: { [CONTAINER]: { labels: ourLabels(), status, port: 40000 } } });

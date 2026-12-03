@@ -17,6 +17,7 @@ const failure = (stderr, status = 1) => Object.assign(new Error(`Command failed:
  * containers: name -> { labels, status, port, database, roles }, seeded into state.containers.
  * templateImage: { ref, inspect } where inspect is one `docker image inspect` entry.
  * exitOnRun: a container stops as soon as it is run, as when its server fails to start.
+ * groups: the names the template's core.usergroup query returns for the GUS user.
  * fail(args, opts): return an error to throw it instead of answering.
  */
 export function fakeContainers({
@@ -26,6 +27,7 @@ export function fakeContainers({
   exitOnRun = false,
   portOutput,
   logs = '',
+  groups = ['UniDB'],
   fail,
 } = {}) {
   let nextPort = FIRST_PORT;
@@ -80,6 +82,7 @@ export function fakeContainers({
         if (neverReady) throw Object.assign(failure(''), { status: 2, stdout: '/var/run/postgresql:5432 - no response\n' });
         return '/var/run/postgresql:5432 - accepting connections\n';
       }
+      if (/core\.usergroup/.test(opts?.input ?? '')) return groups.map((g) => `${g}\n`).join('');
       const alter = /ALTER ROLE "([^"]+)" PASSWORD '([^']+)'/.exec(opts?.input ?? '');
       if (alter) c.roles[alter[1]] = alter[2];
       return '';

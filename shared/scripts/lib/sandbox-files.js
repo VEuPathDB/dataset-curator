@@ -19,15 +19,16 @@ export function withServicePort(text, port) {
 }
 
 /** The one file holding the sandbox password: GUS's PropertySet refuses an empty databasePassword. */
-export function sandboxGusConfigText({ service, login, password, gusUser, project }) {
+export function sandboxGusConfigText({ service, login, password, gusUser, group, project }) {
   if (!password) throw new Error('gus.config needs the sandbox password; GUS refuses an empty databasePassword');
+  if (!group) throw new Error("gus.config needs the GUS user's group; GUS refuses a group not in Core.GroupInfo");
   return [
     'dbVendor=Postgres',
     `dbiDsn=dbi:Pg:service=${service}`,
     `databaseLogin=${login}`,
     `databasePassword=${password}`,
     `userName=${gusUser}`,
-    'group=dontcare',
+    `group=${group}`,
     `project=${project}`,
     'perl=/usr/bin/perl',
     'md5sum=/usr/bin/md5sum',

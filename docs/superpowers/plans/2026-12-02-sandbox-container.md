@@ -72,7 +72,7 @@
   - `sandboxFiles(typeDir, proposalId) -> { dir, serviceFile, gusConfig }`, under `<typeDir>/proposals/<id>/sandbox/`.
   - `serviceFileText({ service, port, database, login, password }) -> string`: `[<service>]\nhost=127.0.0.1\nport=<port>\ndbname=<database>\nuser=<login>\npassword=<password>\n`.
   - `withServicePort(text: string, port: number) -> string`: replaces only the `port=` line. Throws when there is not exactly one.
-  - `sandboxGusConfigText({ service, login, gusUser, project }) -> string`, with keys `dbVendor=Postgres`, `dbiDsn=dbi:Pg:service=<service>`, `databaseLogin`, `databasePassword=` (empty), `userName`, `group=dontcare`, `project`, `perl=/usr/bin/perl`, `coreSchemaName=core`.
+  - `sandboxGusConfigText({ service, login, gusUser, project }) -> string`, with keys `dbVendor=Postgres`, `dbiDsn=dbi:Pg:service=<service>`, `databaseLogin`, `databasePassword=` (empty), `userName`, `group=dontcare`, `project`, `perl=/usr/bin/perl`, `coreSchemaName=core`. (Later: `md5sum=/usr/bin/md5sum` added, and `group` comes from the template's `core.usergroup`, passed in by `ensureSandbox`.)
   - `writePrivateFile(path, text)`: mode 600, temporary name then rename, makes the directory.
   - `removeSandboxFiles(typeDir, proposalId)`: `rm -rf` of `dir`.
 

@@ -45,21 +45,24 @@ describe('withServicePort', () => {
 });
 
 describe('sandboxGusConfigText', () => {
-  const text = sandboxGusConfigText({ service: 'svc', login: 'me', password: 'pw', gusUser: 'gu', project: 'PlasmoDB' });
+  const text = sandboxGusConfigText({ service: 'svc', login: 'me', password: 'pw', gusUser: 'gu', group: 'UniDB', project: 'PlasmoDB' });
   it('holds the password and points at the service', () => {
     assert.match(text, /^databasePassword=pw$/m);
     assert.match(text, /^dbiDsn=dbi:Pg:service=svc$/m);
     assert.match(text, /^dbVendor=Postgres$/m);
     assert.match(text, /^databaseLogin=me$/m);
     assert.match(text, /^userName=gu$/m);
-    assert.match(text, /^group=dontcare$/m);
+    assert.match(text, /^group=UniDB$/m);
     assert.match(text, /^project=PlasmoDB$/m);
     assert.match(text, /^perl=\/usr\/bin\/perl$/m);
     assert.match(text, /^md5sum=\/usr\/bin\/md5sum$/m);
     assert.match(text, /^coreSchemaName=core$/m);
   });
   it('refuses an empty password, which GUS rejects', () => {
-    assert.throws(() => sandboxGusConfigText({ service: 'svc', login: 'me', password: '', gusUser: 'gu', project: 'PlasmoDB' }), /password/);
+    assert.throws(() => sandboxGusConfigText({ service: 'svc', login: 'me', password: '', gusUser: 'gu', group: 'UniDB', project: 'PlasmoDB' }), /password/);
+  });
+  it('refuses a missing group, which GUS looks up in Core.GroupInfo', () => {
+    assert.throws(() => sandboxGusConfigText({ service: 'svc', login: 'me', password: 'pw', gusUser: 'gu', project: 'PlasmoDB' }), /group/);
   });
 });
 

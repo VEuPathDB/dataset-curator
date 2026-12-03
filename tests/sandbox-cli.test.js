@@ -152,7 +152,7 @@ describe('connectProposal', () => {
     mkdirSync(files.dir, { recursive: true });
     const service = sandboxName('bob', 'A');
     if (serviceFile) writeFileSync(files.serviceFile, serviceFileText({ service, port: 1, database: DATABASE, login: LOGIN }));
-    if (gusConfig) writeFileSync(files.gusConfig, sandboxGusConfigText({ service, login: LOGIN, password: PASSWORD, gusUser: 'g', project: 'p' }));
+    if (gusConfig) writeFileSync(files.gusConfig, sandboxGusConfigText({ service, login: LOGIN, password: PASSWORD, gusUser: 'g', group: 'G', project: 'p' }));
     return { typeDir, fake, serviceFile: files.serviceFile, gusConfig: files.gusConfig };
   }
   const connect = ({ typeDir, fake }, over = {}) => connectProposal({ typeDir, proposalId: 'A', user: 'bob', exec: fake.exec, sleep: () => {}, ...over });

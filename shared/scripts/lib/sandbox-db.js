@@ -165,6 +165,20 @@ function setPassword(exec, container, login, password) {
   }
 }
 
+const GROUP_QUERY = 'SELECT g.name FROM core.usergroup ug JOIN core.userinfo u ON u.user_id = ug.user_id '
+  + "JOIN core.groupinfo g ON g.group_id = ug.group_id WHERE u.login = :'u' ORDER BY g.name\n";
+const GROUP_HINT = 'rebuild the template image with a user that does';
+
+/** psql interpolates :'u' only in stdin, not in -c. */
+function templateUserGroup(exec, container, database, gusUser) {
+  const out = docker(exec, ['exec', '-i', container, 'psql', '-X', '-tA', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', database, '-v', `u=${gusUser}`],
+    `reading the group of template user ${gusUser} in sandbox ${container}`, { input: GROUP_QUERY, stdio: ['pipe', 'pipe', 'pipe'] });
+  const groups = String(out).split('\n').filter(Boolean);
+  if (groups.length === 0) throw sandboxError(`template user ${gusUser} belongs to no group in core.usergroup`, GROUP_HINT);
+  if (groups.length > 1) throw sandboxError(`template user ${gusUser} belongs to several groups (${groups.join(', ')})`, GROUP_HINT);
+  return groups[0];
+}
+
 export function ensureSandbox({
   typeDir, sandbox, proposalId, user = userInfo().username, host = hostname(), exec = defaultExec,
   now = () => new Date().toISOString(), newPassword = defaultPassword, sleep = defaultSleep, readyTimeoutMs = 120000,
@@ -191,8 +205,9 @@ export function ensureSandbox({
     setPassword(exec, container, login, password);
     docker(exec, ['exec', container, ...PSQL, '-d', database, '-c', 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'],
       `creating the extension of sandbox ${container}`);
+    const group = templateUserGroup(exec, container, database, template.gusUser);
     const port = publishedPort(exec, container);
-    writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: container, login, password, gusUser: template.gusUser, project: template.project }));
+    writePrivateFile(files.gusConfig, sandboxGusConfigText({ service: container, login, password, gusUser: template.gusUser, group, project: template.project }));
     writePrivateFile(files.serviceFile, serviceFileText({ service: container, port, database, login }));
     return {
       container, host, database, templateImage: template.id, templateImageRef: sandbox.templateImage, createdAt,
