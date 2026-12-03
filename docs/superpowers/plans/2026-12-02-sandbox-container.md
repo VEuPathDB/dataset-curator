@@ -428,6 +428,6 @@ Run by hand with John. Claude does not read `pg_service.conf`, gus.config or `.p
 - [ ] **Step 3:** Run `trial` on the in-progress genome (Bash, `run_in_background`). Record the wall time from `trial.json`'s steps, and the per-step `statements` and `dbSeconds`.
 - [ ] **Step 4:** Measure: `docker ps -a --size --filter label=org.veupathdb.curator.sandbox=1` and `docker system df -v`. Report the container's writable size against the image's size. This proves or disproves the 1–3 GB estimate.
 - [ ] **Step 5:** Containment by hand:
-  - `grep -rlF` the password through a tiny script John runs, which reads it from `pg_service.conf` without printing it. Name the script `checkSandboxPasswordLeaks.bash`, written with Write and shown to John. It greps the work area (excluding `pg_service.conf`) and `docker inspect <c>` output, and checks `SELECT count(*) FROM pg_stat_statements WHERE query ILIKE '%password%'` is 0.
+  - `grep -rlF` the password through a tiny script John runs, which reads it from `sandbox/gus.config` (option A, 2026-12-03) without printing it. Name the script `checkSandboxPasswordLeaksFromGusConfig.bash`, written with Write and shown to John. It greps the work area (excluding `gus.config`), `docker inspect <c>`, `docker logs <c>` and the `pg_stat_statements` query texts for the password.
   - Check `docker exec <c> psql -U postgres -tAc "SELECT count(*) FROM pg_authid WHERE rolpassword IS NOT NULL"` is 1 (the login, set by trial).
 - [ ] **Step 6:** Push the branch and open the PR, with the disk and containment numbers in the body.
