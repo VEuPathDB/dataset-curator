@@ -30,6 +30,7 @@ export function sandboxGusConfigText({ service, login, password, gusUser, projec
     'group=dontcare',
     `project=${project}`,
     'perl=/usr/bin/perl',
+    'md5sum=/usr/bin/md5sum',
     'coreSchemaName=core',
     '',
   ].join('\n');

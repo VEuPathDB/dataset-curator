@@ -55,6 +55,7 @@ describe('sandboxGusConfigText', () => {
     assert.match(text, /^group=dontcare$/m);
     assert.match(text, /^project=PlasmoDB$/m);
     assert.match(text, /^perl=\/usr\/bin\/perl$/m);
+    assert.match(text, /^md5sum=\/usr\/bin\/md5sum$/m);
     assert.match(text, /^coreSchemaName=core$/m);
   });
   it('refuses an empty password, which GUS rejects', () => {

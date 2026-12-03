@@ -309,7 +309,7 @@ sandbox-name form and a `proposalId` label that matches.
      **only** file holding the secret. `dbVendor=Postgres`,
      `dbiDsn=dbi:Pg:service=<s>`, `databaseLogin=<login>`,
      `databasePassword=<password>`, `userName` and `project` from the labels,
-     and the other keys of the GUS sample (`group`, `perl`, `coreSchemaName`).
+     and the other keys of the GUS sample (`group`, `perl`, `md5sum` (GusApplication requires it), `coreSchemaName`).
      The `jdbcDsn` is left out unless a step needs it (the builder checks).
    - `pg_service.conf` (mode 600, written the same way, no secret): one
      section, `[<s>]`, with `host=127.0.0.1`, `port`, `dbname` and `user`.
