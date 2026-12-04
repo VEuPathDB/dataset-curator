@@ -32,5 +32,5 @@
       }
     }
   },
-  "staging": { "host": "yew", "root": "/veupathdb/dataStaging" }
+  "staging": { "host": "yew", "root": "/veupath/dataStaging" }
 }
