@@ -26,6 +26,18 @@ const expect = (runs, field, expected) => [...byValue(runs, field)]
   .filter(([v]) => v !== expected)
   .map(([v, ids]) => finding('error', `${field} is ${v} for ${runList(ids)}; bulk RNA-seq needs ${expected}`));
 
+/** GENOMIC on an RNA-Seq run is a common submitter slip; a person confirms from the paper or GEO that the library is RNA. */
+const sources = (runs) => {
+  const slipped = runs.filter((r) => r.library_source === 'GENOMIC' && r.library_strategy === 'RNA-Seq');
+  const rest = runs.filter((r) => !slipped.includes(r));
+  return [
+    ...(slipped.length
+      ? [finding('warning', `library_source is GENOMIC for ${runList(slipped.map((r) => r.run_accession))}, whose library_strategy is RNA-Seq; confirm from the paper or GEO that these are RNA libraries`)]
+      : []),
+    ...expect(rest, 'library_source', 'TRANSCRIPTOMIC')
+  ];
+};
+
 const platforms = (runs) => [...byValue(runs, 'instrument_platform')].flatMap(([platform, ids]) => {
   if (platform === 'ILLUMINA') return [];
   if (PLATFORM_WARNINGS[platform]) return [finding('warning', `${platform} (${runList(ids)}): ${PLATFORM_WARNINGS[platform]}`)];
@@ -87,7 +99,7 @@ export const libraryType = {
     return [
       ...(omitted ? [finding('info', `${omitted} runs in the SRA metadata are not in this proposal`)] : []),
       ...expect(runs, 'library_strategy', 'RNA-Seq'),
-      ...expect(runs, 'library_source', 'TRANSCRIPTOMIC'),
+      ...sources(runs),
       ...platforms(runs),
       ...[...byValue(runs, 'library_selection')].map(([v, ids]) => finding('info', `library_selection ${v} (${ids.length} runs)`)),
       ...(samples
