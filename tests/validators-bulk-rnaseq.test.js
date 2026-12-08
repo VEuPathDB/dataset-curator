@@ -37,6 +37,19 @@ test('libraryType refuses other strategies and sources by name', async () => {
   ]);
 });
 
+test('libraryType only warns for GENOMIC source on RNA-Seq runs', async () => {
+  const findings = await libraryType.run(proposal([
+    run('SRR1', { library_source: 'GENOMIC' }),
+    run('SRR2', { library_source: 'GENOMIC', library_strategy: 'WGS' })
+  ]));
+  const warnings = findings.filter((f) => f.severity === 'warning').map((f) => f.message);
+  assert.deepEqual(warnings, ['library_source is GENOMIC for SRR1, whose library_strategy is RNA-Seq; confirm from the paper or GEO that these are RNA libraries']);
+  assert.deepEqual(errors(findings), [
+    'library_strategy is WGS for SRR2; bulk RNA-seq needs RNA-Seq',
+    'library_source is GENOMIC for SRR2; bulk RNA-seq needs TRANSCRIPTOMIC'
+  ]);
+});
+
 test('libraryType warns for MGI and Ion Torrent with what can go wrong', async () => {
   const findings = await libraryType.run(proposal([run('SRR1', { instrument_platform: 'DNBSEQ' }), run('SRR2', { instrument_platform: 'ION_TORRENT' })]));
   const warnings = findings.filter((f) => f.severity === 'warning').map((f) => f.message);
