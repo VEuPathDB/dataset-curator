@@ -89,6 +89,9 @@ read from NCBI.
   `annotation.source` alone, defaulting to `genbank` for proposals written
   before the field existed (they all rendered `AnnotatedGenome`). It never reads
   `inputs/` or `curated/organism.json`. Non-empty `injectorProps` on a `none` proposal is an error.
+  An annotated genome renders `AnnotatedGenomeWithNonNuclear` instead when
+  `curated/datasets.json` (written by the amendment) loads an organelle
+  partition; the amendment, not the NCBI report, settles what is non-nuclear.
 
 ## dataStaging keyed by proposal id
 

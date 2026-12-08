@@ -6,8 +6,10 @@ import { strainAbbrevOf } from '../lib/organisms.js';
 import { referenceStrainFor, familyRepFor } from '../lib/project-organisms.js';
 import {
   loadManifest, parseJson, readInputJson, readCuratedJson, readPresenter, applyOverrides, PRESENTER_SCHEMA_VERSION,
-  escapeForCDATA, escapeXml, contactElements, pubmedElements, linkElements, injectorProps, requireBuild, ORGANISM_RECORD_KEYS, ORGANISM_RECORD_FILENAME
+  escapeForCDATA, escapeXml, contactElements, pubmedElements, linkElements, injectorProps, requireBuild, ORGANISM_RECORD_KEYS, ORGANISM_RECORD_FILENAME,
+  datasetsOf
 } from './_common.js';
+import { roleOf } from './genome-assembly/entries.js';
 import { preprocessedAmendment as amendmentOf, ORGANISM_RECORD_SCHEMA_VERSION } from './genome-assembly/amendment.js';
 
 export const injectorDefaults = {
@@ -300,7 +302,11 @@ function historyTail(h) {
   return `${functional}${h.note ? `>${escapeXml(h.note)}</history>` : '/>'}`;
 }
 
-/** Phase 2: XML from the manifest and the presenter record only. */
+/** AnnotatedGenomeWithNonNuclear when the amended entries load an organelle partition, else AnnotatedGenome. */
+const annotatedInjectorClass = (proposalDir, m) =>
+  (datasetsOf(proposalDir, m).some((e) => roleOf(e.datasetClass) === 'organelle') ? 'AnnotatedGenomeWithNonNuclear' : 'AnnotatedGenome');
+
+/** Phase 2: XML from the manifest, the presenter record and the dataset entries. */
 export function renderPresenter(proposalDir, { build } = {}) {
   requireBuild(build);
   const m = loadManifest(proposalDir);
@@ -311,7 +317,7 @@ export function renderPresenter(proposalDir, { build } = {}) {
   const projectName = homeProject(m);
   const injector = renderedSource(m) === 'none'
     ? unannotatedInjector(m, projectName, p.injectorProps)
-    : `    <templateInjector projectName="${projectName}" className="org.apidb.apicommon.model.datasetInjector.AnnotatedGenome">
+    : `    <templateInjector projectName="${projectName}" className="org.apidb.apicommon.model.datasetInjector.${annotatedInjectorClass(proposalDir, m)}">
 ${injectorProps(injectorDefaults, p.injectorProps)}
     </templateInjector>`;
 

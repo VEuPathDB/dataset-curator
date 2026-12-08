@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
@@ -15,8 +15,12 @@ const git = (repo, ...args) => execFileSync('git', ['-C', repo, ...args], { enco
 const curated = (repo, file) => JSON.parse(readFileSync(join(repo, 'Proposals', ACCESSION, 'curated', file), 'utf-8'));
 
 /** GCA_000001.1 merged with a ticket and a curator constant, checked out on proposal/GCA_000001.1, and a work area under a validation root. */
-function setup({ workArea = true } = {}) {
+function setup({ workArea = true, onMaster = {} } = {}) {
   const { repo } = initRepo('amend-ops-');
+  for (const [rel, text] of Object.entries(onMaster)) {
+    mkdirSync(dirname(join(repo, rel)), { recursive: true });
+    writeFileSync(join(repo, rel), text);
+  }
   const dir = join(repo, 'Proposals', ACCESSION);
   cpSync(genomeProposal().dir, dir, { recursive: true });
   editJson(join(dir, 'manifest.json'), (m) => ({ ...m, ticket: TICKET }));
@@ -59,6 +63,22 @@ test('a re-run replaces what the amendment owns and keeps the rest', async () =>
   assert.equal(record.orthomclAbbrev, 'tfak');
   assert.equal(record.constants.source, 'GenBank');
   assert.equal(curated(s.repo, 'datasets.json').datasets.length, 9);
+});
+
+test('amendProposal suggests an orthomclAbbrev free on origin/master and refuses a taken one', async () => {
+  const s = setup({
+    onMaster: {
+      'Datasets/lib/xml/datasets/OrthoMCL.xml': '<datasets>\n  <dataset class="orthomclCoreFromUniprot">\n    <prop name="abbrev">tfak</prop>\n  </dataset>\n</datasets>\n',
+      'Proposals/GCA_000002.1/curated/organism.json': '{\n  "orthomclAbbrev": "tfae"\n}\n'
+    }
+  });
+  await assert.rejects(amend(s, {}),
+    /orthomclAbbrev is never derived; suggested: tfau \(fourth letter varied through the species; taken: tfak in Datasets\/lib\/xml\/datasets\/OrthoMCL\.xml, tfae in Proposals\/GCA_000002\.1\)/);
+  await assert.rejects(amend(s, { orthomclAbbrev: 'tfae' }), /orthomclAbbrev tfae is already used in Proposals\/GCA_000002\.1; suggested: tfau/);
+  assert.equal(curated(s.repo, 'organism.json').schemaVersion, 1);
+  await amend(s, { orthomclAbbrev: 'tfau' });
+  await amend(s, {});
+  assert.equal(curated(s.repo, 'organism.json').orthomclAbbrev, 'tfau');
 });
 
 test('amendProposal without a workspace says so and writes nothing', async () => {
