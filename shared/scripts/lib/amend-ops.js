@@ -7,6 +7,7 @@ import { assertOnBranch } from './guards.js';
 import { memoClassOf } from './dataset-classes.js';
 import { typeDirOf, workAreaOf } from './validation-workspace.js';
 import { loadDatasetType } from '../dataset-types/index.js';
+import { orthomclAbbrevProblem, readTakenOrthomclAbbrevs } from './orthomcl-abbrevs.js';
 import {
   assertValidEntries, renderDatasets, readCuratedJson, DATASETS_FILENAME, DATASETS_SCHEMA_VERSION, ORGANISM_RECORD_FILENAME
 } from '../dataset-types/_common.js';
@@ -28,7 +29,10 @@ export async function amendProposal({ git, repoPath, workspace, proposalId, give
   const workArea = workAreaOf(t.typeDir, proposalId);
   if (!existsSync(workArea)) throw new Error(`No preprocessing work area for ${proposalId} at ${workArea}; run preprocessing there first`);
 
-  const amendment = datasetType.preprocessedAmendment({ workArea, proposalDir: dir, manifest, given });
+  const taken = readTakenOrthomclAbbrevs(git, 'origin/master', { exceptProposal: proposalId });
+  const amendment = datasetType.preprocessedAmendment({
+    workArea, proposalDir: dir, manifest, given, orthomclAbbrevProblem: (abbrev, record) => orthomclAbbrevProblem(abbrev, record.organismFullName, taken)
+  });
   const record = readCuratedJson(dir, ORGANISM_RECORD_FILENAME);
   const organism = {
     ...record, ...amendment.organism, schemaVersion: datasetType.ORGANISM_RECORD_SCHEMA_VERSION, constants: { ...record.constants, ...amendment.constants }

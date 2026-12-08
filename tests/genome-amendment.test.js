@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as genome from '../shared/scripts/dataset-types/genome-assembly.js';
 import { assertValidEntries } from '../shared/scripts/dataset-types/_common.js';
@@ -72,6 +72,8 @@ test('preprocessedAmendment derives the constants and organism props, each with 
     isFamilyRepresentative: 'false', familyNcbiTaxonIds: '', familyNameForFiles: '', orthomclAbbrev: 'tfak'
   });
   assert.equal(a.entries.length, 9);
+  assert.equal(a.entries[0].props.releaseDate, '2024-03-05', 'the primary sequence carries the assembly release_date');
+  assert.ok(a.entries.slice(1).every((e) => e.props.releaseDate === undefined));
   assert.equal(a.sources['constants.genomeVersion'], 'curated/organism.json genomeVersion');
   assert.equal(a.sources['constants.functAnnotVersion'], 'report annotation_info.release_date');
   assert.equal(a.sources['organism.annotationIncludesTRNAs'], 'genome-build.json featureTypes: 1 tRNA');
@@ -182,4 +184,14 @@ test('a functional dataset whose url is null gets an empty url, for every class 
   const functionalDatasets = classesWithUrl.map((datasetClass) => ({ datasetClass, name: 'GenBank', file: 'f.txt', level: 'gene', text: 'TST_0010\tx\n', props: { url: null } }));
   const entries = entriesFrom(readPreprocessed(genomeWorkArea({ functionalDatasets })));
   assert.deepEqual(entries.filter((e) => classesWithUrl.includes(e.datasetClass)).map((e) => e.props.url), ['', '']);
+});
+
+test('the presenter injector is AnnotatedGenomeWithNonNuclear only when the entries load an organelle partition', () => {
+  const INJECTOR = /className="org\.apidb\.apicommon\.model\.datasetInjector\.(\w+)">/;
+  const { dir, amendment } = amendedProposal(genomeWorkArea());
+  assert.ok(amendment.entries.some((e) => e.datasetClass === 'fasta_organelle_genome'));
+  assert.equal(INJECTOR.exec(genome.renderPresenter(dir, { build: '02' }))[1], 'AnnotatedGenomeWithNonNuclear');
+  const nuclear = amendment.entries.filter((e) => !/organelle/.test(e.datasetClass));
+  writeFileSync(join(dir, 'curated', 'datasets.json'), JSON.stringify({ schemaVersion: 2, datasets: nuclear }, null, 2) + '\n');
+  assert.equal(INJECTOR.exec(genome.renderPresenter(dir, { build: '02' }))[1], 'AnnotatedGenome');
 });

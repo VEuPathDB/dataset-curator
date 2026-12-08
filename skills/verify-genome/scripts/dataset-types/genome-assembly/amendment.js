@@ -7,8 +7,10 @@ export const ORGANISM_RECORD_SCHEMA_VERSION = 2;
 const HUGE_GENOME = 1_000_000_000;
 const RULES = { isNotEbiGenome: 'true', isCore: 'false', runExportPred: 'false' };
 const ASKED = ['familyNcbiTaxonIds', 'familyNameForFiles', 'orthomclAbbrev'];
+const orthomclNeverDerived = (abbrev) => (abbrev === undefined ? 'orthomclAbbrev is never derived; pass --organism orthomclAbbrev=<4 to 8 lowercase letters>' : null);
 
 export const reportOf = (proposalDir, manifest) => readInputJson(proposalDir, `${manifest.accession}_dataset_report.json`).reports?.[0] ?? {};
+export const assemblyReleaseDate = (report) => report.assembly_info?.release_date ?? '';
 
 /** The constants the entries reference: the genome's source and version from the record, the annotation's date from the report. */
 export function constantsFrom(record, report) {
@@ -24,7 +26,7 @@ export function constantsFrom(record, report) {
 }
 
 /** Each amended prop as [value, source]: derived from the build or the report, by rule, kept from the record, or given. */
-function organismFrom({ records, record, report, proposed, given }) {
+function organismFrom({ records, record, report, proposed, given, orthomclAbbrevProblem }) {
   const problems = [];
   const parts = records.genomeBuild.partitions;
   if (parts.some((p) => p.featureTypes === undefined || p.maxIntron === undefined)) {
@@ -49,7 +51,8 @@ function organismFrom({ records, record, report, proposed, given }) {
     problems.push('familyRepOrganismAbbrev is empty: pass --organism familyRepOrganismAbbrev=<abbrev>, or --organism isFamilyRepresentative=true if this organism represents its family');
   }
   if (!values.isHugeGenome) problems.push('the assembly report has no assembly_stats.total_sequence_length; pass --organism isHugeGenome=true or false');
-  if (!values.orthomclAbbrev) problems.push('orthomclAbbrev is never derived; pass --organism orthomclAbbrev=<4 to 8 lowercase letters>');
+  const orthomcl = orthomclAbbrevProblem(values.orthomclAbbrev?.[0], record);
+  if (orthomcl) problems.push(orthomcl);
   if (values.isFamilyRepresentative[0] === 'true' && !(values.familyNcbiTaxonIds[0] && values.familyNameForFiles[0])) {
     problems.push('this organism represents its family; pass --organism familyNcbiTaxonIds=<taxon ids> and --organism familyNameForFiles=<name>');
   }
@@ -68,9 +71,10 @@ const prefixed = (prefix, sources) => Object.fromEntries(Object.entries(sources)
 /**
  * What amend-proposal.js writes: { entries, constants, organism, sources }, sources naming where each constant and organism
  * prop came from. Refuses an unknown --organism key, a non-GenBank annotation, another accession's or an undeliverable
- * work area, and props it cannot settle or that the organismRecord validator would refuse.
+ * work area, and props it cannot settle or that the organismRecord validator would refuse. orthomclAbbrevProblem(abbrev,
+ * record) names what is wrong with the orthomclAbbrev, or null.
  */
-export function preprocessedAmendment({ workArea, proposalDir, manifest, given = {}, annotation }) {
+export function preprocessedAmendment({ workArea, proposalDir, manifest, given = {}, annotation, orthomclAbbrevProblem = orthomclNeverDerived }) {
   const takes = [...AMENDED_ORGANISM_KEYS, 'familyRepOrganismAbbrev'];
   const unknown = Object.keys(given).filter((k) => !takes.includes(k));
   if (unknown.length) throw new Error(`--organism takes ${takes.join(', ')}; not ${unknown.join(', ')}`);
@@ -86,11 +90,11 @@ export function preprocessedAmendment({ workArea, proposalDir, manifest, given =
   if (problems.length) throw new Error(`The work area ${workArea} cannot amend ${manifest.accession}:\n  - ${problems.join('\n  - ')}`);
   const record = readCuratedJson(proposalDir, ORGANISM_RECORD_FILENAME);
   const report = reportOf(proposalDir, manifest);
-  const organism = organismFrom({ records, record, report, proposed: manifest.organisms[0].proposedOrganismAbbrev, given });
+  const organism = organismFrom({ records, record, report, proposed: manifest.organisms[0].proposedOrganismAbbrev, given, orthomclAbbrevProblem });
   if (organism.problems.length) throw new Error(`The organism record of ${manifest.accession} cannot be amended:\n  - ${organism.problems.join('\n  - ')}`);
   const constants = constantsFrom(record, report);
   return {
-    entries: entriesFrom(records),
+    entries: entriesFrom(records, { releaseDate: assemblyReleaseDate(report) }),
     constants: constants.constants,
     organism: organism.organism,
     sources: { ...prefixed('constants', constants.sources), ...prefixed('organism', organism.sources) }

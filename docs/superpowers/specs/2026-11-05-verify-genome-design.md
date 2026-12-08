@@ -111,7 +111,7 @@ Entries (a partition gets a feature entry only when `featureCount > 0`):
 
 | Kind | Entry |
 |---|---|
-| Sequence, per partition | class `fasta_primary_genome_sequence`, `fasta_secondary_genome` or `fasta_organelle_genome` by role; name `$$genomeSource$$`; version `$$genomeVersion$$`; props `soTerm` (literal, the partition's), `table` `DoTS::ExternalNASequence`, `sourceIdRegex` `^>(\S+)`, `releaseDate` `""` (primary), `organelle` (organelle) |
+| Sequence, per partition | class `fasta_primary_genome_sequence`, `fasta_secondary_genome` or `fasta_organelle_genome` by role; name `$$genomeSource$$`; version `$$genomeVersion$$`; props `soTerm` (literal, the partition's), `table` `DoTS::ExternalNASequence`, `sourceIdRegex` `^>(\S+)`, `releaseDate` the assembly report's `assembly_info.release_date` (primary), `organelle` (organelle) |
 | Features, per partition | class `NoPreprocess_<role>_genome_features`; version `$$genomeVersion$$`; `soTerm` as its sequence entry; `mapFile` `genemRNAExonCDS2Gus.xml`; the class's name or `source` prop `$$genomeSource$$` |
 | Functional, per `functional.json` dataset | its class and name; version `$$functAnnotVersion$$`; its record props, the rest from a committed per-class defaults table |
 

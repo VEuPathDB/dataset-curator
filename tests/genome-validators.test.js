@@ -119,6 +119,9 @@ test('matchesBuild passes a proposal amended from this build and refuses one ame
   const other = amendedProposal(workArea);
   editJson(join(other.dir, 'curated/organism.json'), (r) => ({ ...r, constants: { ...r.constants, functAnnotVersion: '2020-01-01' } }));
   assert.deepEqual((await matchesBuild.run({ workArea, proposalDir: other.dir, manifest: other.manifest })).map((f) => f.message), [MESSAGE]);
+  const undated = amendedProposal(workArea);
+  editJson(join(undated.dir, 'curated/datasets.json'), (d) => ({ ...d, datasets: d.datasets.map((e, i) => (i ? e : { ...e, props: { ...e.props, releaseDate: '' } })) }));
+  assert.deepEqual((await matchesBuild.run({ workArea, proposalDir: undated.dir, manifest: undated.manifest })).map((f) => f.message), [MESSAGE]);
 });
 
 test('pipelineFindings reports D, C and E findings at their own severities, tagged by step', async () => {

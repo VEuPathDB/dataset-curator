@@ -188,8 +188,13 @@ start-proposal must report `update` mode. If it refuses because
 `proposal/<PROPOSAL>` still exists (merged branches are kept), confirm with
 the user that its pull request merged, then run the delete commands it prints.
 
-`orthomclAbbrev` is never derived: ask the user for it (4 to 8 lowercase
-letters, not used by another organism). If `familyRepOrganismAbbrev` in
+`orthomclAbbrev` is never derived; amend-proposal suggests one. Run it first
+without `--organism orthomclAbbrev`: it refuses, naming the suggestion (genus
+initial and the species' first three letters, with the fourth letter varied
+when that is taken) and every candidate already used in a project file,
+`OrthoMCL.xml` or a proposal on `origin/master`. Offer the suggestion to the
+user and pass the abbrev they choose (4 to 8 lowercase letters, not used by
+another organism); a taken one is refused the same way. If `familyRepOrganismAbbrev` in
 `curated/organism.json` is empty, amend-proposal refuses: ask the user for
 `--organism familyRepOrganismAbbrev=<abbrev>`, or, when this organism
 represents its family, `--organism isFamilyRepresentative=true` with
@@ -248,4 +253,4 @@ the project file.
   `proposals/<PROPOSAL>/sandbox/gus.config`, a `pg_service.conf` or a `.pgpass`;
   show the `Connect:` line instead. Never build the template image.
 - Never pass a `--workDir` other than the proposal's work area.
-- Never choose `orthomclAbbrev` or family props on the user's behalf.
+- Never choose `orthomclAbbrev` or family props on the user's behalf: suggest, and pass only what the user confirms.
