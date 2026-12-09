@@ -30,7 +30,6 @@ test('commandsText lists a fetched protein file and addTranslations with its via
   assert.match(text, /addTranslations: 3 changes \(proteinId 2, transcriptId 1\)/);
   assert.ok(line(sectionOf(text, 'fetch'), '- writes:').includes('`fromProvider/GCA_000001.1_Tfak_protein.faa.gz`'));
   assert.ok(line(sectionOf(text, 'build'), '- reads:').includes('`fromProvider/GCA_000001.1_Tfak_protein.faa.gz`'));
-
 });
 
 test('commandsText says which workspace and fromProvider files each step read and wrote', () => {
@@ -44,7 +43,10 @@ test('commandsText says which workspace and fromProvider files each step read an
     '- writes: `workspace/normalized.gff3`, `workspace/build.json`, `workspace/primary_chromosome/genome.gff3`, `workspace/secondary_contig/genome.gff3`');
   assert.ok(line(sectionOf(text, 'finalize'), '- reads:').includes('`workspace/primary_chromosome/genome.gff3`'));
   assert.equal(line(sectionOf(text, 'trial'), '- writes:'), '- writes: `workspace/trial.json`');
-  assert.ok(line(sectionOf(text, 'functional'), '- writes:').includes('`final/function/geneName/GenBank/geneName.txt`'));
+  assert.equal(line(sectionOf(text, 'functional'), '- reads:'),
+    '- reads: `workspace/genome-build.json`, `workspace/primary_chromosome/genome.gff3`, `workspace/secondary_contig/genome.gff3`');
+  assert.ok(line(sectionOf(text, 'functional'), "- writes (the functional entries' own final files):").includes('`final/function/geneName/GenBank/geneName.txt`'));
+  assert.match(text, /`workspace\/<partition>\/genome\.gff3` is in that partition's own entry workspace/);
 });
 
 test('commandsText names --preprocessGFF3 on finalize when it was overridden', () => {

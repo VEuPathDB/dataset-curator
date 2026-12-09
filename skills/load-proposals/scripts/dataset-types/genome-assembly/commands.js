@@ -9,8 +9,8 @@ const list = (paths) => paths.map((path) => `\`${path}\``).join(', ');
 const ws = (path) => `workspace/${path}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const section = (step, args, time, { reads = [], writes = [], facts = [] }) => {
-  const bullets = [...(reads.length ? [`reads: ${list(reads)}`] : []), ...(writes.length ? [`writes: ${list(writes)}`] : []), ...facts];
+const section = (step, args, time, { reads = [], writes = [], writesLabel = 'writes', facts = [] }) => {
+  const bullets = [...(reads.length ? [`reads: ${list(reads)}`] : []), ...(writes.length ? [`${writesLabel}: ${list(writes)}`] : []), ...facts];
   return [
     `## ${step}`, '', '```', `${PIPELINE} ${step} ${args}`, '```', '',
     ...(time ? [`Recorded at ${time}.`, ''] : []),
@@ -50,7 +50,6 @@ const trialFacts = (trial) => [
   `template image \`${trial.sandbox.templateImage}\``, `database \`${trial.sandbox.database}\``, `release \`${trial.release}\``
 ];
 
-
 /** The workspace's commands.md: how the work area's records were produced, rendered from readPreprocessed's records. */
 export function commandsText({ fetch, genomeBuild, trial, functional }) {
   const { name, version } = genomeBuild.generator;
@@ -62,6 +61,7 @@ export function commandsText({ fetch, genomeBuild, trial, functional }) {
     'These commands are reconstructed from the pipeline records in the work area, not a log of typed commands.', '',
     `# Genome pipeline commands for ${fetch.accession}`, '',
     `Generator: ${name} ${version}`, '',
+    'Each `workspace/<partition>/genome.gff3` is in that partition\'s own entry workspace; the other `workspace/` files are in the primary sequence entry\'s.', '',
     ...section('fetch', `${fetch.accession} ${WORK}`, fetch.fetchedAt, { writes: [...fetched, ws('fetch.json')], facts: fetchFacts(fetch) }),
     ...section('survey', `${WORK} ${CHECKOUT}`, null, { reads: [`fromProvider/${fetch.files.gff.name}`], writes: [ws('survey.json')] }),
     ...section('build', `${WORK} ${CHECKOUT}`, genomeBuild.builtAt, {
@@ -73,6 +73,9 @@ export function commandsText({ fetch, genomeBuild, trial, functional }) {
       reads: [ws('build.json'), ...partitionGff3s], writes: [ws('genome-build.json')], facts: ["also writes each partition's final/ files", ...finalizeFacts(genomeBuild)]
     }),
     ...section('trial', `${WORK} --taxonId ${trial.taxonId}`, trial.startedAt, { reads: [ws('genome-build.json')], writes: [ws('trial.json')], facts: trialFacts(trial) }),
-    ...section('functional', WORK, null, { writes: functional.datasets.map((d) => d.file), facts: [`source ${functional.source}`] })
+    ...section('functional', WORK, null, {
+      reads: [ws('genome-build.json'), ...partitionGff3s],
+      writes: functional.datasets.map((d) => d.file), writesLabel: "writes (the functional entries' own final files)", facts: [`source ${functional.source}`]
+    })
   ].join('\n');
 }
