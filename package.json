@@ -911,6 +911,9 @@
     "scripts/genome/report/counts.js": [
       "verify-genome"
     ],
+    "scripts/genome/report/functional-counts.js": [
+      "verify-genome"
+    ],
     "scripts/sandbox.js": [
       "verify-genome",
       "load-proposals"
