@@ -12,12 +12,13 @@ export const pipelineFindings = {
   run: async ({ workArea }) => {
     const found = recordsOrNull(workArea);
     if (!found) return [];
-    const { genomeBuild, trial, functional } = found;
+    const { genomeBuild, trial, functional, report } = found;
     return [
       ...(genomeBuild.warnings ?? []).map((w) => ({ validator: NAME, severity: 'warning', message: `[build] ${w}` })),
       ...(genomeBuild.findings ?? []).map((f) => tagged('build', f)),
       ...trial.findings.map((f) => tagged('trial', f)),
-      ...functional.findings.map((f) => tagged('functional', f))
+      ...functional.findings.map((f) => tagged('functional', f)),
+      ...report.findings.map((f) => tagged('report', f))
     ];
   }
 };

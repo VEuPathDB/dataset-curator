@@ -5,11 +5,12 @@ import { partitionName } from '../../genome/genome-build.js';
 import { BUILD_FILES } from '../../genome/record.js';
 import { workPaths } from '../../genome/workdir.js';
 import { trialPaths } from '../../genome/trial/record.js';
+import { reportPaths } from '../../genome/report/record.js';
 import { commandsText } from './commands.js';
 import { preprocessedProblems, readPreprocessed, RERUN_TRIAL } from './preprocess.js';
 import { isFeaturesClass, isSequenceClass, partitionOf, roleOf } from './entries.js';
 
-const RECORDS = ['genomeBuild', 'trial', 'functional'];
+const RECORDS = ['genomeBuild', 'trial', 'functional', 'report'];
 const AMEND_AGAIN = 're-run amend-proposal.js';
 const PRIMARY_SEQUENCE = 'fasta_primary_genome_sequence';
 const REFETCH = 'run genome-pipeline.js fetch again';
@@ -60,6 +61,8 @@ function pipelineFiles(records, workArea, commands) {
     { path: 'build.json', from: p.buildJson },
     { path: 'genome-build.json', from: p.genomeBuildJson },
     { path: 'trial.json', from: trialPaths(workArea).trialJson },
+    { path: 'genome-report.json', from: reportPaths(workArea).reportJson },
+    { path: 'genome-report.md', from: reportPaths(workArea).reportMd },
     commands
   ];
   return { files, problems };

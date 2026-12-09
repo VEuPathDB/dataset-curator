@@ -7,6 +7,7 @@ import { hostname } from 'node:os';
 import { fixtures } from './helpers.js';
 import { tempDir } from './genome-helpers.js';
 import * as genome from '../shared/scripts/dataset-types/genome-assembly.js';
+import { REPORT_SCHEMA_VERSION } from '../shared/scripts/genome/report/record.js';
 
 export const ACCESSION = 'GCA_000001.1';
 export const SANDBOX = {
@@ -74,10 +75,11 @@ const partitionRecord = ({ role, soTerm, organelle, sequenceCount, dir, featureC
  * trial overrides fields of trial.json; partitions and functionalDatasets replace the defaults above.
  * protein: 'fetched' writes a protein file, 'none' records files.protein null, 'absent' leaves it out of fetch.json.
  * provider: { gff, fasta, report } texts for fetch/ in place of placeholders; ids: the text of ids.tsv.
+ * withReport writes a genome report of the finished work area, with reportFindings and REPORT_SUMMARY.
  */
 export function genomeWorkArea({
   at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [],
-  protein = 'none', provider = {}, ids = 'TST_0010\tTST_0010\n'
+  protein = 'none', provider = {}, ids = 'TST_0010\tTST_0010\n', withReport = true, reportFindings = []
 } = {}) {
   const workArea = at ?? join(tempDir('work-area-'), 'preprocess');
   const write = (rel, text) => {
@@ -141,8 +143,22 @@ export function genomeWorkArea({
     schemaVersion: 1, generator: GENERATOR, genomeBuild: { sha256: genomeBuildSha }, source: 'GenBank', taxonId: '999001', gafDate: '20261105',
     datasets, findings: functionalFindings
   }, null, 2));
+  if (!withReport) return workArea;
+  const input = (file) => ({ file, sha256: createHash('sha256').update(readFileSync(join(workArea, file))).digest('hex') });
+  write('report/genome-report.json', JSON.stringify({
+    schemaVersion: REPORT_SCHEMA_VERSION, generator: GENERATOR, generatedAt: '2026-11-05T02:00:00.000Z', accession: ACCESSION,
+    inputs: {
+      fetch: input('fetch/fetch.json'), genomeBuild: input('genome-build.json'), functional: input('functional.json'),
+      trial: input('trial/trial.json'), recipe: input('recipe.json')
+    },
+    partitions: [], stages: {}, functional: {}, qualifiers: {}, drops: [], findings: reportFindings
+  }, null, 2));
+  write('report/genome-report.md', '# Genome report\n');
+  write('report/genome-report-summary.md', REPORT_SUMMARY);
   return workArea;
 }
+
+export const REPORT_SUMMARY = '### Genome report\n\nAccession GCA_000001.1.\n';
 
 /** The organism record Phase 1 writes for GCA_000001.1 into a FungiDB whose tfakST1 is the species' reference and the family's representative. */
 export const PHASE1_RECORD = {

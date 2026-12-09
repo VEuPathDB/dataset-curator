@@ -35,7 +35,7 @@ const PROVIDER = {
 };
 const IDS = `level\told\tnew\nsequence\t${JA}\tJA1\n`;
 
-const workArea = (options = {}) => genomeWorkArea({ provider: PROVIDER, ids: IDS, ...options });
+const workArea = (options = {}) => genomeWorkArea({ provider: PROVIDER, ids: IDS, withReport: false, ...options });
 
 test('report writes json, md and summary', async () => {
   const workDir = workArea();

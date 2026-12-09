@@ -921,6 +921,8 @@
       "verify-genome"
     ],
     "scripts/genome/report/record.js": [
+      "propose-genome-assembly",
+      "load-proposals",
       "verify-genome"
     ],
     "scripts/genome/report/render.js": [
