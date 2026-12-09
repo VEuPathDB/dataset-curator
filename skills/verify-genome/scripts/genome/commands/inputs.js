@@ -86,4 +86,4 @@ export function readPartitionsFileWithText(path, command) {
 export const readPartitionsFile = (path, command) => readPartitionsFileWithText(path, command).lines;
 
 export const inputsOf = (record) =>
-  Object.fromEntries(Object.entries(record.files).map(([role, f]) => [role, { name: f.name, sha256: f.sha256 }]));
+  Object.fromEntries(Object.entries(record.files).filter(([, f]) => f !== null).map(([role, f]) => [role, { name: f.name, sha256: f.sha256 }]));

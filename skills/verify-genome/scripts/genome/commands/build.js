@@ -49,7 +49,7 @@ function readRecipe(p) {
 function checkSurvey(p, fetched) {
   const survey = readJson(p.surveyJson, 'build', 'run survey first');
   for (const [role, file] of Object.entries(fetched.record.files)) {
-    if (survey.inputs?.[role]?.sha256 !== file.sha256) throw new PipelineError('build', p.surveyJson, `was written for a different ${role} file`, 'run survey again');
+    if (survey.inputs?.[role]?.sha256 !== file?.sha256) throw new PipelineError('build', p.surveyJson, `was written for a different ${role} file`, 'run survey again');
   }
 }
 
