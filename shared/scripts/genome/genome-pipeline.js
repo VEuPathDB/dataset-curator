@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * genome-pipeline.js - NCBI annotated genome in, ISF-ready partitions and genome-build.json out; `trial` loads them into GUS,
- * `functional` writes the functional annotation files.
+ * `functional` writes the functional annotation files, `report` counts the genome at each stage.
  * Specs: docs/superpowers/specs/2026-11-04-gff-pipeline-design.md, docs/superpowers/specs/2026-11-05-trial-isf-runner-design.md,
- * docs/superpowers/specs/2026-11-05-functional-extraction-design.md
+ * docs/superpowers/specs/2026-11-05-functional-extraction-design.md, docs/superpowers/specs/2026-12-09-genome-report-design.md
  */
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,8 +14,10 @@ import { runBuild } from './commands/build.js';
 import { runFetch } from './commands/fetch.js';
 import { runFinalize } from './commands/finalize.js';
 import { runFunctional } from './commands/functional.js';
+import { runReport } from './commands/report.js';
 import { runSurvey } from './commands/survey.js';
 import { dropTrial, runTrial } from './commands/trial.js';
+import { reportPaths } from './report/record.js';
 import { connectLine, startedLine } from '../lib/sandbox-files.js';
 import { PipelineError } from './workdir.js';
 
@@ -26,7 +28,8 @@ const USAGE = [
   '       node genome-pipeline.js finalize --workDir <dir> --apiCommonData <ApiCommonData checkout> [--preprocessGFF3 <script>]',
   '       node genome-pipeline.js functional --workDir <dir>',
   '       node genome-pipeline.js trial --workDir <dir> --taxonId <ncbi taxon id>',
-  '       node genome-pipeline.js trial --workDir <dir> --undo'
+  '       node genome-pipeline.js trial --workDir <dir> --undo',
+  '       node genome-pipeline.js report --workDir <dir>'
 ].join('\n');
 
 const ACCEPTED = {
@@ -35,7 +38,8 @@ const ACCEPTED = {
   build: ['workDir', 'apiCommonData'],
   finalize: ['workDir', 'apiCommonData', 'preprocessGFF3'],
   functional: ['workDir'],
-  trial: ['workDir', 'taxonId', 'undo']
+  trial: ['workDir', 'taxonId', 'undo'],
+  report: ['workDir']
 };
 const COMMANDS = Object.keys(ACCEPTED);
 /** Options trial took before sandboxes; parsed only so that using one names it in the refusal. */
@@ -107,6 +111,10 @@ async function main() {
     print([...record.datasets.map((d) => `  ${d.datasetClass} ${d.name}: ${d.rows}`), ...record.findings.map(formatFinding),
       `Wrote ${join(workDir, 'functional.json')}`]);
     if (record.findings.some((f) => f.severity === 'error')) process.exit(1);
+  } else if (command === 'report') {
+    const record = await runReport({ workDir });
+    const { reportDir } = reportPaths(workDir);
+    print([...record.findings.map((f) => `${f.severity} ${f.group}/${f.check}: ${f.message}`), `Wrote ${reportDir}/genome-report.json, genome-report.md and genome-report-summary.md`]);
   } else {
     const { taxonId, undo } = values;
     if (undo) {

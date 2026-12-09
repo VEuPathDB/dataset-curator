@@ -54,6 +54,22 @@ test('validateProposal writes the report, posts it on the ticket and names the p
   assert.deepEqual(parseReportComment(ticket.notes.at(-1)), report);
 });
 
+test('comment sections are not in the stored report', async () => {
+  const { repo, git } = setupMerged();
+  const ticket = stubTicket();
+  const sectioned = [{
+    name: 'sectioned', kind: 'content', tools: [],
+    run: async ({ extras }) => { extras.commentSections = [{ title: 'Summary', markdown: '### Summary\n\nall counted' }]; return []; }
+  }];
+  const { report, path } = await validateProposal({ git, ticket, repoPath: repo, proposalId: 'PRJNA000002', validators: sectioned });
+  assert.ok(!Object.hasOwn(report, 'commentSections'));
+  assert.ok(!Object.hasOwn(JSON.parse(readFileSync(path, 'utf-8')), 'commentSections'));
+  const body = ticket.notes.at(-1);
+  assert.ok(body.indexOf('### Summary\n\nall counted') < body.indexOf('```json'));
+  assert.deepEqual(parseReportComment(body), report);
+  assert.ok(!body.includes('commentSections'));
+});
+
 test('validateProposal reports a bulk-rnaseq sibling (another type holds the accession) under its id', async () => {
   const { repo, git } = setupMerged('PRJNA000002', 'PRJNA000002_bulk-rnaseq');
   const { report, path } = await validateProposal({ git, ticket: stubTicket(), repoPath: repo, proposalId: 'PRJNA000002_bulk-rnaseq', validators: careful });

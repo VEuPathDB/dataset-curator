@@ -9,7 +9,7 @@ const RNA = (f) => f.kind === 'rna';
 const CDS = (f) => f.kind === 'cds';
 const RNA_WITHOUT_CDS = (f) => RNA(f) && !f.hasCds;
 const anyOf = (...kinds) => (f) => kinds.some((kind) => kind(f));
-const ID_AT = { gene: (f) => f.gene, transcript: (f) => f.transcript, protein: (f) => proteinIdOf(f.transcript) };
+export const ID_AT = { gene: (f) => f.gene, transcript: (f) => f.transcript, protein: (f) => proteinIdOf(f.transcript) };
 
 function plainColumns(feature, key) {
   return { values: attrValues(feature.group, key).map((value) => ({ cols: [value] })), bad: [] };

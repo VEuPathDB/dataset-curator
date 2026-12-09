@@ -44,14 +44,15 @@ export const formatFinding = (f) => `${f.severity.toUpperCase()} [${f.validator}
 
 const toolList = (tools) => Object.entries(tools).map(([n, v]) => `${n} ${v}`).join(', ') || 'no tools';
 
-/** The ticket comment: readable findings, then the report as JSON for mark-ready. */
-export function formatReportComment(report) {
+/** The ticket comment: readable findings, each section's markdown, then the report as JSON for mark-ready. */
+export function formatReportComment(report, sections = []) {
   return [
     REPORT_MARKER,
     `**Verification report** for ${report.proposalId ?? report.accession}: **${report.verdict}** (${toolList(report.tools)})`,
     '',
     ...(report.findings.length ? report.findings.map((f) => `- ${formatFinding(f)}`) : ['No findings.']),
     '',
+    ...sections.flatMap((s) => [s.markdown.trimEnd(), '']),
     '```json',
     JSON.stringify(report, null, 2),
     '```'

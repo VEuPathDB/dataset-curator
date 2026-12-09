@@ -109,8 +109,8 @@ test('a second organelle maps to its own partition', () => {
   assert.equal(sources[`${G}/mitochondrial_chromosome_GenBank_fasta/2024-03-05/final/genome.fasta`], realpathSync(join(d.workArea, 'final/organelle_mitochondrion/genome.fasta')));
 });
 
-test('the hook refuses a genome-build.json or functional.json that changed since validation, as it does a trial.json', () => {
-  for (const file of ['genome-build.json', 'functional.json']) {
+test('the hook refuses a genome-build.json, functional.json or genome report that changed since validation, as it does a trial.json', () => {
+  for (const file of ['genome-build.json', 'functional.json', 'report/genome-report.json']) {
     const d = delivering();
     appendFileSync(join(d.workArea, file), '\n');
     assert.throws(() => collect(d), /the work area changed since validation; validate again/, file);
@@ -136,13 +136,24 @@ test('the genome hook delivers the NCBI files to fromProvider and the pipeline f
   assert.deepEqual(Object.keys(fromProvider).sort(), [...NCBI_NAMES].sort());
   for (const name of NCBI_NAMES) assert.equal(fromProvider[name], realpathSync(join(d.workArea, 'fetch', name)));
   const primary = Object.keys(workspace).filter((p) => p.startsWith(`${PRIMARY}/workspace/`)).map((p) => p.slice(`${PRIMARY}/workspace/`.length));
-  assert.deepEqual(primary.sort(), ['build.json', 'commands.md', 'fetch.json', 'genome-build.json', 'ids.tsv', 'normalized.gff3', 'recipe.json', 'survey.json', 'trial.json']);
+  assert.deepEqual(primary.sort(), [
+    'build.json', 'commands.md', 'fetch.json', 'genome-build.json', 'genome-report.json', 'genome-report.md', 'ids.tsv', 'normalized.gff3', 'recipe.json', 'survey.json', 'trial.json'
+  ]);
   const at = (rel) => workspace[`${PRIMARY}/workspace/${rel}`];
   assert.deepEqual(at('fetch.json'), { from: realpathSync(join(d.workArea, 'fetch/fetch.json')) });
   assert.deepEqual(at('normalized.gff3'), { from: realpathSync(join(d.workArea, 'build/normalized.gff3')) });
   assert.deepEqual(at('build.json'), { from: realpathSync(join(d.workArea, 'build/build.json')) });
   assert.deepEqual(at('trial.json'), { from: realpathSync(join(d.workArea, 'trial/trial.json')) });
   assert.equal(typeof at('commands.md').text, 'string');
+});
+
+test('delivery workspace includes the genome report', () => {
+  const d = delivering();
+  const { workspace } = collect(d);
+  for (const name of ['genome-report.json', 'genome-report.md']) {
+    assert.deepEqual(workspace[`${PRIMARY}/workspace/${name}`], { from: realpathSync(join(d.workArea, 'report', name)) });
+  }
+  assert.ok(!Object.keys(workspace).some((p) => p.endsWith('genome-report-summary.md')));
 });
 
 test('the genome hook delivers the protein file to fromProvider when fetch found one', () => {

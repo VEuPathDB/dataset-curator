@@ -1,6 +1,6 @@
 {
   "name": "@veupathdb/dataset-curator",
-  "version": "6.3.0",
+  "version": "6.4.0",
   "description": "Claude Skills for curating datasets for VEuPathDB resources",
   "private": true,
   "type": "module",
@@ -899,6 +899,9 @@
     "scripts/genome/trial/model-image.js": [
       "verify-genome"
     ],
+    "scripts/genome/trial/post-load.js": [
+      "verify-genome"
+    ],
     "scripts/genome/trial/qa.js": [
       "verify-genome"
     ],
@@ -906,6 +909,26 @@
       "verify-genome"
     ],
     "scripts/genome/trial/steps.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/report/counts.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/report/functional-counts.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/report/compare.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/report/record.js": [
+      "propose-genome-assembly",
+      "load-proposals",
+      "verify-genome"
+    ],
+    "scripts/genome/report/render.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/commands/report.js": [
       "verify-genome"
     ],
     "scripts/sandbox.js": [

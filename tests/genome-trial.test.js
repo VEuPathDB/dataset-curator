@@ -611,7 +611,9 @@ test('QA runs scoped to the trial release and records only info findings for a c
   assert.equal(record.findings[0].message, `isfPrint:${PRIMARY}: 1 s wall, 0.032 s in the database over 3 statements, 0.5 s per gene`);
   const genes = docker.calls.find((c) => c.input?.startsWith('-- trial:genes')).input;
   assert.match(genes, /IN \(501\)$/);
-  assert.match(docker.calls.filter((c) => c.input?.startsWith('-- trial:releases')).at(-1).input, new RegExp(`IN \\('${trialDb(PRIMARY)}'\\)`));
+  assert.match(docker.calls.filter((c) => c.input?.startsWith('-- trial:releases')).at(-1).input,
+    new RegExp(`IN \\('${trialDb(PRIMARY)}', '${trialDb(ORGANELLE)}'\\)`));
+  assert.match(docker.calls.find((c) => c.input?.startsWith('-- trial:counts')).input, /IN \(501, 502\)/);
   assert.deepEqual(readRecord(ctx.workDir), record);
 });
 
@@ -878,6 +880,47 @@ test('trial.json records the sha256 of transcriptInfoAndIds per partition, and a
   const stopped = trialWorkDir();
   await assert.rejects(trial(stopped, fakeDocker({ ga: (call) => (isPrint(call) ? { exitCode: 255 } : undefined) })), /exited 255/);
   assert.equal(readRecord(stopped.workDir).result, 'failed');
+});
+
+test('trial records counts', async () => {
+  const ctx = trialWorkDir();
+  await trial(ctx, fakeDocker());
+  const { counts } = readRecord(ctx.workDir);
+  assert.deepEqual(counts[PRIMARY].structure, { genesByType: { protein_coding_gene: 1, ncRNA_gene: 1 }, transcripts: 2, proteins: 1, exons: 3 });
+  assert.deepEqual(counts[PRIMARY].sequences, { count: 1, totalLength: 4 });
+  assert.deepEqual(counts[ORGANELLE].sequences, { count: 1, totalLength: 4 });
+});
+
+test('post-load checks run over annotated partitions only, and their error findings fail the trial', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker({ selects: { duplicateSourceId: 'release_id\ttable_name\tsource_id\n501\tdots.genefeature\tTST_0010\n' } });
+  const record = await trial(ctx, docker);
+  assert.match(docker.calls.find((c) => c.input?.startsWith('-- trial:noCodingExon')).input, /IN \(501\)/);
+  assert.deepEqual(record.findings.filter((f) => f.severity !== 'info').map((f) => [f.check, f.severity, f.sample]),
+    [['duplicateSourceId', 'error', ['TST_0010']]]);
+  assert.equal(record.result, 'failed');
+});
+
+test('a failing post-load query is a warning and the trial still passes', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker({ selects: { internalUtr: broken('ERROR:  column afe.coding_start does not exist') } });
+  const record = await trial(ctx, docker);
+  const failed = record.findings.filter((f) => f.check === 'postLoadCheckFailed');
+  assert.deepEqual(failed.map((f) => [f.severity, f.sample]), [['warning', ['internalUtr']]]);
+  assert.match(failed[0].message, /^internalUtr: .*coding_start does not exist/);
+  assert.ok(docker.queries().includes('overlappingGenes'));
+  assert.equal(record.result, 'passed');
+});
+
+test('a failing counts query leaves counts out with an info finding', async () => {
+  const ctx = trialWorkDir();
+  const record = await trial(ctx, fakeDocker({ selects: { counts: broken('ERROR:  relation dots.repeats does not exist') } }));
+  assert.equal('counts' in readRecord(ctx.workDir), false);
+  const unavailable = record.findings.filter((f) => f.check === 'trialCountsUnavailable');
+  assert.deepEqual(unavailable.map((f) => f.severity), ['info']);
+  assert.match(unavailable[0].message, /relation dots\.repeats does not exist/);
+  assert.doesNotMatch(unavailable[0].message, /\n/);
+  assert.equal(record.result, 'passed');
 });
 
 test('a failed PRINT rerun drops the recorded output until the copy succeeds again', async () => {

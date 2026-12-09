@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseTsv } from '../shared/scripts/genome/trial/gus.js';
 import {
-  expectedModels, genesSql, internalStopsSql, parseTranscriptInfo, PROFILE_SOURCE_SQL, profileDiff, profileEntry, profileFindings,
-  profileSource, qaFindings, releasesSql, snapshot, sqlList, sqlString, statementsSql, TABLES_PROBE, TABLES_SQL, transcriptsSql
+  countsSql, expectedModels, genesSql, internalStopsSql, parseTranscriptInfo, PROFILE_SOURCE_SQL, profileDiff, profileEntry, profileFindings,
+  profileSource, qaFindings, releasesSql, snapshot, sqlList, sqlString, statementsSql, TABLES_PROBE, TABLES_SQL, transcriptsSql, trialCounts
 } from '../shared/scripts/genome/trial/qa.js';
+import { filterToc } from '../skills/verify-genome/scripts/isf-template/filterRestoreList.js';
 import { gffLine } from './genome-helpers.js';
 import { PRIMARY, PRIMARY_GFF3, RELEASE, statementsAt, tablesAt, TRANSCRIPT_IDS_TEXT, trialDb } from './genome-trial-helpers.js';
 
@@ -92,6 +94,41 @@ test('an empty ID list is IN (NULL), never IN ()', () => {
   assert.match(genesSql([]), /IN \(NULL\)$/);
   assert.match(transcriptsSql([]), /IN \(NULL\)\nGROUP BY/);
   assert.match(internalStopsSql([]), /IN \(NULL\) AND/);
+});
+
+const RESTORE_FILTER = JSON.parse(readFileSync(new URL('../skills/verify-genome/scripts/isf-template/restore-filter.json', import.meta.url), 'utf-8'));
+
+test('counts query names only tables the template restore list keeps', () => {
+  const tables = [...new Set([...countsSql([1]).matchAll(/\bdots\.(\w+)/g)].map((m) => m[1]))];
+  assert.ok(tables.includes('genefeature') && tables.includes('externalnasequence'));
+  const toc = tables.flatMap((t, i) => ['TABLE', 'TABLE DATA', 'VIEW'].map((type, j) => `${i * 3 + j + 1}; 0 0 ${type} dots ${t} gus_w`)).join('\n');
+  assert.deepEqual(filterToc(toc, RESTORE_FILTER).excluded.map((e) => e.line), []);
+  assert.match(countsSql([501, 502]), /^-- trial:counts\nSELECT /);
+  assert.equal(countsSql([501]).match(/IN \(501\)/g).length, countsSql([501]).split('UNION ALL').length);
+});
+
+test('trialCounts groups rows by partition release', () => {
+  const row = (release_id, metric, key, n) => ({ release_id, metric, key, n });
+  const rows = [
+    row('501', 'sequences', '', '3'), row('501', 'length', '', '12000'),
+    row('501', 'genes', 'protein_coding_gene', '2'), row('501', 'genes', 'ncRNA_gene', '1'),
+    row('501', 'transcripts', '', '3'), row('501', 'proteins', '', '2'), row('501', 'exons', '', '7'),
+    row('501', 'misc', 'centromere', '1'), row('501', 'gaps', '', '4'), row('501', 'repeats', '', '5'), row('501', 'transposableElements', '', '6'),
+    row('502', 'sequences', '', '1'), row('502', 'length', '', '6000'), row('503', 'genes', 'protein_coding_gene', '9')
+  ];
+  const parts = [{ name: PRIMARY, releaseId: '501' }, { name: 'organelle_mitochondrion', releaseId: 502 }, { name: 'organelle_plastid', releaseId: null }];
+  const empty = (count, totalLength) => ({
+    sequences: { count, totalLength }, structure: { genesByType: {}, transcripts: 0, proteins: 0, exons: 0 }, misc: {}, gaps: 0, repeats: 0, transposableElements: 0
+  });
+  assert.deepEqual(trialCounts(parts, rows), {
+    [PRIMARY]: {
+      sequences: { count: 3, totalLength: 12000 },
+      structure: { genesByType: { protein_coding_gene: 2, ncRNA_gene: 1 }, transcripts: 3, proteins: 2, exons: 7 },
+      misc: { centromere: 1 }, gaps: 4, repeats: 5, transposableElements: 6
+    },
+    organelle_mitochondrion: empty(1, 6000),
+    organelle_plastid: empty(0, 0)
+  });
 });
 
 test('transcripts are grouped by na_feature_id, so two features with one source_id are two rows', () => {

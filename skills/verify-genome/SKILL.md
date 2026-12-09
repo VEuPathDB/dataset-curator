@@ -1,6 +1,6 @@
 ---
 name: verify-genome
-description: Data loading team - verify a merged annotated genome assembly proposal before it loads. Claims it, preprocesses its NCBI annotation in the proposal's work area (genome-pipeline.js fetch, survey, build, finalize; runs the trial ISF load in a sandbox container of the template image; functional), asks about ID changes before and after the trial, amends the proposal with its dataset entries and organism props by pull request (amend-proposal, publish-proposal, merge-proposal), runs validate-proposal (pipeline records, functional IDs, the amendment against the build, pipeline findings, entry shape, organism record), prepares the manual delivery from the work area with prepare-delivery, reviews it with the user, then mark-ready or request-revision
+description: Data loading team - verify a merged annotated genome assembly proposal before it loads. Claims it, preprocesses its NCBI annotation in the proposal's work area (genome-pipeline.js fetch, survey, build, finalize; runs the trial ISF load in a sandbox container of the template image; functional; report), asks about ID changes before and after the trial, amends the proposal with its dataset entries and organism props by pull request (amend-proposal, publish-proposal, merge-proposal), runs validate-proposal (pipeline records, functional IDs, the amendment against the build, pipeline findings, entry shape, organism record), prepares the manual delivery from the work area with prepare-delivery, reviews it with the user, then mark-ready or request-revision
 ---
 
 # Verify an Annotated Genome Proposal
@@ -187,7 +187,23 @@ node scripts/genome/genome-pipeline.js functional --workDir <work>
 
 **ID prompt 2.** Show the user the built IDs (`final/<partition>/transcriptInfoAndIds`
 and the functional files) and ask the same question. A change goes back to
-`ids.tsv`, then build, finalize, `trial` (it restarts with a fresh container) and functional.
+`ids.tsv`, then build, finalize, `trial` (it restarts with a fresh container),
+functional and report.
+
+Then write the genome report, which counts the genome as the provider
+gave it, as delivered and as the trial loaded it, and flags what dropped
+between them:
+
+```bash
+node scripts/genome/genome-pipeline.js report --workDir <work>
+```
+
+It reads files only and writes `report/genome-report.json`,
+`report/genome-report.md` and `report/genome-report-summary.md` in `<work>`. A
+trial without counts shows as `not run`. Run it again after any rebuild, trial
+or functional: validate-proposal refuses a report that is missing, older
+than its inputs, or whose markdown changed since it was written (it records
+their sha256), and posts the summary only as recorded.
 
 ## Amend
 
@@ -225,17 +241,26 @@ everything else in `curated/organism.json`.
 ## Validate
 
 The validators read the work area (`records`: the pipeline records agree and
-the trial passed; `matchesBuild`: master's entries and constants are the
+the trial passed, and the genome report is present and current; `matchesBuild`: master's entries and constants are the
 work area's; `ids`: every functional ID is one ISF loads;
 `pipelineFindings`: build, trial and functional findings) and the proposal
 (`entryShape`, `organismRecord`). The report records the pipeline records'
-sha256s; prepare-delivery refuses a work area that changed since.
+sha256s; prepare-delivery refuses a work area that changed since. The genome
+report's findings appear tagged `[report]`, and its summary is a section of
+the ticket comment.
 
 ## Review with the user
 
 - Build warnings and findings (`[build]`).
-- Trial QA findings and profile (`[trial]`).
+- Trial QA findings and profile (`[trial]`). The trial runs checks ported
+  from ApiCommonData's `postLoadIsfQA`: a null or duplicate `source_id`, or an
+  exon without a sequence, fails the trial; the rest are warnings or info. A
+  check whose query fails is a `postLoadCheckFailed` warning, never a failed
+  trial.
 - Functional warnings and info (`[functional]`).
+- Genome report drops (`[report]`). An info drop is explained by the recipe
+  (its strips, its collapsed genes); a warning drop needs a look and usually a
+  revision or a recipe change.
 - The derived organism props and their sources (amend-proposal's output).
 - The entries against the partitions: one sequence entry per partition, one
   features entry per partition ISF loads anything from.
@@ -251,7 +276,8 @@ report, and the protein FASTA when fetched). The primary sequence entry's
 `workspace/` takes the genome-wide pipeline files (`fetch.json`, `recipe.json`,
 `normalized.gff3`, `build.json`, `genome-build.json`, `trial.json`, and
 `survey.json` when present; the ids and partitions files under their own names
-when `recipe.json` sets them) and `commands.md`; each features entry's
+when `recipe.json` sets them), the genome report (`genome-report.json` and
+`genome-report.md`) and `commands.md`; each features entry's
 `workspace/` its partition's build GFF3; each functional entry's `workspace/` a
 `commands.md`. Your own preprocessing can sit beside them.
 A re-run replaces or removes only these, and refuses if one was edited by hand

@@ -2,10 +2,12 @@
 import { mkdirSync, writeFileSync, readFileSync, cpSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { hostname } from 'node:os';
 import { fixtures } from './helpers.js';
 import { tempDir } from './genome-helpers.js';
 import * as genome from '../shared/scripts/dataset-types/genome-assembly.js';
+import { REPORT_SCHEMA_VERSION } from '../shared/scripts/genome/report/record.js';
 
 export const ACCESSION = 'GCA_000001.1';
 export const SANDBOX = {
@@ -72,8 +74,13 @@ const partitionRecord = ({ role, soTerm, organelle, sequenceCount, dir, featureC
  * A finalized, trialled and functionally extracted work area for GCA_000001.1, at `at` or in a new temp dir.
  * trial overrides fields of trial.json; partitions and functionalDatasets replace the defaults above.
  * protein: 'fetched' writes a protein file, 'none' records files.protein null, 'absent' leaves it out of fetch.json.
+ * provider: { gff, fasta, report } texts for fetch/ in place of placeholders; ids: the text of ids.tsv.
+ * withReport writes a genome report of the finished work area, with reportFindings and REPORT_SUMMARY.
  */
-export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [], protein = 'none' } = {}) {
+export function genomeWorkArea({
+  at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [],
+  protein = 'none', provider = {}, ids = 'TST_0010\tTST_0010\n', withReport = true, reportFindings = [], transforms = [], transformResults = null
+} = {}) {
   const workArea = at ?? join(tempDir('work-area-'), 'preprocess');
   const write = (rel, text) => {
     mkdirSync(dirname(join(workArea, rel)), { recursive: true });
@@ -82,15 +89,16 @@ export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functi
   };
   const fetched = (role, url) => {
     const name = url.split('/').at(-1);
-    return { name, url, sha256: write(`fetch/${name}`, role) };
+    const text = provider[role] ?? role;
+    return { name, url, sha256: write(`fetch/${name}`, name.endsWith('.gz') && provider[role] ? gzipSync(text) : text) };
   };
   const files = Object.fromEntries(Object.entries(FETCH_URLS).map(([role, url]) => [role, fetched(role, url)]));
   if (protein === 'fetched') files.protein = fetched('protein', PROTEIN_URL);
   if (protein === 'none') files.protein = null;
   write('fetch/fetch.json', JSON.stringify({ accession: ACCESSION, assembly: 'GCA_000001.1_Tfak', fetchedAt: '2026-11-05T00:00:00.000Z', files }, null, 2));
   write('survey.json', JSON.stringify({ schemaVersion: 1, accession: ACCESSION }, null, 2));
-  const recipeSha = write('recipe.json', JSON.stringify({ schemaVersion: 1, idPolicy: 'keep', ids: 'ids.tsv', transforms: [] }, null, 2));
-  const idsSha = write('ids.tsv', 'TST_0010\tTST_0010\n');
+  const recipeSha = write('recipe.json', JSON.stringify({ schemaVersion: 1, idPolicy: 'none', ids: 'ids.tsv', transforms }, null, 2));
+  const idsSha = write('ids.tsv', ids);
   const normalizedSha = write('build/normalized.gff3', PARTITIONS[0].gff3);
   const loaded = {};
   const outputs = {};
@@ -108,7 +116,7 @@ export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functi
   const built = {
     schemaVersion: 1, generator: GENERATOR, source: 'ncbi', accession: ACCESSION,
     inputs: Object.fromEntries(Object.entries(files).filter(([, f]) => f).map(([role, f]) => [role, { name: f.name, sha256: f.sha256 }])),
-    recipe: { sha256: recipeSha }, ids: { file: 'ids.tsv', sha256: idsSha, applied: 1 }, partitionsTsv: null,
+    recipe: { sha256: recipeSha }, ...(transformResults && { transforms: transformResults }), ids: { file: 'ids.tsv', sha256: idsSha, applied: 1 }, partitionsTsv: null,
     normalized: { path: 'build/normalized.gff3', sha256: normalizedSha }, findings: buildFindings, warnings: buildWarnings, partitions: records,
     builtAt: '2026-11-04T00:00:00.000Z'
   };
@@ -135,8 +143,24 @@ export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functi
     schemaVersion: 1, generator: GENERATOR, genomeBuild: { sha256: genomeBuildSha }, source: 'GenBank', taxonId: '999001', gafDate: '20261105',
     datasets, findings: functionalFindings
   }, null, 2));
+  if (!withReport) return workArea;
+  const input = (file) => ({ file, sha256: createHash('sha256').update(readFileSync(join(workArea, file))).digest('hex') });
+  write('report/genome-report.json', JSON.stringify({
+    schemaVersion: REPORT_SCHEMA_VERSION, generator: GENERATOR, generatedAt: '2026-11-05T02:00:00.000Z', accession: ACCESSION,
+    inputs: {
+      fetch: input('fetch/fetch.json'), genomeBuild: input('genome-build.json'), functional: input('functional.json'),
+      trial: input('trial/trial.json'), recipe: input('recipe.json')
+    },
+    outputs: {
+      report: { file: 'report/genome-report.md', sha256: write('report/genome-report.md', '# Genome report\n') },
+      summary: { file: 'report/genome-report-summary.md', sha256: write('report/genome-report-summary.md', REPORT_SUMMARY) }
+    },
+    partitions: [], stages: {}, functional: {}, qualifiers: {}, drops: [], findings: reportFindings
+  }, null, 2));
   return workArea;
 }
+
+export const REPORT_SUMMARY = '### Genome report\n\nAccession GCA_000001.1.\n';
 
 /** The organism record Phase 1 writes for GCA_000001.1 into a FungiDB whose tfakST1 is the species' reference and the family's representative. */
 export const PHASE1_RECORD = {

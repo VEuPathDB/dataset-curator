@@ -13,7 +13,7 @@ import { records } from '../shared/scripts/dataset-types/genome-assembly/validat
 import { ids } from '../shared/scripts/dataset-types/genome-assembly/validators/ids.js';
 import { matchesBuild } from '../shared/scripts/dataset-types/genome-assembly/validators/matches-build.js';
 import { pipelineFindings } from '../shared/scripts/dataset-types/genome-assembly/validators/pipeline-findings.js';
-import { genomeWorkArea, amendedProposal, editJson } from './genome-work-area.js';
+import { genomeWorkArea, amendedProposal, editJson, REPORT_SUMMARY } from './genome-work-area.js';
 
 const messages = async (validator, { dir, manifest }, ctx = {}) => (await validator.run({ proposalDir: dir, manifest, ...ctx })).map((f) => f.message);
 const AMEND = 'run amend-proposal.js and publish';
@@ -81,6 +81,48 @@ test('records reports each problem that makes the work area undeliverable as an 
   const findings = await records.run({ workArea: genomeWorkArea({ trial: { result: 'failed' } }), extras: {} });
   assert.deepEqual(findings.map((f) => [f.validator, f.severity]), [['records', 'error']]);
   assert.match(findings[0].message, /the trial result is "failed"/);
+});
+
+test('records refuses a work area without a report', async () => {
+  const workArea = genomeWorkArea();
+  rmSync(join(workArea, 'report/genome-report.json'));
+  const findings = await runValidators([records], { workArea, extras: {} }, () => ({}));
+  assert.match(findings[0].message, /genome-report\.json: is missing\nNext: run scripts\/genome\/genome-pipeline\.js report/);
+});
+
+test('records refuses a report older than trial.json', async () => {
+  const workArea = genomeWorkArea();
+  appendFileSync(join(workArea, 'trial/trial.json'), '\n');
+  const findings = await records.run({ workArea, extras: {} });
+  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [['error', 'report/genome-report.json is older than trial/trial.json; run scripts/genome/genome-pipeline.js report again']]);
+});
+
+test('records hashes the report and hands its summary to the ticket comment', async () => {
+  const workArea = genomeWorkArea();
+  const extras = {};
+  await records.run({ workArea, extras });
+  assert.equal(typeof extras.preprocess.report, 'string');
+  assert.deepEqual(extras.commentSections, [{ title: 'Genome report', markdown: REPORT_SUMMARY }]);
+});
+
+test('records posts no summary that differs from the one the report recorded', async () => {
+  const workArea = genomeWorkArea();
+  appendFileSync(join(workArea, 'report/genome-report-summary.md'), 'edited\n');
+  const extras = {};
+  const findings = await records.run({ workArea, extras });
+  assert.equal(extras.commentSections, undefined);
+  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [
+    ['error', 'report/genome-report-summary.md does not match report/genome-report.json; run scripts/genome/genome-pipeline.js report again']
+  ]);
+});
+
+test('report findings tagged [report]', async () => {
+  const workArea = genomeWorkArea({
+    reportFindings: [{ group: 'report', check: 'genesLost', severity: 'warning', count: 1, sample: ['TST_0099'], message: 'primary_chromosome genes: 3 provided, 2 delivered', fix: null }]
+  });
+  assert.deepEqual((await pipelineFindings.run({ workArea })).map((x) => [x.severity, x.message]), [
+    ['warning', '[report] report/genesLost (1): primary_chromosome genes: 3 provided, 2 delivered [TST_0099]']
+  ]);
 });
 
 test('the other preprocess validators leave an unreadable work area to records', async () => {

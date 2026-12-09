@@ -124,3 +124,14 @@ test('trial --undo reports the removed container, a legacy server sandbox, or th
   assert.equal(undoLine({ dropped: SANDBOX, absent: true }, '/w'), `Sandbox ${SANDBOX} was already gone; removed ${trialJson}`);
   assert.equal(undoLine({ legacy: null }, '/w'), `No server sandbox recorded; removed ${trialJson}`);
 });
+
+test('report takes only --workDir and runs the report command', () => {
+  const dir = tempDir('cli-');
+  let r = cli('report', '--workDir', dir, '--apiCommonData', '/x');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /report does not take --apiCommonData\.\nUsage:/);
+  r = cli('report', '--workDir', dir);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^Error: report: .*genome-build\.json: is missing\nNext: run finalize first/);
+  assert.match(cli().stderr, /node genome-pipeline\.js report --workDir <dir>/);
+});

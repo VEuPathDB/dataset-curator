@@ -18,7 +18,8 @@ export const reportPath = (repoPath, proposalId) => join(repoPath, SCRATCH_DIR, 
  * verify workspace under the root the data loader named, plus buildFitness when
  * against names a ref. refresh moves that workspace to the current refs and
  * rebuild reruns its build. Validators that read the preprocessing work area get it as ctx.workArea
- * (<type>-validation/proposals/<id>/preprocess/); a validator may add report fields through ctx.extras.
+ * (<type>-validation/proposals/<id>/preprocess/); a validator may add report fields through ctx.extras,
+ * and ticket-comment-only markdown as extras.commentSections [{ title, markdown }].
  * Writes the report under .curation/tmp/verify/ and, unless post is false, posts it on the ticket. Returns { report, path, ticket }.
  */
 export async function validateProposal({ git, ticket, repoPath, proposalId, workspace, refresh = false, rebuild = false, against = null, post = true, exec, validators }) {
@@ -45,16 +46,17 @@ export async function validateProposal({ git, ticket, repoPath, proposalId, work
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+  const { commentSections = [], ...stored } = extras;
   const report = {
     schemaVersion: REPORT_SCHEMA_VERSION, accession: manifest.accession, proposalId, datasetType: manifest.datasetType,
     proposalTree: git.objectId('origin/master', relDir), against, ...(build ? { build } : {}), workspace: tools.workspace,
-    tools: tools.versions(), repos: tools.repos(), ...extras, findings, verdict: verdictOf(findings)
+    tools: tools.versions(), repos: tools.repos(), ...stored, findings, verdict: verdictOf(findings)
   };
   excludeScratch(repoPath);
   const path = reportPath(repoPath, proposalId);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(report, null, 2) + '\n');
-  if (post) await ticket.comment(ref, formatReportComment(report));
+  if (post) await ticket.comment(ref, formatReportComment(report, commentSections));
   return { report, path, ticket: ref };
 }
 

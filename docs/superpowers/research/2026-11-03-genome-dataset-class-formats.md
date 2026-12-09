@@ -176,7 +176,7 @@ Citations by row: CX:834/841/846; 895/901/906; 865/872/877; 616/624/630; 646/654
 - Each group is looked up as `ExternalNASequence(external_database_release_id = <primary_genome_RSRC release>, source_id = seq_id)`. A miss is a fatal `die` (:793-813).
 - **`--seqSoTerm` is not used for the lookup.** Any sequence in the primary release is reachable from any of the three GFFs (inferred from :782-813).
 - **Race risk:** NoPreprocess_primary depends only on `primary_genome_RSRC` (GSF:271), not on the secondary/organelle FASTAs. If the primary genome.gff references supercontig or mitochondrial seq_ids, the load can die if it runs before those FASTAs (inferred). Partition GFFs per FASTA partition.
-- **Gene IDs:** all genes from all three GFFs share one release, so IDs must be unique across partitions (inferred). `postLoadIsfQA` exists (printIsfTestingCommandsGus4:116), but I did not read it.
+- **Gene IDs:** all genes from all three GFFs share one release, so IDs must be unique across partitions (inferred). `postLoadIsfQA` (printIsfTestingCommandsGus4:116) is ported in `shared/scripts/genome/trial/post-load.js`, which the trial runs.
 
 ### 3.5 GFF3 dialect for `genemRNAExonCDS2Gus.xml` (the practical default)
 - **Pipeline:**
@@ -393,7 +393,7 @@ All of these are scope=organism. Each has `name` + `version` identity props, and
 - **`GO_evidence_codes_RSRC` term spelling:** the GO plugin matches evidence against `OntologyTerm.source_id`, while products match by `name` via OntologyLookup. Whether both accept bare `IEA` depends on how that ontology is loaded. I didn't query the DB.
 - **Bio::Tools::GFF details:** handling of `##FASTA`, `##sequence-region`, URL-escaped attributes and multi-value attributes was not verified (BioPerl not local).
 - **Hidden attribute keys:** `CDSLength` on mRNA is consumed by validateCodingSequenceLength (gus4SpecialCaseQualifierHandlers.pm:704-720). Which preprocessor sets it for GFF input was not traced.
-- **`postLoadIsfQA` checks** (referenced by printIsfTestingCommandsGus4:116) were not read. It may impose additional post-load gates.
+- **`postLoadIsfQA` checks** (referenced by printIsfTestingCommandsGus4:116): now ported, one SELECT each, in `shared/scripts/genome/trial/post-load.js`, which the trial runs; see that file for which checks fail the trial.
 - **Other ISF maps:** `geneDBGFF2Gus.xml`, `geneOnly2Gus.xml` and `genemRNAExonCDSTranscript2gbkey2Gus.xml` were not analysed. §3.5 covers only `genemRNAExonCDS2Gus.xml`.
 - **fgraPH-1 single GFF:** fgraPH-1 loads secondary and organelle FASTAs but only a primary features dataset. I couldn't confirm from the repo whether its genome.gff carries features on those sequences (which would rely on load timing) or omits them.
 - **`--soTermName` vs declared `SOTermName`:** the case-insensitive option match in GUS PluginMgr is assumed, not read.

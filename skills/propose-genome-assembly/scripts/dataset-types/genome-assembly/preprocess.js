@@ -5,10 +5,12 @@ import { readGenomeBuild, partitionName } from '../../genome/genome-build.js';
 import { PipelineError, readJson, workPaths } from '../../genome/workdir.js';
 import { readTrialRecord, trialPaths } from '../../genome/trial/record.js';
 import { checkFunctionalCurrent, functionalPaths, readFunctionalRecord } from '../../genome/functional/record.js';
+import { readReportRecord, reportInputsProblems, reportPaths } from '../../genome/report/record.js';
 
 const COMMAND = 'verify';
 const PIPELINE = 'scripts/genome/genome-pipeline.js';
 export const RERUN_TRIAL = `run ${PIPELINE} trial again`;
+export const RERUN_REPORT = `run ${PIPELINE} report`;
 
 function readFetchRecord(workArea) {
   const { fetchJson } = workPaths(workArea);
@@ -21,13 +23,14 @@ function readFetchRecord(workArea) {
 
 /**
  * The work area's records, each refused when missing or of an unknown schema version:
- * { genomeBuild, trial, functional, fetch, sha256: { genomeBuild, trial, functional } }.
+ * { genomeBuild, trial, functional, fetch, report, sha256: { genomeBuild, trial, functional, report } }.
  */
 export function readPreprocessed(workArea, { afterHashing = () => {} } = {}) {
   const { genomeBuildJson } = workPaths(workArea);
   const { trialJson } = trialPaths(workArea);
   const { functionalJson } = functionalPaths(workArea);
-  const hashed = Object.fromEntries([['genomeBuild', genomeBuildJson], ['trial', trialJson], ['functional', functionalJson]]
+  const { reportJson } = reportPaths(workArea);
+  const hashed = Object.fromEntries([['genomeBuild', genomeBuildJson], ['trial', trialJson], ['functional', functionalJson], ['report', reportJson]]
     .map(([key, file]) => [key, { file, sha: existsSync(file) ? sha256File(file) : null }]));
   afterHashing();
   const { build: genomeBuild } = readGenomeBuild(workArea, COMMAND);
@@ -35,15 +38,17 @@ export function readPreprocessed(workArea, { afterHashing = () => {} } = {}) {
   if (!trial) throw new PipelineError(COMMAND, trialJson, 'is missing', `run ${PIPELINE} trial`);
   const functional = readFunctionalRecord(workArea, COMMAND);
   const fetch = readFetchRecord(workArea);
+  if (!existsSync(reportJson)) throw new PipelineError(COMMAND, reportJson, 'is missing', RERUN_REPORT);
+  const report = readReportRecord(workArea, COMMAND);
   for (const { file, sha } of Object.values(hashed)) {
     if (!existsSync(file) || sha256File(file) !== sha) throw new PipelineError(COMMAND, file, 'changed while it was being read', 'run the verification again');
   }
-  return { genomeBuild, trial, functional, fetch, sha256: Object.fromEntries(Object.entries(hashed).map(([key, { sha }]) => [key, sha])) };
+  return { genomeBuild, trial, functional, fetch, report, sha256: Object.fromEntries(Object.entries(hashed).map(([key, { sha }]) => [key, sha])) };
 }
 
 /** What makes the work area undeliverable, each with the step that fixes it; the records validator and the delivery hook both use it. */
 export function preprocessedProblems(records, workArea) {
-  const { genomeBuild, trial, functional, sha256 } = records;
+  const { genomeBuild, trial, functional, report, sha256 } = records;
   const problems = [];
   if (trial.result !== 'passed') problems.push(`trial/trial.json: the trial result is "${trial.result}", not "passed"; ${RERUN_TRIAL}`);
   if (trial.genomeBuild.sha256 !== sha256.genomeBuild) problems.push(`trial/trial.json is for an older genome-build.json; ${RERUN_TRIAL}`);
@@ -65,5 +70,6 @@ export function preprocessedProblems(records, workArea) {
   }
   problems.push(...checkFunctionalCurrent(functional, workArea, sha256.genomeBuild).map((p) => `${p}; run ${PIPELINE} functional again`));
   if (!trial.sandbox) problems.push(`trial/trial.json names no sandbox; ${RERUN_TRIAL}`);
+  problems.push(...reportInputsProblems(report, workArea));
   return problems;
 }

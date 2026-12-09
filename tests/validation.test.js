@@ -70,6 +70,25 @@ test('a report comment round-trips and starts with the marker', () => {
   assert.deepEqual(parseReportComment(body), r);
 });
 
+test('comment sections appear before the json block and parse round-trips', () => {
+  const r = report('needs-review', [finding('warning', 'thin', 'libraryType')]);
+  const sections = [{ title: 'Genome report', markdown: '### Genome report\n\nAccession X.\n' }, { title: 'Other', markdown: 'other' }];
+  const body = formatReportComment(r, sections);
+  const at = (text) => body.indexOf(text);
+  assert.ok(at('- WARNING [libraryType] thin') < at('### Genome report'));
+  assert.ok(at('### Genome report') < at('other') && at('other') < at('```json'));
+  assert.ok(body.includes('Accession X.\n\nother\n\n```json\n'));
+  assert.deepEqual(parseReportComment(body), r);
+  assert.deepEqual(parseReportComment(body.replaceAll('\n', '\r\n')), r);
+});
+
+test('a report comment without sections is unchanged', () => {
+  const r = report('pass');
+  const expected = [REPORT_MARKER, '**Verification report** for PRJNA1: **pass** (apiCommonData abc123, studyWrangler 1.0.41)', '', 'No findings.', '', '```json', JSON.stringify(r, null, 2), '```'].join('\n');
+  assert.equal(formatReportComment(r), expected);
+  assert.equal(formatReportComment(r, []), expected);
+});
+
 test('parseReportComment ignores other comments and other schema versions', () => {
   assert.equal(parseReportComment('Verified: fine'), null);
   assert.equal(parseReportComment(formatReportComment({ ...report('pass'), schemaVersion: 2 })), null);

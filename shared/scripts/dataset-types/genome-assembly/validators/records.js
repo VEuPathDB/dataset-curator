@@ -1,4 +1,5 @@
 import { PipelineError } from '../../../genome/workdir.js';
+import { recordedSummary } from '../../../genome/report/record.js';
 import { preprocessedProblems, readPreprocessed } from '../preprocess.js';
 
 const NAME = 'records';
@@ -19,7 +20,11 @@ export const records = {
   tools: [],
   run: async ({ workArea, extras }) => {
     const found = readPreprocessed(workArea);
-    if (extras) extras.preprocess = found.sha256;
+    const summary = recordedSummary(found.report, workArea);
+    if (extras) {
+      extras.preprocess = found.sha256;
+      if (summary !== null) extras.commentSections = [{ title: 'Genome report', markdown: summary }];
+    }
     return preprocessedProblems(found, workArea).map((message) => ({ validator: NAME, severity: 'error', message }));
   }
 };
