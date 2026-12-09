@@ -258,7 +258,9 @@ the ticket comment.
   check whose query fails is a `postLoadCheckFailed` warning, never a failed
   trial.
 - Functional warnings and info (`[functional]`).
-- Genome report drops (`[report]`).
+- Genome report drops (`[report]`). An info drop is explained by the recipe
+  (its strips, its collapsed genes); a warning drop needs a look and usually a
+  revision or a recipe change.
 - The derived organism props and their sources (amend-proposal's output).
 - The entries against the partitions: one sequence entry per partition, one
   features entry per partition ISF loads anything from.
