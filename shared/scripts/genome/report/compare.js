@@ -18,12 +18,14 @@ function deliveredMetrics({ sequences, structure: s }) {
   ]);
 }
 
-/** Trial counts carry total transcripts only, so delivered→trial compares just these. */
+/**
+ * Trial counts carry total transcripts only, and name genes by dots.genefeature.name rather than ISF tree type,
+ * so delivered→trial compares totals only.
+ */
 function loadedMetrics({ sequences, structure: s }) {
   const transcripts = typeof s.transcripts === 'number' ? s.transcripts : sum(s.transcriptsByType);
   return Object.fromEntries([
-    ['sequences', sequences.count], ['genes', sum(s.genesByType)], ...byType('genes', s.genesByType),
-    ['transcripts', transcripts], ['proteins', s.proteins]
+    ['sequences', sequences.count], ['genes', sum(s.genesByType)], ['transcripts', transcripts], ['proteins', s.proteins]
   ]);
 }
 

@@ -61,12 +61,22 @@ test('delivered to trial compares genes, total transcripts, proteins and sequenc
   });
   assert.deepEqual(drops.map((d) => [d.metric, d.from, d.to, d.before, d.after]).sort(), [
     ['genes', 'delivered', 'trial', 100, 99],
-    ['genes.protein_coding_gene', 'delivered', 'trial', 100, 99],
     ['proteins', 'delivered', 'trial', 110, 109],
     ['sequences', 'delivered', 'trial', 10, 9],
     ['transcripts', 'delivered', 'trial', 120, 119]
   ]);
   assert.ok(findings.every((f) => f.severity === 'warning'));
+});
+
+test('delivered→trial does not compare genes by type', () => {
+  const { drops, findings } = compareStages({
+    stages: stages({ trial: { genes: { protein_coding_gene: 60, ncRNA_gene: 40 } }, delivered: { counts: { genes: { coding_gene: 60, tRNA_gene: 40 } } } }),
+    recipe: { transforms: [] }
+  });
+  assert.deepEqual(drops.filter((d) => d.to === 'trial'), []);
+  assert.deepEqual(findings.filter((f) => /in the trial load/.test(f.message)), []);
+  const byType = compareStages({ stages: stages({ delivered: { counts: { genes: { coding_gene: 99 } } } }), recipe: null }).drops;
+  assert.ok(byType.some((d) => d.metric === 'genes.protein_coding_gene' && d.to === 'delivered'));
 });
 
 test('dbxref and comments flag only a drop to 0', () => {

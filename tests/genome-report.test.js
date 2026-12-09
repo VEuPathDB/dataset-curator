@@ -94,7 +94,7 @@ test('trial counts used when present', async () => {
   assert.deepEqual(record.stages.trial, counts);
   const toTrial = record.drops.filter((d) => d.to === 'trial');
   assert.deepEqual(toTrial.map((d) => `${d.partition} ${d.metric}`).sort(),
-    ['secondary_contig genes', 'secondary_contig genes.coding_gene', 'secondary_contig sequences']);
+    ['secondary_contig genes', 'secondary_contig sequences']);
   assert.match(readFileSync(reportPaths(workDir).reportMd, 'utf-8'), /\| provider \| delivered \| trial \|/);
 });
 
