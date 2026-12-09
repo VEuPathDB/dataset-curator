@@ -1,10 +1,69 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { sha256File } from '../../lib/file-hash.js';
 import { partitionName } from '../../genome/genome-build.js';
+import { BUILD_FILES } from '../../genome/record.js';
+import { workPaths } from '../../genome/workdir.js';
+import { trialPaths } from '../../genome/trial/record.js';
+import { commandsText } from './commands.js';
 import { preprocessedProblems, readPreprocessed, RERUN_TRIAL } from './preprocess.js';
 import { isFeaturesClass, isSequenceClass, partitionOf, roleOf } from './entries.js';
 
 const RECORDS = ['genomeBuild', 'trial', 'functional'];
 const AMEND_AGAIN = 're-run amend-proposal.js';
+const PRIMARY_SEQUENCE = 'fasta_primary_genome_sequence';
+const REFETCH = 'run genome-pipeline.js fetch again';
+const REBUILD = 're-run genome-pipeline.js build, finalize and trial, then validate again';
+const matches = (path, digest) => existsSync(path) && sha256File(path) === digest;
+
+/** The NCBI files fetch.json records (the protein file only when fetch found one), each as fetch left it. */
+function providerFiles(fetch, workArea) {
+  const { fetchDir } = workPaths(workArea);
+  const files = [];
+  const problems = [];
+  for (const role of ['gff', 'fasta', 'report', 'protein']) {
+    const file = fetch.files[role];
+    if (!file) continue;
+    const from = join(fetchDir, file.name);
+    if (matches(from, file.sha256)) files.push({ path: file.name, from });
+    else problems.push(`fetch/${file.name} does not match fetch/fetch.json; ${REFETCH}`);
+  }
+  return { files, problems };
+}
+
+function buildTimeOf(buildJson) {
+  try {
+    return JSON.parse(readFileSync(buildJson, 'utf-8')).builtAt;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The genome-wide pipeline files for the primary sequence entry's workspace, each as genome-build.json records it. */
+function pipelineFiles(records, workArea, commands) {
+  const p = workPaths(workArea);
+  const { genomeBuild } = records;
+  const problems = [];
+  const recorded = [
+    { path: 'recipe.json', from: p.recipeJson, sha256: genomeBuild.recipe?.sha256 },
+    ...[genomeBuild.ids, genomeBuild.partitionsTsv].filter(Boolean).map((r) => ({ path: basename(r.file), from: join(workArea, r.file), sha256: r.sha256, rel: r.file })),
+    { path: 'normalized.gff3', from: p.normalized, sha256: genomeBuild.normalized?.sha256, rel: 'build/normalized.gff3' }
+  ];
+  for (const { from, sha256, path, rel = path } of recorded) {
+    if (!matches(from, sha256)) problems.push(`${rel} differs from the sha256 genome-build.json records for it; ${REBUILD}`);
+  }
+  if (buildTimeOf(p.buildJson) !== genomeBuild.builtAt) problems.push(`build/build.json's builtAt differs from genome-build.json's; ${REBUILD}`);
+  const files = [
+    { path: 'fetch.json', from: p.fetchJson },
+    ...(existsSync(p.surveyJson) ? [{ path: 'survey.json', from: p.surveyJson }] : []),
+    ...recorded.map(({ path, from }) => ({ path, from })),
+    { path: 'build.json', from: p.buildJson },
+    { path: 'genome-build.json', from: p.genomeBuildJson },
+    { path: 'trial.json', from: trialPaths(workArea).trialJson },
+    commands
+  ];
+  return { files, problems };
+}
 
 /** The records and the problems shared by every location, read once per delivery into the cache collectPreprocessed hands each call. */
 function checkedRecords(workArea, report, cache) {
@@ -16,7 +75,11 @@ function checkedRecords(workArea, report, cache) {
     const validated = report?.preprocess;
     if (!validated) problems.push('the verification report records no preprocessing; validate again');
     else if (RECORDS.some((k) => validated[k] !== records.sha256[k])) problems.push('the work area changed since validation; validate again');
-    result = { records, problems };
+    const provider = providerFiles(records.fetch, workArea);
+    const commands = { path: 'commands.md', text: commandsText(records) };
+    const pipeline = pipelineFiles(records, workArea, commands);
+    problems.push(...provider.problems, ...pipeline.problems);
+    result = { records, problems, fromProvider: provider.files, primaryWorkspace: pipeline.files, commands };
   } catch (e) {
     result = { records: null, problems: [e.message] };
   }
@@ -39,9 +102,13 @@ function partitionFiles(location, records, workArea) {
     };
   }
   if (!part.final.gff) return { problem: `partition ${partitionName(part)} has no features to load; ${AMEND_AGAIN}` };
-  const produced = Object.keys(records.trial.outputs[partitionName(part)] ?? {});
-  if (!produced.length) return { problem: `${partitionName(part)}: the trial has no transcriptInfoAndIds for it; ${RERUN_TRIAL}` };
-  return { files: [{ path: 'genome.gff', from: from(part.final.gff) }, ...produced.map((file) => ({ path: file, from: from(file) }))] };
+  const name = partitionName(part);
+  const produced = Object.keys(records.trial.outputs[name] ?? {});
+  if (!produced.length) return { problem: `${name}: the trial has no transcriptInfoAndIds for it; ${RERUN_TRIAL}` };
+  return {
+    files: [{ path: 'genome.gff', from: from(part.final.gff) }, ...produced.map((file) => ({ path: file, from: from(file) }))],
+    workspace: [{ path: join(name, BUILD_FILES.gff3), from: join(workPaths(workArea).buildDir, name, BUILD_FILES.gff3) }]
+  };
 }
 
 function functionalFiles(location, records, workArea) {
@@ -54,19 +121,24 @@ function functionalFiles(location, records, workArea) {
 
 /**
  * prepare-delivery: one entry location's files from the work area. Sequence and features entries take their
- * partition's final files (and the trial's transcriptInfoAndIds), functional entries their functional.json file.
- * Problems: the work area's preprocessedProblems, a work area changed since the report validated it, an entry with nothing to deliver.
+ * partition's final files (and the trial's transcriptInfoAndIds) and the NCBI files for fromProvider; functional entries
+ * their functional.json file. Workspaces: the pipeline files on the primary sequence entry, each features entry's build
+ * GFF3, commands.md on functional entries. Problems: the work area's preprocessedProblems, a work area changed since the
+ * report validated it, fetch or build inputs changed since, an entry with nothing to deliver.
  */
 export function preprocessedFiles(proposalDir, location, { workArea, report = null, cache = {} }) {
   const shared = checkedRecords(workArea, report, cache);
   const problems = [...shared.problems];
   if (!shared.records) return { files: [], problems, provenance: null };
   const { records } = shared;
-  const own = isSequenceClass(location.entry.datasetClass) || isFeaturesClass(location.entry.datasetClass)
-    ? partitionFiles(location, records, workArea)
-    : functionalFiles(location, records, workArea);
+  const { datasetClass } = location.entry;
+  const genomic = isSequenceClass(datasetClass) || isFeaturesClass(datasetClass);
+  const own = genomic ? partitionFiles(location, records, workArea) : functionalFiles(location, records, workArea);
+  const workspace = datasetClass === PRIMARY_SEQUENCE ? shared.primaryWorkspace : genomic ? own.workspace ?? [] : [shared.commands];
   return {
     files: own.files ?? [],
+    fromProvider: genomic ? shared.fromProvider : [],
+    workspace,
     problems: [...problems, ...(own.problem ? [own.problem] : [])],
     provenance: { ...records.sha256, database: records.trial.sandbox.database, templateImage: records.trial.sandbox.templateImage, release: records.trial.release, generator: records.genomeBuild.generator?.version ?? null }
   };

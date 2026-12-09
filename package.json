@@ -462,6 +462,11 @@
       "load-proposals",
       "verify-genome"
     ],
+    "scripts/dataset-types/genome-assembly/commands.js": [
+      "propose-genome-assembly",
+      "load-proposals",
+      "verify-genome"
+    ],
     "scripts/dataset-types/genome-assembly/organism-file.js": [
       "propose-genome-assembly",
       "load-proposals",
