@@ -31,7 +31,7 @@ export function workPaths(workDir) {
 }
 
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
-export const sha256File = (path) => sha256(readFileSync(path));
+export { sha256File } from '../lib/file-hash.js';
 
 export function readText(path) {
   const bytes = readFileSync(path);
