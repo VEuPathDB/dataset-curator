@@ -908,6 +908,9 @@
     "scripts/genome/trial/steps.js": [
       "verify-genome"
     ],
+    "scripts/genome/report/counts.js": [
+      "verify-genome"
+    ],
     "scripts/sandbox.js": [
       "verify-genome",
       "load-proposals"
