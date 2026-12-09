@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
-import { idsTsvFinding, runChecks } from '../checks.js';
+import { finding, idsTsvFinding, runChecks } from '../checks.js';
 import { DEFAULT_ID_POLICY, readIdsTsv } from '../ids.js';
 import { planPartitions, publicPartition } from '../partitions.js';
 import { planBuild } from '../plan-build.js';
 import { STRUCTURAL_TRANSFORMS } from '../transforms/index.js';
 import { readText, workPaths, writeJsonAtomic } from '../workdir.js';
-import { verifyFetch } from './fetch.js';
+import { PROTEIN_UNKNOWN, verifyFetch } from './fetch.js';
 import { inputsOf, loadInputs, loadIsfMap, readPartitionsFile } from './inputs.js';
 
 /** Findings on the raw graph and on a preview of the suggested recipe; never modifies inputs. */
@@ -22,14 +22,16 @@ export async function runSurvey({ workDir, apiCommonData, now = () => new Date()
 
   const raw = [
     ...(ids.errors.length ? [idsTsvFinding(ids.errors)] : []),
+    ...(fetched.proteinUnknown ? [finding('proteins', 'proteinFileUnknown', 'warning', [], PROTEIN_UNKNOWN, null, 1)] : []),
     ...runChecks({ graph: inputs.graph, isfMap, fastaIds: new Set(inputs.fastaIds), plan, idsEntries: ids.entries })
   ];
   const structural = STRUCTURAL_TRANSFORMS
     .filter((name) => raw.some((f) => f.fix?.transforms?.some((t) => t.name === name)))
     .map((name) => ({ name }));
+  const translations = inputs.proteins ? [{ name: 'addTranslations' }] : [];
   const planned = ids.errors.length
     ? null
-    : planBuild({ inputs, idPolicy: DEFAULT_ID_POLICY, idsEntries: ids.entries, overrides, transforms: structural, isfMap });
+    : planBuild({ inputs, idPolicy: DEFAULT_ID_POLICY, idsEntries: ids.entries, overrides, transforms: [...structural, ...translations], isfMap, proteins: inputs.proteins });
   const previewed = planned !== null && !planned.failure;
   const suggested = planned?.failure ? [planned.failure.finding] : (planned?.findings ?? []);
   const strips = (previewed ? suggested : raw)
@@ -43,7 +45,7 @@ export async function runSurvey({ workDir, apiCommonData, now = () => new Date()
     findings: [...raw.map((f) => ({ stage: 'raw', ...f })), ...suggested.map((f) => ({ stage: 'suggested', ...f }))],
     suggestedRecipe: {
       idPolicy: DEFAULT_ID_POLICY,
-      transforms: [...structural, ...strips],
+      transforms: [...structural, ...translations, ...strips],
       ...(hasIds && { ids: 'ids.tsv' }),
       ...(hasPartitions && { partitions: 'partitions.tsv' })
     },

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { runSurvey } from '../shared/scripts/genome/commands/survey.js';
 import { PipelineError, sha256, sha256File } from '../shared/scripts/genome/workdir.js';
 import {
-  CM, fakeApiCommonData, fetchedWorkDir, FIXED_NOW, gffLine, KZ, TINY_ASSEMBLY, TINY_COLLIDING_GFF, TINY_FASTA, TINY_GFF, TINY_REPORT
+  CM, dropProteinKey, fakeApiCommonData, fetchedWorkDir, FIXED_NOW, gffLine, KZ, TINY_ASSEMBLY, TINY_COLLIDING_GFF, TINY_FASTA, TINY_GFF, TINY_PROTEINS,
+  TINY_REPORT
 } from './genome-helpers.js';
 
 const fetchShas = (workDir) => readdirSync(join(workDir, 'fetch')).map((name) => [name, sha256File(join(workDir, 'fetch', name))]);
@@ -108,4 +109,49 @@ test('survey needs --apiCommonData and an intact fetch', async () => {
   await assert.rejects(runSurvey({ workDir }), /survey: --apiCommonData: is required\nNext: pass --apiCommonData <an ApiCommonData checkout>/);
   writeFileSync(join(workDir, 'fetch', `${TINY_ASSEMBLY}_genomic.fna.gz`), 'x');
   await assert.rejects(runSurvey({ workDir, apiCommonData: fakeApiCommonData() }), /genomic\.fna\.gz: does not match fetch\/fetch\.json/);
+});
+
+const ORPHAN = '>XP_9.1 not in the GFF\nMZZZ\n';
+const suggestedChecks = (survey) => survey.findings.filter((f) => f.stage === 'suggested').map((f) => [f.check, f.count]);
+
+test('survey suggests addTranslations, before any stripAttributes, when a protein file was fetched', async () => {
+  const workDir = await fetchedWorkDir({ protein: TINY_PROTEINS });
+  const survey = await runSurvey({ workDir, apiCommonData: fakeApiCommonData(), now: FIXED_NOW });
+  assert.deepEqual(survey.suggestedRecipe.transforms, [
+    { name: 'collapseSplitGenes' }, { name: 'addMrnaToGeneCds' }, { name: 'parentOrphanRnas' }, { name: 'addExonPerCds' },
+    { name: 'addTranslations' },
+    { name: 'stripAttributes', args: { type: 'gene', keys: ['is_ordered'] } }
+  ]);
+  assert.deepEqual(suggestedChecks(survey), [['unhandledType', 1], ['attributeNotInMap', 1], ['partitionCounts', 2]]);
+  assert.equal(survey.inputs.protein.name, `${TINY_ASSEMBLY}_protein.faa.gz`);
+});
+
+test("survey's suggested findings include unmatchedProtein and unclaimedProtein from the preview, beside the others", async () => {
+  const workDir = await fetchedWorkDir({ protein: TINY_PROTEINS.replace('>PRT4.1\nMCCC\n', ORPHAN) });
+  const survey = await runSurvey({ workDir, apiCommonData: fakeApiCommonData(), now: FIXED_NOW });
+  assert.deepEqual(suggestedChecks(survey), [
+    ['unhandledType', 1], ['attributeNotInMap', 1], ['partitionCounts', 2], ['unmatchedProtein', 1], ['unclaimedProtein', 1]
+  ]);
+  const byCheck = Object.fromEntries(survey.findings.map((f) => [f.check, f]));
+  assert.deepEqual(byCheck.unmatchedProtein.sample, ['TST_0040_mRNA']);
+  assert.deepEqual(byCheck.unclaimedProtein.sample, ['XP_9.1']);
+});
+
+test('survey suggests no addTranslations without a protein file', async () => {
+  const workDir = await fetchedWorkDir();
+  const survey = await runSurvey({ workDir, apiCommonData: fakeApiCommonData(), now: FIXED_NOW });
+  assert.equal(survey.suggestedRecipe.transforms.some((t) => t.name === 'addTranslations'), false);
+  assert.equal(survey.findings.some((f) => f.group === 'proteins'), false);
+});
+
+test('survey on a fetch.json that predates the protein file warns to run fetch again', async () => {
+  const workDir = await fetchedWorkDir();
+  dropProteinKey(workDir);
+  const survey = await runSurvey({ workDir, apiCommonData: fakeApiCommonData(), now: FIXED_NOW });
+  const found = survey.findings.filter((f) => f.check === 'proteinFileUnknown');
+  assert.deepEqual(found, [{
+    stage: 'raw', group: 'proteins', check: 'proteinFileUnknown', severity: 'warning', count: 1, sample: [],
+    message: 'fetch.json predates the protein file, so none was looked for; next: run fetch again to look for a protein file', fix: null
+  }]);
+  assert.equal(survey.suggestedRecipe.transforms.some((t) => t.name === 'addTranslations'), false);
 });

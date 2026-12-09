@@ -142,10 +142,14 @@ export const TINY_ASSEMBLY = 'GCA_000000001.1_TINY1';
 export const TINY_FASTA = `>${CM} Testus tinyus chromosome 1\n${'ACGT'.repeat(15)}\n${'ACGT'.repeat(15)}\n>${KZ} Testus tinyus scaffold2\n${'TTGA'.repeat(15)}\n`;
 export const FIXED_NOW = () => '2026-11-04T00:00:00.000Z';
 
-export const tinyFiles = ({ gff = TINY_GFF, fasta = TINY_FASTA, report = TINY_REPORT } = {}) => ({
+/** The proteins of TINY_GFF's coding genes, by their CDS protein_id. */
+export const TINY_PROTEINS = '>PRT1.1 hypothetical protein\nMAAA\n>PRT2.1\nMBBB*\n>PRT4.1\nMCCC\n';
+
+export const tinyFiles = ({ gff = TINY_GFF, fasta = TINY_FASTA, report = TINY_REPORT, protein = null } = {}) => ({
   [`${TINY_ASSEMBLY}_genomic.gff.gz`]: gzipSync(gff),
   [`${TINY_ASSEMBLY}_genomic.fna.gz`]: gzipSync(fasta),
-  [`${TINY_ASSEMBLY}_assembly_report.txt`]: Buffer.from(report)
+  [`${TINY_ASSEMBLY}_assembly_report.txt`]: Buffer.from(report),
+  ...(protein !== null && { [`${TINY_ASSEMBLY}_protein.faa.gz`]: gzipSync(protein) })
 });
 
 /** NCBI FTP over HTTPS, served from memory: the directory listing, then the assembly's files. */
@@ -251,4 +255,13 @@ export function normalizeDbxrefs(gffText) {
     cols[8] = segs.join(';');
     return cols.join('\t');
   }).join('\n');
+}
+
+/** Rewrites fetch.json as a fetch from before the protein role wrote it. */
+export function dropProteinKey(workDir) {
+  const path = join(workDir, 'fetch', 'fetch.json');
+  const record = JSON.parse(readFileSync(path, 'utf-8'));
+  const { protein, ...files } = record.files;
+  writeFileSync(path, JSON.stringify({ ...record, files }));
+  return { ...record, files };
 }

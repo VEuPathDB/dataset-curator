@@ -92,6 +92,8 @@ function recordProblems(record) {
   ];
 }
 
+export const PROTEIN_UNKNOWN = 'fetch.json predates the protein file, so none was looked for; next: run fetch again to look for a protein file';
+
 /** The fetch record and local paths, after checking every file against its sha256. A record older than the protein role gives `proteinUnknown`. */
 export function verifyFetch(workDir, command) {
   const p = workPaths(workDir);

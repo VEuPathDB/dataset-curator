@@ -13,7 +13,7 @@ import { transformProblems } from '../transforms/index.js';
 import {
   isIoError, PipelineError, readJson, readText, recoverSwap, sha256, sha256File, swapDirs, workPaths, writeFileAtomic, writeJsonAtomic
 } from '../workdir.js';
-import { verifyFetch } from './fetch.js';
+import { PROTEIN_UNKNOWN, verifyFetch } from './fetch.js';
 import { checkoutState, inputsOf, loadInputs, loadIsfMap, readIdsFile, readPartitionsFileWithText } from './inputs.js';
 
 const RECIPE_KEYS = ['idPolicy', 'transforms', 'ids', 'partitions'];
@@ -141,7 +141,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
       'the input GFF needs unique IDs; take it up with the annotation provider');
   }
 
-  const planned = planBuild({ inputs, idPolicy: recipe.idPolicy, idsEntries: ids.entries, overrides, transforms: recipe.transforms, isfMap });
+  const planned = planBuild({ inputs, idPolicy: recipe.idPolicy, idsEntries: ids.entries, overrides, transforms: recipe.transforms, isfMap, proteins: inputs.proteins });
   writeFileAtomic(p.idsDefault, idsTsvText(planned.policy.defaults));
   if (planned.failure) throw failureError(planned.failure, p, idsPath);
   const { policy, run, plan, findings } = planned;
@@ -153,6 +153,12 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
       'add the fixes those findings suggest to recipe.json, ids.tsv or partitions.tsv, then run build again');
   }
 
+  const warnings = [
+    ...run.warnings,
+    ...(fetched.proteinUnknown ? [PROTEIN_UNKNOWN] : []),
+    ...(inputs.proteins && !recipe.transforms.some((t) => t.name === 'addTranslations')
+      ? ['a protein file was fetched but the recipe does not add translations; ISF will compute them'] : [])
+  ];
   const makeRecord = ({ normalizedText, partitions }) => ({
     ...recordHeader(),
     accession: fetched.record.accession,
@@ -161,7 +167,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
     recipe: { sha256: sha256(recipeText) },
     idPolicy: { name: recipe.idPolicy, renamed: policy.defaults.length },
     transforms: run.results,
-    warnings: run.warnings,
+    warnings,
     ids: idsPath ? { file: recipe.ids, sha256: sha256(ids.text), applied: policy.applied } : null,
     partitionsTsv: partitionsPath ? { file: recipe.partitions, sha256: sha256(partitionsFile.text) } : null,
     normalized: { path: 'build/normalized.gff3', sha256: sha256(normalizedText) },

@@ -6,7 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { assemblyDirUrl, runFetch, verifyFetch } from '../shared/scripts/genome/commands/fetch.js';
 import { inputsOf } from '../shared/scripts/genome/commands/inputs.js';
 import { PipelineError, sha256 } from '../shared/scripts/genome/workdir.js';
-import { FIXED_NOW, fetchedWorkDir, stubNcbi, tempDir, TINY_ACCESSION, TINY_ASSEMBLY, TINY_GFF, TINY_REPORT, tinyFiles } from './genome-helpers.js';
+import { dropProteinKey, FIXED_NOW, fetchedWorkDir, stubNcbi, tempDir, TINY_ACCESSION, TINY_ASSEMBLY, TINY_GFF, TINY_REPORT, tinyFiles } from './genome-helpers.js';
 
 const REPORT = `${TINY_ASSEMBLY}_assembly_report.txt`;
 const GFF = `${TINY_ASSEMBLY}_genomic.gff.gz`;
@@ -15,13 +15,6 @@ const PROTEIN_BODY = gzipSync('>XP_000001.1 hypothetical protein\nMKV*\n');
 const withProtein = (body = PROTEIN_BODY) => ({ ...tinyFiles(), [PROTEIN]: body });
 const fetchWith = (workDir, files, now = FIXED_NOW) =>
   runFetch({ workDir, accession: TINY_ACCESSION, fetchBytes: stubNcbi(TINY_ACCESSION, TINY_ASSEMBLY, files).fetchBytes, now });
-const dropProteinKey = (workDir) => {
-  const path = join(workDir, 'fetch', 'fetch.json');
-  const record = JSON.parse(readFileSync(path, 'utf-8'));
-  const { protein, ...files } = record.files;
-  writeFileSync(path, JSON.stringify({ ...record, files }));
-  return { ...record, files };
-};
 
 test('assemblyDirUrl splits the accession digits the way NCBI FTP does', () => {
   assert.equal(assemblyDirUrl('GCA_000091225.2'), 'https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/091/225/');
