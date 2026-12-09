@@ -85,6 +85,14 @@ it does not write `recipe.json`. Show the user every finding, then copy
 `suggestedRecipe` into `<work>/recipe.json` (unchanged, unless the user changes
 it).
 
+When fetch found NCBI's protein FASTA, the suggested recipe includes
+`addTranslations`, which sets each protein-coding transcript's `translation`
+from it (matched by CDS `protein_id`, else by transcript ID); without it ISF
+computes translations. Its findings, group `proteins`: `unmatchedProtein`
+(error: a transcript's protein is missing from the file), `unclaimedProtein`
+(warning: a protein no transcript claims) and `sharedProteinId` (warning: one
+protein ID on several transcripts).
+
 **ID prompt 1.** Ask the user: do any sequence, gene, transcript or protein IDs
 need changing before the trial? `ids.default.tsv` appears after the first build
 and shows the default IDs, so the first build is how the user sees them. A

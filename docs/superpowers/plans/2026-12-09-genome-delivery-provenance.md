@@ -21,7 +21,7 @@
 - `delivery.json` `files` keeps excluding everything under `workspace/`; workspace files go in a separate `workspace: [{ path, sha256 }]` with delivery-relative paths.
 - Refusal messages follow the existing style: what, why, and the next step.
 - The handoff (`deliveryHandoff`) does not change: server-side stale files are out of scope.
-- Version bump to 6.3.0 in `package.json` and `.claude-plugin/plugin.json`.
+- No version bump: the protein translations plan, which runs first on this branch, bumps to 6.3.0 and this work ships in it.
 
 ## Review Focus
 
@@ -102,7 +102,7 @@ Rules (from the spec):
 
 **Files:**
 - Modify: `shared/scripts/dataset-types/genome-assembly/delivery.js`
-- Modify: `tests/genome-work-area.js`: write `fetch/<name>` with content equal to its role (fetch.json already records `sha(role)`), plus `survey.json`, `recipe.json` (`ids: 'ids.tsv'`), `ids.tsv`, `build/normalized.gff3` and `build/build.json`. Give `genome-build.json` the matching `recipe`, `ids`, `partitionsTsv: null`, `normalized`, `builtAt`, `finalizedAt`, `inputs` and `apiCommonData.preprocessGFF3: { sha256, override: false }`. `build.json` is `genome-build.json` without `finalizedAt`, with the build-time `apiCommonData`.
+- Modify: `tests/genome-work-area.js`: write `fetch/<name>` with content equal to its role (fetch.json already records `sha(role)`), plus `survey.json`, `recipe.json` (`ids: 'ids.tsv'`), `ids.tsv`, `build/normalized.gff3` and `build/build.json`. On request, it also writes `fetch/<name>_protein.faa.gz` and records it as `fetch.json` `files.protein`; otherwise `files.protein` is null. Give `genome-build.json` the matching `recipe`, `ids`, `partitionsTsv: null`, `normalized`, `builtAt`, `finalizedAt`, `inputs` and `apiCommonData.preprocessGFF3: { sha256, override: false }`. `build.json` is `genome-build.json` without `finalizedAt`, with the build-time `apiCommonData`.
 - Test: `tests/genome-delivery.test.js`
 
 **Interfaces:**
@@ -110,7 +110,7 @@ Rules (from the spec):
 - Produces: `preprocessedFiles` returns `fromProvider` and `workspace`. For now the `commands.md` text comes from `commandsText(records)` in a new `shared/scripts/dataset-types/genome-assembly/commands.js`. In this task it is a stub returning `''`; Task 4 fills it.
 
 What goes where:
-- **Every sequence and features location:** `fromProvider` gets `fetch.files.{gff,fasta,report}.name` from `fetch/<name>`. A file that is missing, or whose content differs from `fetch.json`'s sha256, is a shared problem: `fetch/<name> does not match fetch/fetch.json; run genome-pipeline.js fetch again`.
+- **Every sequence and features location:** `fromProvider` gets `fetch.files.{gff,fasta,report}.name` from `fetch/<name>`, and `fetch.files.protein.name` too when `fetch.files.protein` isn't null. A file that is missing, or whose content differs from `fetch.json`'s sha256, is a shared problem: `fetch/<name> does not match fetch/fetch.json; run genome-pipeline.js fetch again`.
 - **The `fasta_primary_genome_sequence` location's workspace:**
   - `fetch.json`, `survey.json` (if present), `recipe.json`
   - `recipe.ids` and `recipe.partitions` under their basenames, when set
@@ -123,7 +123,8 @@ What goes where:
   - `build/build.json`'s `builtAt` differs from `genome-build.json`'s.
 
 - [ ] **Step 1: Write the failing tests** in `tests/genome-delivery.test.js`:
-  - `the genome hook delivers the three NCBI files to fromProvider and the pipeline files to the primary sequence workspace`: assert the exact `fromProvider` keys (the three names from `FETCH_URLS`) and the exact set of `workspace` keys under `${G}/chromosome_GenBank_fasta/2024-03-05/workspace/`.
+  - `the genome hook delivers the NCBI files to fromProvider and the pipeline files to the primary sequence workspace`: assert the exact `fromProvider` keys (the three names from `FETCH_URLS`) and the exact set of `workspace` keys under `${G}/chromosome_GenBank_fasta/2024-03-05/workspace/`.
+  - `the genome hook delivers the protein file to fromProvider when fetch found one`: with the fixture's protein file, four `fromProvider` keys, the fourth `<name>_protein.faa.gz`; without it, three.
   - `each features entry's workspace gets its partition's build GFF3, and functional entries get commands.md`
   - `an NCBI file changed since fetch is refused, naming it`
   - `an ids file, recipe or normalized GFF3 changed since build is refused`
@@ -171,8 +172,7 @@ Content, from the records, in this order:
 
 **Files:**
 - Modify: `shared/scripts/lib/delivery-ops.js`
-- Modify: `package.json` (`sharedFiles`: list `scripts/dataset-types/genome-assembly/commands.js` for every skill that lists `genome-assembly/delivery.js`; version 6.3.0)
-- Modify: `.claude-plugin/plugin.json` (version 6.3.0)
+- Modify: `package.json` (`sharedFiles`: list `scripts/dataset-types/genome-assembly/commands.js` for every skill that lists `genome-assembly/delivery.js`)
 - Modify: `shared/resources/verify-procedure.md` ("Prepare the delivery")
 - Modify: `skills/verify-genome/SKILL.md` (where it describes the delivery)
 - Modify: `docs/development.md` (`prepare-delivery.js` row)
@@ -199,7 +199,7 @@ Steps:
   - Files removed locally may remain on the server after an earlier rsync.
   - Mirror this in the `verify-genome` SKILL.md and the `development.md` row.
 - [ ] **Step 7: Run** `yarn sync-shared`, `node bin/sync-shared.js --check`, `node bin/skill-closure.js`; expected clean, 0 unresolved, 0 unreachable.
-- [ ] **Step 8: Commit** `Deliver provenance files from prepare-delivery (6.3.0)`.
+- [ ] **Step 8: Commit** `Deliver provenance files from prepare-delivery`.
 
 ### Task 6: Full check
 
