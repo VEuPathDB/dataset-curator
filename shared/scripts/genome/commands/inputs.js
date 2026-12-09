@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseAssemblyReport } from '../assembly-report.js';
-import { readFastaIndex } from '../fasta.js';
+import { readFastaIndex, readFastaSequences } from '../fasta.js';
 import { parseGff, seqIdsOf } from '../gff.js';
 import { readIdsTsv } from '../ids.js';
 import { readIsfMap } from '../isf-map.js';
@@ -62,7 +62,17 @@ export async function loadInputs(fetched, command) {
       'the input FASTA needs unique sequence IDs; take it up with the assembly provider');
   }
   const report = parseAssemblyReport(readText(fetched.paths.report), fetched.paths.report, command);
-  return { graph, fastaIds, sequenceIds: [...new Set([...fastaIds, ...seqIdsOf(graph)])], report };
+  const proteins = fetched.paths.protein ? await loadProteins(fetched.paths.protein, command) : null;
+  return { graph, fastaIds, sequenceIds: [...new Set([...fastaIds, ...seqIdsOf(graph)])], report, proteins };
+}
+
+async function loadProteins(path, command) {
+  const { sequences, duplicates } = await readInput(command, path, () => readFastaSequences(path));
+  if (duplicates.length) {
+    throw new PipelineError(command, path, `has duplicate protein IDs: ${duplicates.slice(0, 20).join(', ')}`,
+      'the protein FASTA needs unique IDs; take it up with the assembly provider');
+  }
+  return sequences;
 }
 
 export function readIdsFile(path, command) {

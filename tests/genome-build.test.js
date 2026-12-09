@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { runBuild } from '../shared/scripts/genome/commands/build.js';
 import { MAP_PATH } from '../shared/scripts/genome/preprocess-gff3.js';
 import { SCHEMA_VERSION } from '../shared/scripts/genome/record.js';
@@ -292,6 +293,20 @@ test('an input GFF with duplicate IDs is refused', async () => {
   const { workDir, apiCommonData } = await surveyedWorkDir({ gff });
   writeRecipe(workDir);
   await assert.rejects(runBuild({ workDir, apiCommonData }), (e) => isBuildError(e) && /IDs used by several features: gene-TST_0010/.test(e.problem));
+});
+
+test('a protein FASTA with repeated IDs stops the build naming them', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir();
+  writeRecipe(workDir);
+  const name = 'proteins.faa.gz';
+  const bytes = gzipSync('>P1\nMA\n>P2\nMK\n>P1\nMV\n');
+  writeFileSync(join(workDir, 'fetch', name), bytes);
+  const fetchRecord = JSON.parse(read(workDir, 'fetch/fetch.json'));
+  writeFileSync(join(workDir, 'fetch/fetch.json'), JSON.stringify({ ...fetchRecord, files: { ...fetchRecord.files, protein: { name, url: 'u', sha256: sha256(bytes) } } }));
+  const survey = JSON.parse(read(workDir, 'survey.json'));
+  writeFileSync(join(workDir, 'survey.json'), JSON.stringify({ ...survey, inputs: { ...survey.inputs, protein: { name, sha256: sha256(bytes) } } }));
+  await assert.rejects(runBuild({ workDir, apiCommonData }),
+    (e) => isBuildError(e) && e.file === join(workDir, 'fetch', name) && /duplicate protein IDs: P1/.test(e.problem));
 });
 
 test('a partitions.tsv named in the recipe is applied and recorded', async () => {

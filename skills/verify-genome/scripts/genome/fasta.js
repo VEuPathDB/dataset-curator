@@ -34,6 +34,23 @@ export async function readFastaIndex(path) {
   return seqs;
 }
 
+/** Each record's residues by the first word of its header; a repeated ID keeps its first record. */
+export async function readFastaSequences(path) {
+  const parts = new Map();
+  const duplicates = new Set();
+  let current = null;
+  for await (const line of lines(path)) {
+    if (line.startsWith('>')) {
+      const id = fastaId(line);
+      if (parts.has(id)) { duplicates.add(id); current = null; continue; }
+      current = [];
+      parts.set(id, current);
+    } else if (current) current.push(line.replace(/\s/g, ''));
+  }
+  const sequences = new Map([...parts].map(([id, residues]) => [id, residues.join('')]));
+  return { sequences, duplicates: [...duplicates] };
+}
+
 /**
  * Copies the sequences whose (renamed) ID is in `ids`; a renamed header keeps its description.
  * Rejects on a duplicate written ID; resolves with the IDs written, in file order.
