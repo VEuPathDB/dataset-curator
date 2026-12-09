@@ -54,6 +54,7 @@ function structureFindings(groups, childrenOf) {
   const hasCds = (g) => kids(g).some((f) => f.type === 'CDS');
   const parentless = (g) => levelOf(g.type) === 'transcript' && g.lines.every((f) => !parentsOf(f).length);
   const hasRna = (g) => kids(g).some((f) => levelOf(f.type) === 'transcript');
+  const isPseudo = (g) => g.type === 'pseudogene' || g.lines.some((f) => getValues(f, 'pseudo').length);
   const cdsUnderGene = [...new Set(genes.filter((g) => hasCds(g) && hasRna(g))
     .flatMap((g) => kids(g).filter((f) => f.type === 'CDS').map(lineLabel)))];
   const strandsOf = (g) => {
@@ -78,7 +79,10 @@ function structureFindings(groups, childrenOf) {
       'genes repeated over several lines with one ID', { transforms: [{ name: 'collapseSplitGenes' }] }),
     finding('structure', 'parentlessRna', 'error', transcripts.filter(parentless).map(groupLabel),
       'RNAs with no parent gene', { transforms: [{ name: 'parentOrphanRnas' }] }),
-    finding('structure', 'childlessGene', 'warning', genes.filter((g) => !kids(g).length).map(groupLabel), 'genes with no children; ISF drops them'),
+    finding('structure', 'pseudogeneExonsNoRna', 'warning',
+      genes.filter((g) => g.type === 'pseudogene' && kids(g).some((f) => f.type === 'exon') && !hasRna(g)).map(groupLabel),
+      'pseudogenes with exon children and no RNA; ISF drops them', { transforms: [{ name: 'addPseudogenicTranscript' }] }),
+    finding('structure', 'childlessGene', 'warning', genes.filter((g) => !kids(g).length && !isPseudo(g)).map(groupLabel), 'genes with no children; ISF drops them'),
     finding('structure', 'cdsUnderGene', 'error', cdsUnderGene,
       'CDS whose parent is a gene that also has an RNA child; no transform moves it, fix the input GFF'),
     finding('structure', 'missingId', 'error', [...genes, ...transcripts].filter((g) => g.id === null && !parentless(g)).map(groupLabel),

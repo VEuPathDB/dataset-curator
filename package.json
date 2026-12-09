@@ -873,6 +873,9 @@
     "scripts/genome/transforms/add-mrna-to-gene-cds.js": [
       "verify-genome"
     ],
+    "scripts/genome/transforms/add-pseudogenic-transcript.js": [
+      "verify-genome"
+    ],
     "scripts/genome/transforms/claim-ids.js": [
       "verify-genome"
     ],

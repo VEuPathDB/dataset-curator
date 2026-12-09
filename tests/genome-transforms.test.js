@@ -4,6 +4,7 @@ import { features, idOf, parseGff, serializeGff } from '../shared/scripts/genome
 import { applyIdPolicy } from '../shared/scripts/genome/ids.js';
 import { addMrnaToGeneCds } from '../shared/scripts/genome/transforms/add-mrna-to-gene-cds.js';
 import { addExonPerCds } from '../shared/scripts/genome/transforms/add-exon-per-cds.js';
+import { addPseudogenicTranscript } from '../shared/scripts/genome/transforms/add-pseudogenic-transcript.js';
 import { parentOrphanRnas } from '../shared/scripts/genome/transforms/parent-orphan-rnas.js';
 import { CANONICAL_ORDER, runTransforms, transformProblems } from '../shared/scripts/genome/transforms/index.js';
 import { claimIds } from '../shared/scripts/genome/transforms/claim-ids.js';
@@ -72,6 +73,32 @@ test('addMrnaToGeneCds leaves genes that already have an RNA', () => {
 test('addMrnaToGeneCds refuses a created ID that already exists', () => {
   const graph = parseGff(gffText(gffLine('c', 'gene', 1, 9, '+', 'ID=g'), gffLine('c', 'CDS', 1, 9, '+', 'ID=c;Parent=g'), gffLine('c', 'gene', 20, 29, '+', 'ID=g_mRNA')));
   assert.throws(() => addMrnaToGeneCds(graph), (e) => e.code === 'ID_COLLISION' && /addMrnaToGeneCds: created ID g_mRNA \(for g\) already exists/.test(e.message));
+});
+
+test('addPseudogenicTranscript puts a pseudogenic_transcript between a pseudogene and its exons', () => {
+  const { graph, changes } = addPseudogenicTranscript(parseGff(gffText(
+    gffLine('c', 'pseudogene', 10, 90, '-', 'ID=p;pseudo=true'),
+    gffLine('c', 'exon', 10, 20, '-', 'ID=e1;Parent=p'), gffLine('c', 'exon', 60, 90, '-', 'ID=e2;Parent=p')
+  )));
+  assert.deepEqual(changes, [{ id: 'p', created: ['p_t1'], from: { level: 'gene', id: 'p' } }]);
+  const text = serializeGff(graph);
+  assert.match(text, /\tpseudogene\t10\t90\t[^\n]*\nc\t[^\t]*\tpseudogenic_transcript\t10\t90\t\.\t-\t\.\tID=p_t1;Parent=p\n/);
+  assert.match(text, /\texon\t10\t20\t[^\n]*ID=e1;Parent=p_t1/);
+  assert.match(text, /\texon\t60\t90\t[^\n]*ID=e2;Parent=p_t1/);
+});
+
+test('addPseudogenicTranscript leaves pseudogenes with an RNA or no children, and genes', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'pseudogene', 1, 9, '+', 'ID=a'), gffLine('c', 'transcript', 1, 9, '+', 'ID=at;Parent=a'), gffLine('c', 'exon', 1, 9, '+', 'ID=ae;Parent=at'),
+    gffLine('c', 'pseudogene', 20, 29, '+', 'ID=b'),
+    gffLine('c', 'gene', 40, 49, '+', 'ID=g'), gffLine('c', 'exon', 40, 49, '+', 'ID=ge;Parent=g')
+  ));
+  assert.deepEqual(addPseudogenicTranscript(graph).changes, []);
+});
+
+test('addPseudogenicTranscript refuses a created ID that already exists', () => {
+  const graph = parseGff(gffText(gffLine('c', 'pseudogene', 1, 9, '+', 'ID=p'), gffLine('c', 'exon', 1, 9, '+', 'ID=e;Parent=p'), gffLine('c', 'gene', 20, 29, '+', 'ID=p_t1')));
+  assert.throws(() => addPseudogenicTranscript(graph), (e) => e.code === 'ID_COLLISION' && /addPseudogenicTranscript: created ID p_t1 \(for p\) already exists/.test(e.message));
 });
 
 test('addExonPerCds adds one exon per CDS segment, numbered 5′ to 3′', () => {
@@ -150,9 +177,9 @@ test('runTransforms attaches the root input ID to a created-ID collision', () =>
 });
 
 test('transformProblems names unknown transforms and bad args', () => {
-  assert.deepEqual(CANONICAL_ORDER, ['collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addExonPerCds', 'stripAttributes']);
+  assert.deepEqual(CANONICAL_ORDER, ['collapseSplitGenes', 'addMrnaToGeneCds', 'addPseudogenicTranscript', 'parentOrphanRnas', 'addExonPerCds', 'stripAttributes']);
   assert.deepEqual(transformProblems([{ name: 'addMrnaToGeneCds' }, { name: 'renameEverything' }, { name: 'addExonPerCds', args: { x: 1 } }, { name: 'stripAttributes', args: { type: 'gene' } }]), [
-    'transforms[1]: unknown transform renameEverything; known: collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addExonPerCds, stripAttributes',
+    'transforms[1]: unknown transform renameEverything; known: collapseSplitGenes, addMrnaToGeneCds, addPseudogenicTranscript, parentOrphanRnas, addExonPerCds, stripAttributes',
     'transforms[2] addExonPerCds: takes no args',
     'transforms[3] stripAttributes: args.keys must be a non-empty list of attribute keys'
   ]);

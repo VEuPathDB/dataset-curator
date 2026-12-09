@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { EXPECTED_PREPROCESSOR, isfTrees, readIsfMap } from '../shared/scripts/genome/isf-map.js';
 import { parseGff } from '../shared/scripts/genome/gff.js';
 import { readText } from '../shared/scripts/genome/workdir.js';
+import { addPseudogenicTranscript } from '../shared/scripts/genome/transforms/add-pseudogenic-transcript.js';
 import { byId, genomeFixtures, gffLine, gffText, parseBioperlTree, TINY_GFF, treeShape } from './genome-helpers.js';
 
 const MINI_MAP_XML = readFileSync(join(genomeFixtures, 'isf-map-mini.xml'), 'utf-8');
@@ -57,6 +58,19 @@ test('isfTrees renames gene types from their transcripts, and makes childless ps
   assert.equal(trees[2].children[0].id, 'g3.mRNA');
   assert.deepEqual(trees[2].keys, ['ID', 'Note', 'pseudo']);
   assert.deepEqual(dropped, []);
+});
+
+test('isfTrees drops a pseudogene with only exons, and loads it once addPseudogenicTranscript gives it a transcript', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'pseudogene', 10, 90, '+', 'ID=p;pseudo=true'),
+    gffLine('c', 'exon', 10, 20, '+', 'ID=e1;Parent=p'), gffLine('c', 'exon', 60, 90, '+', 'ID=e2;Parent=p')
+  ));
+  assert.deepEqual(isfTrees(graph).dropped.map((d) => d.id), ['p']);
+  const { trees, dropped } = isfTrees(addPseudogenicTranscript(graph).graph);
+  assert.deepEqual(dropped, []);
+  assert.deepEqual(trees.map((t) => [t.type, t.id, t.children.map((c) => [c.type, c.id, c.children.map((e) => [e.start, e.end])])]), [
+    ['pseudogene', 'p', [['pseudogenic_transcript', 'p_t1', [[10, 20], [60, 90]]]]]
+  ]);
 });
 
 test('isfTrees reproduces ISF\'s own bioperltree.out for the spike\'s input on chromosomes X and XI', () => {

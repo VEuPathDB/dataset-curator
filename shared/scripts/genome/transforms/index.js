@@ -2,6 +2,7 @@ import { features, idOf } from '../gff.js';
 import { levelOf } from '../feature-types.js';
 import { addExonPerCds } from './add-exon-per-cds.js';
 import { addMrnaToGeneCds } from './add-mrna-to-gene-cds.js';
+import { addPseudogenicTranscript } from './add-pseudogenic-transcript.js';
 import { collapseSplitGenes } from './collapse-split-genes.js';
 import { parentOrphanRnas } from './parent-orphan-rnas.js';
 import { stripAttributes, stripAttributesProblems } from './strip-attributes.js';
@@ -15,6 +16,7 @@ const noArgs = (args) => (Object.keys(args).length ? ['takes no args'] : []);
 export const TRANSFORMS = {
   collapseSplitGenes: { kind: 'structural', run: collapseSplitGenes, argProblems: noArgs, handFixCodes: ['SPLIT_ACROSS'] },
   addMrnaToGeneCds: { kind: 'structural', run: addMrnaToGeneCds, argProblems: noArgs, handFixCodes: [] },
+  addPseudogenicTranscript: { kind: 'structural', run: addPseudogenicTranscript, argProblems: noArgs, handFixCodes: [] },
   parentOrphanRnas: { kind: 'structural', run: parentOrphanRnas, argProblems: noArgs, handFixCodes: ['ORPHAN_OPPOSITE_STRANDS'] },
   addExonPerCds: { kind: 'structural', run: addExonPerCds, argProblems: noArgs, handFixCodes: [] },
   stripAttributes: { kind: 'attributes', run: stripAttributes, argProblems: stripAttributesProblems, handFixCodes: [] }

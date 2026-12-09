@@ -69,6 +69,20 @@ test('transcript with CDS and no exons; gene with no children', () => {
   assert.deepEqual(find(f, 'childlessGene'), { group: 'structure', check: 'childlessGene', severity: 'warning', count: 1, sample: ['lonely'], message: 'genes with no children; ISF drops them', fix: null });
 });
 
+test('pseudogenes: exons with no RNA suggest addPseudogenicTranscript; a childless one is not childlessGene', () => {
+  const f = small(gffText(
+    gffLine('c', 'pseudogene', 1, 30, '+', 'ID=p1;pseudo=true'), gffLine('c', 'exon', 1, 9, '+', 'ID=e1;Parent=p1'),
+    gffLine('c', 'pseudogene', 40, 60, '+', 'ID=p2;pseudo=true'),
+    gffLine('c', 'gene', 70, 80, '+', 'ID=p3;pseudo=true'),
+    gffLine('c', 'pseudogene', 90, 99, '+', 'ID=p4'), gffLine('c', 'transcript', 90, 99, '+', 'ID=t4;Parent=p4'), gffLine('c', 'exon', 90, 99, '+', 'ID=e4;Parent=t4')
+  ));
+  assert.deepEqual(find(f, 'pseudogeneExonsNoRna'), {
+    group: 'structure', check: 'pseudogeneExonsNoRna', severity: 'warning', count: 1, sample: ['p1'],
+    message: 'pseudogenes with exon children and no RNA; ISF drops them', fix: { transforms: [{ name: 'addPseudogenicTranscript' }] }
+  });
+  assert.equal(find(f, 'childlessGene'), undefined);
+});
+
 test('a gene or RNA line with no ID is an error labelled by position', () => {
   const f = small(gffText(
     gffLine('c', 'gene', 1, 30, '+', 'ID=g'), gffLine('c', 'mRNA', 1, 30, '+', 'Parent=g'),
