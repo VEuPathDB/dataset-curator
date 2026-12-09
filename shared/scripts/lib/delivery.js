@@ -1,12 +1,13 @@
-import { mkdirSync, writeFileSync, cpSync, rmSync, renameSync, existsSync, readdirSync, symlinkSync, lstatSync, copyFileSync, statSync, constants } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
+import { mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, renameSync, existsSync, readdirSync, symlinkSync, lstatSync, copyFileSync, statSync, unlinkSync, rmdirSync, constants } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, dirname, relative, normalize, isAbsolute } from 'node:path';
 import { sha256File } from './file-hash.js';
 import { fromProviderOf } from './artifacts.js';
 import { DELIVERY_RECORD } from './validation-workspace.js';
 import { shellQuote } from './remote.js';
 
 // Versions delivery.json; the ticket's delivery comment has its own version in validation.js.
-export const DELIVERY_SCHEMA_VERSION = 1;
+export const DELIVERY_SCHEMA_VERSION = 2;
 const WORKSPACE = 'workspace';
 
 const workspaceOf = (finalRelative) => join(dirname(finalRelative), WORKSPACE);
@@ -48,25 +49,171 @@ function workspacesUnder(dir, at = '') {
   return [...own, ...deeper];
 }
 
+const isPlainRelative = (p) => typeof p === 'string' && p !== '' && !isAbsolute(p) && normalize(p) === p && p.split('/')[0] !== '..';
+const sha256Of = (spec) => (Object.hasOwn(spec, 'text') ? createHash('sha256').update(spec.text).digest('hex') : sha256File(spec.from));
+const NOT_A_FILE = 'not a regular file';
+
+function lstatOrNull(abs) {
+  try {
+    return lstatSync(abs);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/** The first of path's parents under dir that exists but is not a real directory, as an absolute path. */
+function nonDirParent(dir, path) {
+  const parts = path.split('/');
+  for (let n = 1; n < parts.length; n++) {
+    const st = lstatOrNull(join(dir, ...parts.slice(0, n)));
+    if (!st) return null;
+    if (!st.isDirectory()) return join(dir, ...parts.slice(0, n));
+  }
+  return null;
+}
+
+const byHand = (abs) => new Error(`${abs} was edited or added by hand; move it out of workspace/ or remove it, then re-run`);
+
+/** sha256 of the regular file at dir/path, null if absent, NOT_A_FILE otherwise; refuses a path reached through a link. */
+function contentAt(dir, path) {
+  const link = nonDirParent(dir, path);
+  if (link) throw byHand(link);
+  const st = lstatOrNull(join(dir, path));
+  if (!st) return null;
+  return st.isFile() ? sha256File(join(dir, path)) : NOT_A_FILE;
+}
+
+/** The previous run's workspace files as { path: sha256 }; a record without a workspace list wrote none. */
+function previousWorkspace(dir) {
+  const path = join(dir, DELIVERY_RECORD);
+  if (!existsSync(path)) return {};
+  let record;
+  try { record = JSON.parse(readFileSync(path, 'utf-8')); }
+  catch (e) { throw new Error(`${path} is not valid JSON: ${e.message}; without it the pipeline's workspace/ files cannot be told from a person's; restore or remove it, then re-run`); }
+  return Object.fromEntries((Array.isArray(record?.workspace) ? record.workspace : []).filter((f) => isPlainRelative(f?.path)).map((f) => [f.path, f.sha256]));
+}
+
+/** True if anything but an empty directory or a path in ours is under dir/at; links are not followed. */
+function holdsOthers(dir, at, ours) {
+  return readdirSync(join(dir, at)).some((name) => {
+    const rel = join(at, name);
+    return lstatSync(join(dir, rel)).isDirectory() ? holdsOthers(dir, rel, ours) : !ours.has(rel);
+  });
+}
+
+/** Removes the empty directories under abs, then abs itself if empty; never a file. */
+function pruneEmpty(abs) {
+  for (const name of readdirSync(abs)) {
+    if (lstatSync(join(abs, name)).isDirectory()) pruneEmpty(join(abs, name));
+  }
+  try { rmdirSync(abs); } catch (err) { if (err.code !== 'ENOTEMPTY' && err.code !== 'EEXIST') throw err; }
+}
+
+function abandonedError(dir, ws, workspaces) {
+  const organism = ws.split('/').slice(0, 2).join('/');
+  const same = workspaces.find((w) => w.split('/').slice(0, 2).join('/') === organism) ?? (workspaces.length === 1 ? workspaces[0] : null);
+  const target = same ? join(dir, same) : 'the new workspace/';
+  return new Error(`${join(dir, ws)} holds preprocessing output but this delivery no longer uses that path; move it to ${target} or remove it, then re-run`);
+}
+
 /**
- * Refuses what writeDeliveryTree would refuse, before anything is written:
- * leftovers of an interrupted run, or a non-empty workspace/ the new finals
- * would leave behind.
+ * What writeDeliveryTree will do to the workspace/ directories, refusing before anything is written
+ * whatever a person may have added or edited. A file already holding what this run writes is
+ * accepted whatever the previous record says, so a re-run after a crash mid-update goes through.
  */
-export function assertDeliverable({ dir, finals }) {
+function planDelivery({ dir, finals, workspace }) {
   for (const leftover of [`${dir}.next`, `${dir}.old`]) {
     if (existsSync(leftover)) {
       throw new Error(`${leftover} is left from an interrupted delivery and may hold a workspace/; move any workspace/ back into ${dir} by hand, then remove it`);
     }
   }
   const workspaces = finals.map(workspaceOf);
-  for (const ws of workspacesUnder(dir)) {
-    if (workspaces.includes(ws) || !readdirSync(join(dir, ws)).length) continue;
-    const organism = ws.split('/').slice(0, 2).join('/');
-    const same = workspaces.find((w) => w.split('/').slice(0, 2).join('/') === organism) ?? (workspaces.length === 1 ? workspaces[0] : null);
-    const target = same ? join(dir, same) : 'the new workspace/';
-    throw new Error(`${join(dir, ws)} holds preprocessing output but this delivery no longer uses that path; move it to ${target} or remove it, then re-run`);
+  const rootOf = (path) => workspaces.find((w) => path.startsWith(`${w}/`));
+  for (const path of Object.keys(workspace)) {
+    if (!isPlainRelative(path) || !rootOf(path)) throw new Error(`Workspace file ${path} is not inside a workspace/ of this delivery`);
   }
+  const kept = workspaces.filter((ws) => existsSync(join(dir, ws)));
+  const prev = previousWorkspace(dir);
+  const sha = {};
+  const write = [];
+  for (const [path, spec] of Object.entries(workspace)) {
+    sha[path] = sha256Of(spec);
+    const now = contentAt(dir, path);
+    if (now === sha[path]) continue;
+    if (now !== null && now !== prev[path]) throw byHand(join(dir, path));
+    if (kept.includes(rootOf(path)) && lstatOrNull(join(dir, `${path}.part`))) {
+      throw new Error(`${join(dir, path)}.part is left from an interrupted delivery or was added by hand; remove it, then re-run`);
+    }
+    write.push(path);
+  }
+  const remove = [];
+  for (const [path, was] of Object.entries(prev)) {
+    if (Object.hasOwn(workspace, path)) continue;
+    const now = contentAt(dir, path);
+    if (now === null) continue;
+    if (now !== was) throw byHand(join(dir, path));
+    remove.push(path);
+  }
+  const ours = new Set(remove);
+  const abandoned = workspacesUnder(dir).filter((ws) => !workspaces.includes(ws));
+  for (const ws of abandoned) {
+    if (holdsOthers(dir, ws, ours)) throw abandonedError(dir, ws, workspaces);
+  }
+  return { workspaces, rootOf, kept, sha, write, remove, abandoned };
+}
+
+/**
+ * Refuses what writeDeliveryTree would refuse, before anything is written:
+ * leftovers of an interrupted run, a workspace/ file a person added or edited
+ * where this run writes or removes, or a workspace/ the new finals would leave
+ * behind holding anything but the previous run's own files.
+ */
+export function assertDeliverable({ dir, finals, workspace = {} }) {
+  planDelivery({ dir, finals, workspace });
+}
+
+/** Writes spec ({ text } or { from }) to a new file at to; never replaces one. */
+function place(spec, to) {
+  mkdirSync(dirname(to), { recursive: true });
+  if (Object.hasOwn(spec, 'text')) writeFileSync(to, spec.text, { flag: 'wx' });
+  else copyFileSync(spec.from, to, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
+}
+
+/** Copies a workspace file to <file>.part beside it, then renames it over the file. */
+function replaceInPlace(spec, to) {
+  const part = `${to}.part`;
+  try {
+    place(spec, part);
+  } catch (err) {
+    if (err.code !== 'EEXIST') rmSync(part, { force: true });
+    throw err;
+  }
+  renameSync(part, to);
+}
+
+/** Removes dir/path, then its parents up to root that it left empty. */
+function removeTracked(dir, path, root) {
+  unlinkSync(join(dir, path));
+  for (let at = dirname(path); at !== root && at.startsWith(`${root}/`); at = dirname(at)) {
+    try { rmdirSync(join(dir, at)); } catch (err) { if (err.code === 'ENOTEMPTY' || err.code === 'EEXIST') return; throw err; }
+  }
+}
+
+/**
+ * A fromProvider path must not land on the proposal copy or a staging file;
+ * returns what it would collide with, or null.
+ */
+function providedCollision(path, proposalId, stagingDir) {
+  if (path.split('/')[0] === proposalId) return `the proposal copied to fromProvider/${proposalId}/`;
+  if (!stagingDir) return null;
+  const parts = path.split('/');
+  for (let n = 1; n <= parts.length; n++) {
+    const st = lstatOrNull(join(stagingDir, ...parts.slice(0, n)));
+    if (!st) return null;
+    if (n === parts.length || !st.isDirectory()) return `the staged ${join(stagingDir, ...parts.slice(0, n))}`;
+  }
+  return null;
 }
 
 /**
@@ -76,17 +223,34 @@ export function assertDeliverable({ dir, finals }) {
  * relative to @@manualDeliveryDir@@ to text; sources maps such paths to absolute
  * files, copied (reflinked where the filesystem allows). The first final's fromProvider
  * holds the proposal (as <proposalId>/) and the staging files, moved out of
- * stagingDir; the others link to it. Writes record plus the file list as delivery.json and returns it.
+ * stagingDir; the others link to it. provided maps paths relative to that fromProvider to
+ * absolute files, copied there too. workspace maps delivery paths inside a workspace/ to
+ * { from } or { text }: kept workspaces are updated in place before .next is built, replacing
+ * and removing only the previous run's unedited files (see planDelivery); new ones are filled in .next.
+ * Writes record plus the file and workspace lists as delivery.json and returns it.
  */
-export function writeDeliveryTree({ dir, finals, files, sources = {}, proposalDir, proposalId, stagingDir, record }) {
+export function writeDeliveryTree({ dir, finals, files, sources = {}, provided = {}, workspace = {}, proposalDir, proposalId, stagingDir, record }) {
   const both = Object.keys(sources).filter((p) => Object.hasOwn(files, p));
   if (both.length) throw new Error(`Delivery paths given both as text and as a source file: ${both.join(', ')}`);
   const [home, ...others] = finals.map(fromProviderOf);
+  for (const path of Object.keys(provided)) {
+    if (!isPlainRelative(path)) throw new Error(`fromProvider/${path} is not a plain relative path`);
+    const given = join(home, path);
+    const clash = Object.hasOwn(files, given) || Object.hasOwn(sources, given) ? `another delivery file at ${given}` : providedCollision(path, proposalId, stagingDir);
+    if (clash) throw new Error(`fromProvider/${path} would collide with ${clash}; a provider file must not share a path with the proposal copy or a staged file: rename or drop one, then re-run`);
+  }
   const next = `${dir}.next`;
   const old = `${dir}.old`;
-  assertDeliverable({ dir, finals });
-  const workspaces = finals.map(workspaceOf);
-  const kept = workspaces.filter((ws) => existsSync(join(dir, ws)));
+  const plan = planDelivery({ dir, finals, workspace });
+  const { workspaces, rootOf, kept } = plan;
+  const inKept = (path) => kept.includes(rootOf(path));
+  for (const path of plan.write.filter(inKept)) replaceInPlace(workspace[path], join(dir, path));
+  for (const path of plan.remove.filter(inKept)) removeTracked(dir, path, rootOf(path));
+  for (const ws of plan.abandoned) {
+    for (const path of plan.remove.filter((p) => p.startsWith(`${ws}/`))) unlinkSync(join(dir, path));
+    pruneEmpty(join(dir, ws));
+    if (existsSync(join(dir, ws))) throw abandonedError(dir, ws, workspaces);
+  }
   let full;
   try {
     for (const [path, text] of Object.entries(files)) {
@@ -99,14 +263,17 @@ export function writeDeliveryTree({ dir, finals, files, sources = {}, proposalDi
     }
     cpSync(proposalDir, join(next, home, proposalId), { recursive: true, verbatimSymlinks: true });
     if (stagingDir) moveInto(stagingDir, join(next, home));
+    for (const [path, from] of Object.entries(provided)) place({ from }, join(next, home, path));
     for (const link of others) {
       mkdirSync(dirname(join(next, link)), { recursive: true });
       symlinkSync(relative(dirname(join(next, link)), join(next, home)), join(next, link));
     }
     for (const ws of workspaces.filter((w) => !kept.includes(w))) mkdirSync(join(next, ws), { recursive: true });
+    for (const path of plan.write.filter((p) => !inKept(p))) place(workspace[path], join(next, path));
     full = {
       ...record,
-      files: filesUnder(next, finals).map((path) => ({ path, sha256: sha256File(join(next, path)) }))
+      files: filesUnder(next, finals).map((path) => ({ path, sha256: sha256File(join(next, path)) })),
+      workspace: Object.keys(workspace).sort().map((path) => ({ path, sha256: plan.sha[path] }))
     };
     writeFileSync(join(next, DELIVERY_RECORD), JSON.stringify(full, null, 2) + '\n');
   } catch (err) {

@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, lstatSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, lstatSync, symlinkSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeDeliveryTree, deliveryHandoff, deliveryProblems } from '../shared/scripts/lib/delivery.js';
+import { writeDeliveryTree, assertDeliverable, deliveryHandoff, deliveryProblems, DELIVERY_SCHEMA_VERSION } from '../shared/scripts/lib/delivery.js';
 
 const F1 = 'FungiDB/a1/rnaSeq/N/v/final';
 const F2 = 'HostDB/h1/rnaSeq/N/v/final';
@@ -208,4 +208,144 @@ test('deliveryProblems counts a non-empty source file as present', () => {
   }), []);
   assert.deepEqual(deliveryProblems([fileEntry], {}, { 'P/o/function/p/v/final/products.txt': join(src, 'empty') }),
     ['productNames GenBank: P/o/function/p/v/final/products.txt is missing or empty']);
+});
+
+const HOME = 'FungiDB/a1/rnaSeq/N/v/fromProvider';
+const sha = (text) => createHash('sha256').update(text).digest('hex');
+const handEdited = (abs) => `${abs} was edited or added by hand; move it out of workspace/ or remove it, then re-run`;
+const readRecord = (i) => readFileSync(join(i.dir, 'delivery.json'), 'utf-8');
+
+function sourceFile(name, text) {
+  const src = mkdtempSync(join(tmpdir(), 'source-'));
+  writeFileSync(join(src, name), text);
+  return join(src, name);
+}
+
+test('provided files go into the home fromProvider and are listed in files', () => {
+  const i = inputs();
+  const record = writeDeliveryTree({ ...i, provided: { 'ncbi/genomic.gff': sourceFile('genomic.gff', 'ncbi gff') }, record: {} });
+  assert.equal(readFileSync(join(i.dir, HOME, 'ncbi/genomic.gff'), 'utf-8'), 'ncbi gff');
+  assert.equal(readFileSync(join(i.dir, 'HostDB/h1/rnaSeq/N/v/fromProvider/ncbi/genomic.gff'), 'utf-8'), 'ncbi gff');
+  assert.equal(readFileSync(join(i.dir, HOME, 'big.gff3'), 'utf-8'), 'gff');
+  const listed = Object.fromEntries(record.files.map((f) => [f.path, f.sha256]));
+  assert.equal(listed[`${HOME}/ncbi/genomic.gff`], sha('ncbi gff'));
+});
+
+test('a provided path colliding with the proposal copy or a staging file is refused before anything is written', () => {
+  for (const [path, what] of [['PRJNA1/manifest.json', /fromProvider\/PRJNA1\/manifest\.json would collide with /], ['big.gff3', /fromProvider\/big\.gff3 would collide with /]]) {
+    const i = inputs();
+    assert.throws(() => writeDeliveryTree({ ...i, provided: { [path]: sourceFile('x', 'x') }, record: {} }), what);
+    assert.equal(existsSync(i.dir), false);
+    assert.equal(existsSync(`${i.dir}.next`), false);
+    assert.equal(readFileSync(join(i.stagingDir, 'big.gff3'), 'utf-8'), 'gff');
+  }
+});
+
+test('workspace files are written, recorded apart from files, and the schemaVersion is 2', () => {
+  const i = inputs();
+  const workspace = { [`${WS1}/sub/ids.tsv`]: { from: sourceFile('ids.tsv', 'a\tb\n') }, [`${WS1}/commands.md`]: { text: '# commands\n' } };
+  const record = writeDeliveryTree({ ...i, workspace, record: { schemaVersion: DELIVERY_SCHEMA_VERSION } });
+  assert.equal(DELIVERY_SCHEMA_VERSION, 2);
+  assert.equal(record.schemaVersion, 2);
+  assert.equal(readFileSync(join(i.dir, WS1, 'sub/ids.tsv'), 'utf-8'), 'a\tb\n');
+  assert.equal(readFileSync(join(i.dir, WS1, 'commands.md'), 'utf-8'), '# commands\n');
+  assert.deepEqual(record.workspace, [
+    { path: `${WS1}/commands.md`, sha256: sha('# commands\n') },
+    { path: `${WS1}/sub/ids.tsv`, sha256: sha('a\tb\n') }
+  ]);
+  assert.ok(!record.files.some((f) => f.path.includes('/workspace/')));
+  assert.deepEqual(JSON.parse(readRecord(i)), record);
+});
+
+test('a re-run replaces the previous run\'s workspace files and removes those it no longer writes, keeping a person\'s file', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' }, [`${WS1}/sub/b.txt`]: { text: 'v1' } }, record: {} });
+  writeFileSync(join(i.dir, WS1, 'notes.txt'), 'mine');
+  const record = writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} });
+  assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'v2');
+  assert.equal(existsSync(join(i.dir, WS1, 'sub')), false);
+  assert.equal(readFileSync(join(i.dir, WS1, 'notes.txt'), 'utf-8'), 'mine');
+  assert.deepEqual(record.workspace, [{ path: `${WS1}/a.txt`, sha256: sha('v2') }]);
+});
+
+test('an edited pipeline file in workspace/ is refused, naming it, and nothing changes', () => {
+  for (const nextWorkspace of [{ [`${WS1}/a.txt`]: { text: 'v2' } }, {}]) {
+    const i = inputs();
+    writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' }, [`${WS1}/b.txt`]: { text: 'v1' } }, record: {} });
+    writeFileSync(join(i.dir, WS1, 'a.txt'), 'edited');
+    const before = readRecord(i);
+    assert.throws(() => assertDeliverable({ dir: i.dir, finals: i.finals, workspace: nextWorkspace }), { message: handEdited(join(i.dir, WS1, 'a.txt')) });
+    assert.throws(() => writeDeliveryTree({ ...i, workspace: nextWorkspace, record: {} }), { message: handEdited(join(i.dir, WS1, 'a.txt')) });
+    assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'edited');
+    assert.equal(readFileSync(join(i.dir, WS1, 'b.txt'), 'utf-8'), 'v1');
+    assert.equal(readRecord(i), before);
+    assert.equal(existsSync(`${i.dir}.next`), false);
+  }
+});
+
+test('a person\'s file at a path the pipeline now writes is refused unless its content is what would be written', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, record: {} });
+  writeFileSync(join(i.dir, WS1, 'a.txt'), 'mine');
+  assert.throws(() => writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'pipeline' } }, record: {} }), { message: handEdited(join(i.dir, WS1, 'a.txt')) });
+  assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'mine');
+  writeFileSync(join(i.dir, WS1, 'a.txt'), 'pipeline');
+  const record = writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'pipeline' } }, record: {} });
+  assert.deepEqual(record.workspace, [{ path: `${WS1}/a.txt`, sha256: sha('pipeline') }]);
+});
+
+test('after a crash that wrote new workspace content under the old record, a re-run succeeds', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' }, [`${WS1}/b.txt`]: { text: 'v1' }, [`${WS1}/c.txt`]: { text: 'v1' } }, record: {} });
+  const workspace = { [`${WS1}/a.txt`]: { text: 'v2' }, [`${WS1}/b.txt`]: { text: 'v2' }, [`${WS1}/d.txt`]: { text: 'v2' } };
+  writeFileSync(join(i.dir, WS1, 'a.txt'), 'v2');
+  writeFileSync(join(i.dir, WS1, 'd.txt'), 'v2');
+  rmSync(join(i.dir, WS1, 'c.txt'));
+  const record = writeDeliveryTree({ ...i, workspace, record: {} });
+  for (const name of ['a.txt', 'b.txt', 'd.txt']) assert.equal(readFileSync(join(i.dir, WS1, name), 'utf-8'), 'v2');
+  assert.equal(existsSync(join(i.dir, WS1, 'c.txt')), false);
+  assert.deepEqual(record.workspace.map((f) => f.path), ['a.txt', 'b.txt', 'd.txt'].map((n) => `${WS1}/${n}`));
+});
+
+test('a leftover .part beside a workspace file the run replaces is refused, never overwritten', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' } }, record: {} });
+  writeFileSync(join(i.dir, WS1, 'a.txt.part'), 'half');
+  assert.throws(() => writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} }), /a\.txt\.part is left from an interrupted delivery or was added by hand/);
+  assert.equal(readFileSync(join(i.dir, WS1, 'a.txt.part'), 'utf-8'), 'half');
+  assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'v1');
+});
+
+test('a workspace no longer used, holding only the previous run\'s unchanged files, is removed', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' }, [`${WS1}/sub/b.txt`]: { text: 'v1' } }, record: {} });
+  const F = 'FungiDB/a1/rnaSeq/N/v2/final';
+  const record = writeDeliveryTree({ ...i, finals: [F, F2], files: { [`${F}/samplesheet.csv`]: 's1' }, workspace: { 'FungiDB/a1/rnaSeq/N/v2/workspace/a.txt': { text: 'v1' } }, record: {} });
+  assert.equal(existsSync(join(i.dir, WS1)), false);
+  assert.equal(readFileSync(join(i.dir, 'FungiDB/a1/rnaSeq/N/v2/workspace/a.txt'), 'utf-8'), 'v1');
+  assert.deepEqual(record.workspace.map((f) => f.path), ['FungiDB/a1/rnaSeq/N/v2/workspace/a.txt']);
+});
+
+test('a workspace no longer used, holding a person\'s file, is refused as before', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' } }, record: {} });
+  writeFileSync(join(i.dir, WS1, 'hours-of-work.bam'), 'bam');
+  const before = readRecord(i);
+  const F = 'FungiDB/a1/rnaSeq/N/v2/final';
+  assert.throws(() => writeDeliveryTree({ ...i, finals: [F, F2], files: { [`${F}/samplesheet.csv`]: 's1' }, record: {} }),
+    { message: `${i.dir}/${WS1} holds preprocessing output but this delivery no longer uses that path; move it to ${i.dir}/FungiDB/a1/rnaSeq/N/v2/workspace or remove it, then re-run` });
+  assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'v1');
+  assert.equal(readFileSync(join(i.dir, WS1, 'hours-of-work.bam'), 'utf-8'), 'bam');
+  assert.equal(readRecord(i), before);
+});
+
+test('a version 1 delivery.json is read as having written no workspace files', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, record: { schemaVersion: 1 } });
+  writeFileSync(join(i.dir, WS1, 'a.txt'), 'v1');
+  writeFileSync(join(i.dir, 'delivery.json'), JSON.stringify({ schemaVersion: 1, files: [] }));
+  assert.throws(() => writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} }), { message: handEdited(join(i.dir, WS1, 'a.txt')) });
+  const record = writeDeliveryTree({ ...i, record: {} });
+  assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'v1');
+  assert.deepEqual(record.workspace, []);
 });
