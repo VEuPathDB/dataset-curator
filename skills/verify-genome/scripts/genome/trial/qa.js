@@ -36,6 +36,51 @@ export const internalStopsSql = (releaseIds) => [
   `WHERE t.external_database_release_id IN (${idList(releaseIds)}) AND rtrim(s.sequence, '*') LIKE '%*%'`
 ].join('\n');
 
+/** One row per (release_id, metric, key) with its count n; key is a feature name where the metric is split by one, else ''. */
+export function countsSql(releaseIds) {
+  const scope = (alias) => `${alias}.external_database_release_id IN (${idList(releaseIds)})`;
+  const count = (metric, from, alias, { key = "''", n = 'count(*)' } = {}) => {
+    const keyed = key === "''" ? '' : `, ${key}`;
+    return `SELECT ${alias}.external_database_release_id AS release_id, '${metric}' AS metric, ${key} AS key, ${n} AS n FROM ${from}`
+      + ` WHERE ${scope(alias)} GROUP BY ${alias}.external_database_release_id${keyed}`;
+  };
+  return ['-- trial:counts', [
+    count('sequences', 'dots.externalnasequence s', 's'),
+    count('length', 'dots.externalnasequence s', 's', { n: 'sum(s.length)' }),
+    count('genes', 'dots.genefeature g', 'g', { key: 'g.name' }),
+    count('transcripts', 'dots.transcript t', 't'),
+    count('proteins', 'dots.transcript t JOIN dots.translatedaafeature a ON a.na_feature_id = t.na_feature_id', 't'),
+    count('exons', 'dots.exonfeature e', 'e'),
+    count('misc', 'dots.miscellaneous m', 'm', { key: 'm.name' }),
+    count('gaps', 'dots.scaffoldgapfeature g', 'g'),
+    count('repeats', 'dots.repeats r', 'r'),
+    count('transposableElements', 'dots.transposableelement te', 'te')
+  ].join('\nUNION ALL\n')].join('\n');
+}
+
+const STRUCTURE = new Set(['transcripts', 'proteins', 'exons']);
+const SCALARS = new Set(['gaps', 'repeats', 'transposableElements']);
+
+/** parts: [{ name, releaseId }]; rows from countsSql. A partition whose release was never found counts zero. */
+export function trialCounts(parts, rows) {
+  return Object.fromEntries(parts.map((p) => {
+    const c = {
+      sequences: { count: 0, totalLength: 0 }, structure: { genesByType: {}, transcripts: 0, proteins: 0, exons: 0 }, misc: {},
+      gaps: 0, repeats: 0, transposableElements: 0
+    };
+    for (const r of rows.filter((row) => p.releaseId != null && String(row.release_id) === String(p.releaseId))) {
+      const n = Number(r.n);
+      if (r.metric === 'sequences') c.sequences.count = n;
+      else if (r.metric === 'length') c.sequences.totalLength = n;
+      else if (r.metric === 'genes') c.structure.genesByType[r.key] = n;
+      else if (r.metric === 'misc') c.misc[r.key] = n;
+      else if (STRUCTURE.has(r.metric)) c.structure[r.metric] = n;
+      else if (SCALARS.has(r.metric)) c[r.metric] = n;
+    }
+    return [p.name, c];
+  }));
+}
+
 /** Gene trees from D's ISF port: what dots.genefeature should hold. featureCount also counts repeat, gap and UTR trees. */
 export function expectedModels(gff3Text) {
   const genes = isfTrees(parseGff(gff3Text)).trees.filter((t) => GENE_TREE.test(t.type));

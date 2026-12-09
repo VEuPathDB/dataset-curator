@@ -12,8 +12,8 @@ import { partitionName, readGenomeBuild } from '../genome-build.js';
 import { containerName, hostUser, inspectImage, readImageFile, removeContainer, runGa, runningContainers, selectRows, tail } from '../trial/gus.js';
 import { ensureModelImage } from '../trial/model-image.js';
 import {
-  expectedModels, genesSql, internalStopsSql, parseTranscriptInfo, profileDiff, profileEntry,
-  profileFindings, profileSource, qaFindings, releasesSql, snapshot, sqlList, sqlString, TABLES_PROBE, transcriptsSql
+  countsSql, expectedModels, genesSql, internalStopsSql, parseTranscriptInfo, profileDiff, profileEntry,
+  profileFindings, profileSource, qaFindings, releasesSql, snapshot, sqlList, sqlString, TABLES_PROBE, transcriptsSql, trialCounts
 } from '../trial/qa.js';
 import {
   committedFailure, isDone, legacyDatabase, loadedDigests, newTrialRecord, readLegacyRecord, readTrialRecord, recoverInvocationIds, saveTrialRecord,
@@ -384,13 +384,14 @@ function runQa(record, build, ctx, env) {
     const file = join(env.workDir, rel);
     return existsSync(file) ? readFileSync(file, 'utf-8') : '';
   };
-  const annotated = build.partitions.filter((part) => part.featureCount > 0);
-  const names = annotated.map((part) => record.trialDatabases[partitionName(part)]);
+  const names = build.partitions.map((part) => record.trialDatabases[partitionName(part)]).filter(Boolean);
   const releases = new Map(names.length ? select(releasesSql(names, record.release)).map((r) => [r.name, r.release_id]) : []);
-  const parts = annotated.map((part) => {
+  const releaseOf = (name) => releases.get(record.trialDatabases[name]) ?? null;
+  const loaded = build.partitions.map((part) => ({ name: partitionName(part), releaseId: releaseOf(partitionName(part)) }));
+  const parts = build.partitions.filter((part) => part.featureCount > 0).map((part) => {
     const name = partitionName(part);
     return {
-      name, featureCount: part.featureCount, releaseId: releases.get(record.trialDatabases[name]) ?? null,
+      name, featureCount: part.featureCount, releaseId: releaseOf(name),
       expected: expectedModels(readText(join(workPaths(env.workDir).buildDir, name, BUILD_FILES.gff3))),
       transcriptInfo: parseTranscriptInfo(readIfThere(join(part.dir, TRANSCRIPT_INFO))),
       validationLogs: ['isfPrint', 'isfSet'].map((kind) => ({ key: stepKey(kind, name), text: readIfThere(isfFiles(kind, name).validationLog) }))
@@ -400,6 +401,8 @@ function runQa(record, build, ctx, env) {
   const rows = ids.length
     ? { genes: select(genesSql(ids)), transcripts: select(transcriptsSql(ids)), internalStops: select(internalStopsSql(ids)) }
     : { genes: [], transcripts: [], internalStops: [] };
+  const loadedIds = loaded.map((p) => p.releaseId).filter((id) => id !== null);
+  record.counts = trialCounts(loaded, loadedIds.length ? select(countsSql(loadedIds)) : []);
   record.findings = [...qaFindings(parts, rows), ...profileFindings(record.profile)];
   record.steps.push({
     key: 'qa', kind: 'qa', plugin: null, partition: null, commit: false, status: 'done', exitCode: null, algInvocationId: null, log: null,

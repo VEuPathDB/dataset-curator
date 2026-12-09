@@ -173,6 +173,8 @@ export const SELECTS = {
   genes: 'release_id\tsource_id\n501\tTST_0010\n501\tTST_0030\n',
   transcripts: 'release_id\tsource_id\tproteins\n501\tTST_0010_mRNA\t1\n501\trna-TST_0030\t0\n',
   internalStops: 'release_id\tsource_id\n',
+  counts: 'release_id\tmetric\tkey\tn\n501\tsequences\t\t1\n501\tlength\t\t4\n501\tgenes\tprotein_coding_gene\t1\n501\tgenes\tncRNA_gene\t1\n'
+    + '501\ttranscripts\t\t2\n501\tproteins\t\t1\n501\texons\t\t3\n502\tsequences\t\t1\n502\tlength\t\t4\n',
   profileSource: 'schema\npublic\n',
   takenSourceIds: 'source_id\tname\n',
   schemaColumns: 'table_schema\ttable_name\tcolumn_name\tdata_type\ncore\talgorithm\talgorithm_id\tinteger\ncore\talgorithm\tname\tcharacter varying\ndots\tnafeatureimp\tna_feature_id\tbigint\n'

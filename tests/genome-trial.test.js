@@ -611,7 +611,9 @@ test('QA runs scoped to the trial release and records only info findings for a c
   assert.equal(record.findings[0].message, `isfPrint:${PRIMARY}: 1 s wall, 0.032 s in the database over 3 statements, 0.5 s per gene`);
   const genes = docker.calls.find((c) => c.input?.startsWith('-- trial:genes')).input;
   assert.match(genes, /IN \(501\)$/);
-  assert.match(docker.calls.filter((c) => c.input?.startsWith('-- trial:releases')).at(-1).input, new RegExp(`IN \\('${trialDb(PRIMARY)}'\\)`));
+  assert.match(docker.calls.filter((c) => c.input?.startsWith('-- trial:releases')).at(-1).input,
+    new RegExp(`IN \\('${trialDb(PRIMARY)}', '${trialDb(ORGANELLE)}'\\)`));
+  assert.match(docker.calls.find((c) => c.input?.startsWith('-- trial:counts')).input, /IN \(501, 502\)/);
   assert.deepEqual(readRecord(ctx.workDir), record);
 });
 
@@ -878,6 +880,15 @@ test('trial.json records the sha256 of transcriptInfoAndIds per partition, and a
   const stopped = trialWorkDir();
   await assert.rejects(trial(stopped, fakeDocker({ ga: (call) => (isPrint(call) ? { exitCode: 255 } : undefined) })), /exited 255/);
   assert.equal(readRecord(stopped.workDir).result, 'failed');
+});
+
+test('trial records counts', async () => {
+  const ctx = trialWorkDir();
+  await trial(ctx, fakeDocker());
+  const { counts } = readRecord(ctx.workDir);
+  assert.deepEqual(counts[PRIMARY].structure, { genesByType: { protein_coding_gene: 1, ncRNA_gene: 1 }, transcripts: 2, proteins: 1, exons: 3 });
+  assert.deepEqual(counts[PRIMARY].sequences, { count: 1, totalLength: 4 });
+  assert.deepEqual(counts[ORGANELLE].sequences, { count: 1, totalLength: 4 });
 });
 
 test('a failed PRINT rerun drops the recorded output until the copy succeeds again', async () => {
