@@ -16,6 +16,7 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
 const GENERATOR = { name: 'dataset-curator genome-pipeline', version: '4.0.0' };
 const NCBI = 'https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/000/001/GCA_000001.1_Tfak/GCA_000001.1_Tfak';
 export const FETCH_URLS = { gff: `${NCBI}_genomic.gff.gz`, fasta: `${NCBI}_genomic.fna.gz`, report: `${NCBI}_assembly_report.txt` };
+export const PROTEIN_URL = `${NCBI}_protein.faa.gz`;
 
 export const editJson = (path, edit) => writeFileSync(path, JSON.stringify(edit(JSON.parse(readFileSync(path, 'utf-8'))), null, 2) + '\n');
 
@@ -70,18 +71,27 @@ const partitionRecord = ({ role, soTerm, organelle, sequenceCount, dir, featureC
 /**
  * A finalized, trialled and functionally extracted work area for GCA_000001.1, at `at` or in a new temp dir.
  * trial overrides fields of trial.json; partitions and functionalDatasets replace the defaults above.
+ * protein: 'fetched' writes a protein file, 'none' records files.protein null, 'absent' leaves it out of fetch.json.
  */
-export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [] } = {}) {
+export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [], protein = 'none' } = {}) {
   const workArea = at ?? join(tempDir('work-area-'), 'preprocess');
   const write = (rel, text) => {
     mkdirSync(dirname(join(workArea, rel)), { recursive: true });
     writeFileSync(join(workArea, rel), text);
     return sha(text);
   };
-  write('fetch/fetch.json', JSON.stringify({
-    accession: ACCESSION, assembly: 'GCA_000001.1_Tfak', fetchedAt: '2026-11-05T00:00:00.000Z',
-    files: Object.fromEntries(Object.entries(FETCH_URLS).map(([role, url]) => [role, { name: url.split('/').at(-1), url, sha256: sha(role) }]))
-  }, null, 2));
+  const fetched = (role, url) => {
+    const name = url.split('/').at(-1);
+    return { name, url, sha256: write(`fetch/${name}`, role) };
+  };
+  const files = Object.fromEntries(Object.entries(FETCH_URLS).map(([role, url]) => [role, fetched(role, url)]));
+  if (protein === 'fetched') files.protein = fetched('protein', PROTEIN_URL);
+  if (protein === 'none') files.protein = null;
+  write('fetch/fetch.json', JSON.stringify({ accession: ACCESSION, assembly: 'GCA_000001.1_Tfak', fetchedAt: '2026-11-05T00:00:00.000Z', files }, null, 2));
+  write('survey.json', JSON.stringify({ schemaVersion: 1, accession: ACCESSION }, null, 2));
+  const recipeSha = write('recipe.json', JSON.stringify({ schemaVersion: 1, idPolicy: 'keep', ids: 'ids.tsv', transforms: [] }, null, 2));
+  const idsSha = write('ids.tsv', 'TST_0010\tTST_0010\n');
+  const normalizedSha = write('build/normalized.gff3', PARTITIONS[0].gff3);
   const loaded = {};
   const outputs = {};
   const records = partitions.map((p) => {
@@ -94,9 +104,18 @@ export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functi
     }
     return { ...partitionRecord(p), buildFiles: { gff3, fasta: sha(p.fasta), chromosomeMap: p.final.chromosomeMap ? sha(p.chromosomeMap) : null } };
   });
+  const isfMap = { path: 'Load/lib/xml/isf/genemRNAExonCDS2Gus.xml', sha256: 'm'.repeat(64) };
+  const built = {
+    schemaVersion: 1, generator: GENERATOR, source: 'ncbi', accession: ACCESSION,
+    inputs: Object.fromEntries(Object.entries(files).filter(([, f]) => f).map(([role, f]) => [role, { name: f.name, sha256: f.sha256 }])),
+    recipe: { sha256: recipeSha }, ids: { file: 'ids.tsv', sha256: idsSha, applied: 1 }, partitionsTsv: null,
+    normalized: { path: 'build/normalized.gff3', sha256: normalizedSha }, findings: buildFindings, warnings: buildWarnings, partitions: records,
+    builtAt: '2026-11-04T00:00:00.000Z'
+  };
+  write('build/build.json', JSON.stringify({ ...built, apiCommonData: { commit: 'c0ffee', dirty: false, isfMap } }, null, 2));
   const genomeBuildSha = write('genome-build.json', JSON.stringify({
-    schemaVersion: 1, generator: GENERATOR, source: 'ncbi', accession: ACCESSION, findings: buildFindings, warnings: buildWarnings, partitions: records,
-    apiCommonData: { commit: 'c0ffee', dirty: false, isfMap: { path: 'Load/lib/xml/isf/genemRNAExonCDS2Gus.xml', sha256: 'm'.repeat(64) } }
+    ...built, apiCommonData: { commit: 'c0ffee', dirty: false, isfMap, preprocessGFF3: { sha256: 'p'.repeat(64), override: false } },
+    finalizedAt: '2026-11-04T01:00:00.000Z'
   }, null, 2));
   write('trial/trial.json', JSON.stringify({
     schemaVersion: 4, generator: GENERATOR, result: 'passed', genomeBuild: { sha256: genomeBuildSha }, loaded, outputs,

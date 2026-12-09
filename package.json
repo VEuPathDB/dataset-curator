@@ -1,6 +1,6 @@
 {
   "name": "@veupathdb/dataset-curator",
-  "version": "6.2.0",
+  "version": "6.3.0",
   "description": "Claude Skills for curating datasets for VEuPathDB resources",
   "private": true,
   "type": "module",
@@ -462,6 +462,11 @@
       "load-proposals",
       "verify-genome"
     ],
+    "scripts/dataset-types/genome-assembly/commands.js": [
+      "propose-genome-assembly",
+      "load-proposals",
+      "verify-genome"
+    ],
     "scripts/dataset-types/genome-assembly/organism-file.js": [
       "propose-genome-assembly",
       "load-proposals",
@@ -871,6 +876,9 @@
       "verify-genome"
     ],
     "scripts/genome/transforms/add-mrna-to-gene-cds.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/transforms/add-translations.js": [
       "verify-genome"
     ],
     "scripts/genome/transforms/claim-ids.js": [

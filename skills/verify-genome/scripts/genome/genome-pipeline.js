@@ -90,7 +90,7 @@ async function main() {
     if (rest.length !== 1) fail(`fetch takes one assembly accession.\n${USAGE}`);
     const record = await runFetch({ workDir, accession: rest[0] });
     print([`Fetched ${record.assembly} into ${join(workDir, 'fetch')}`,
-      ...Object.entries(record.files).map(([role, f]) => `  ${role}: ${f.name} (sha256 ${f.sha256.slice(0, 12)})`)]);
+      ...Object.entries(record.files).map(([role, f]) => (f ? `  ${role}: ${f.name} (sha256 ${f.sha256.slice(0, 12)})` : `  ${role}: none on NCBI`))]);
   } else if (command === 'survey') {
     const survey = await runSurvey({ workDir, apiCommonData });
     print([...survey.findings.map(formatFinding), `Suggested recipe: ${JSON.stringify(survey.suggestedRecipe)}`, `Wrote ${join(workDir, 'survey.json')}`]);

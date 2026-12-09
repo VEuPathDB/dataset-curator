@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { features, idOf, parseGff, serializeGff } from '../shared/scripts/genome/gff.js';
+import { decode, features, getAttr, idOf, parseGff, serializeGff } from '../shared/scripts/genome/gff.js';
 import { applyIdPolicy } from '../shared/scripts/genome/ids.js';
 import { addMrnaToGeneCds } from '../shared/scripts/genome/transforms/add-mrna-to-gene-cds.js';
 import { addExonPerCds } from '../shared/scripts/genome/transforms/add-exon-per-cds.js';
+import { addTranslations } from '../shared/scripts/genome/transforms/add-translations.js';
 import { parentOrphanRnas } from '../shared/scripts/genome/transforms/parent-orphan-rnas.js';
 import { CANONICAL_ORDER, runTransforms, transformProblems } from '../shared/scripts/genome/transforms/index.js';
 import { claimIds } from '../shared/scripts/genome/transforms/claim-ids.js';
@@ -150,10 +151,162 @@ test('runTransforms attaches the root input ID to a created-ID collision', () =>
 });
 
 test('transformProblems names unknown transforms and bad args', () => {
-  assert.deepEqual(CANONICAL_ORDER, ['collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addExonPerCds', 'stripAttributes']);
+  assert.deepEqual(CANONICAL_ORDER, ['collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addExonPerCds', 'addTranslations', 'stripAttributes']);
   assert.deepEqual(transformProblems([{ name: 'addMrnaToGeneCds' }, { name: 'renameEverything' }, { name: 'addExonPerCds', args: { x: 1 } }, { name: 'stripAttributes', args: { type: 'gene' } }]), [
-    'transforms[1]: unknown transform renameEverything; known: collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addExonPerCds, stripAttributes',
+    'transforms[1]: unknown transform renameEverything; known: collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addExonPerCds, addTranslations, stripAttributes',
     'transforms[2] addExonPerCds: takes no args',
     'transforms[3] stripAttributes: args.keys must be a non-empty list of attribute keys'
   ]);
+});
+
+const coding = (gene, rna, cdsAttrs = '', { geneType = 'gene', rnaType = 'mRNA', geneAttrs = '' } = {}) => [
+  gffLine('c', geneType, 1, 90, '+', `ID=${gene}${geneAttrs}`),
+  gffLine('c', rnaType, 1, 90, '+', `ID=${rna};Parent=${gene}`),
+  gffLine('c', 'CDS', 1, 90, '+', `ID=cds-${rna};Parent=${rna}${cdsAttrs}`)
+];
+const settle = (lines, policy = 'ncbiDefault') => applyIdPolicy(parseGff(gffText(...lines)), { policy });
+const translate = (policy, proteins, graph = policy.graph) =>
+  addTranslations(graph, {}, { proteins: new Map(Object.entries(proteins)), inputIdOf: policy.inputIdOf });
+const translationOf = (graph, id) => getAttr(features(graph).find((f) => idOf(f) === id), 'translation');
+
+test('addTranslations sets translation on each transcript from its CDS protein_id', () => {
+  const policy = settle([...coding('gene-A', 'rna-A1', ';protein_id=P1.1'), ...coding('gene-B', 'rna-B1', ';protein_id=P2.1')]);
+  const r = translate(policy, { 'P1.1': 'MKVL*', 'P2.1': 'MAAG' });
+  assert.equal(translationOf(r.graph, 'A1'), 'MKVL*');
+  assert.equal(translationOf(r.graph, 'B1'), 'MAAG');
+  assert.equal(translationOf(policy.graph, 'A1'), null);
+  assert.deepEqual(r.changes, [{ id: 'A1', from: { level: 'transcript', id: 'A1' } }, { id: 'B1', from: { level: 'transcript', id: 'B1' } }]);
+  assert.deepEqual(r.via, { proteinId: 2, transcriptId: 0 });
+  assert.deepEqual(r.findings, []);
+});
+
+test('addTranslations falls back to the input transcript ID only one-to-one', () => {
+  const policy = settle([...coding('gene-A', 'rna-A1'), ...coding('gene-T', 'rna-T2'), ...coding('gene-X', 'rna-X1', ';protein_id=rna-T2')]);
+  const r = translate(policy, { 'rna-A1': 'MA', 'rna-T2': 'MT' });
+  assert.equal(translationOf(r.graph, 'A1'), 'MA');
+  assert.equal(translationOf(r.graph, 'X1'), 'MT');
+  assert.equal(translationOf(r.graph, 'T2'), null);
+  assert.deepEqual(r.via, { proteinId: 1, transcriptId: 1 });
+  assert.deepEqual(r.findings.map((f) => [f.check, f.severity, f.sample]), [['unmatchedProtein', 'error', ['T2']]]);
+});
+
+test('a CDS protein_id missing from the proteins falls back to the input transcript ID', () => {
+  const r = translate(settle(coding('gene-A', 'rna-A1', ';protein_id=P9')), { 'rna-A1': 'MA' });
+  assert.equal(translationOf(r.graph, 'A1'), 'MA');
+  assert.deepEqual(r.via, { proteinId: 0, transcriptId: 1 });
+  assert.deepEqual(r.findings, []);
+});
+
+test('addTranslations skips the transcripts ISF makes pseudogenic, by gene Note, description, pseudo or Pseudo key', () => {
+  const policy = settle([
+    ...coding('gene-OK', 'rna-OK', ';protein_id=P1'),
+    ...coding('gene-NT', 'rna-NT', ';protein_id=Q1', { geneAttrs: ';Note=putative Pseudogene' }),
+    ...coding('gene-DS', 'rna-DS', ';protein_id=Q2', { geneAttrs: ';description=pseudogene of foo' }),
+    ...coding('gene-BK', 'rna-BK', ';protein_id=Q3', { geneAttrs: ';pseudo' }),
+    ...coding('gene-UK', 'rna-UK', ';protein_id=Q4', { geneAttrs: ';Pseudo=true' }),
+    gffLine('c', 'gene', 1, 90, '+', 'ID=gene-TP'),
+    gffLine('c', 'mRNA', 1, 90, '+', 'ID=rna-TP;Parent=gene-TP;pseudo=true'),
+    gffLine('c', 'CDS', 1, 90, '+', 'ID=cds-TP;Parent=rna-TP;protein_id=Q5')
+  ]);
+  const r = translate(policy, { P1: 'M', Q1: 'M', Q2: 'M', Q3: 'M', Q4: 'M', Q5: 'M' });
+  assert.deepEqual(r.changes.map((c) => c.id), ['OK']);
+  assert.deepEqual(r.findings.map((f) => [f.check, f.sample]), [['unclaimedProtein', ['Q1', 'Q2', 'Q3', 'Q4', 'Q5']]]);
+});
+
+test('a transcript with several protein_ids is left to multipleProteinIds, not unmatchedProtein', () => {
+  const policy = settle([
+    gffLine('c', 'gene', 1, 90, '+', 'ID=gene-A'),
+    gffLine('c', 'mRNA', 1, 90, '+', 'ID=rna-A1;Parent=gene-A'),
+    gffLine('c', 'CDS', 1, 40, '+', 'ID=cds-A1a;Parent=rna-A1;protein_id=P1'),
+    gffLine('c', 'CDS', 50, 90, '+', 'ID=cds-A1b;Parent=rna-A1;protein_id=P2')
+  ]);
+  const r = translate(policy, { P1: 'M', P2: 'M' });
+  assert.equal(translationOf(r.graph, 'A1'), null);
+  assert.deepEqual(r.findings.map((f) => f.check), ['unclaimedProtein']);
+});
+
+test('addTranslations skips pseudo transcripts and transcripts with no mapping, without findings', () => {
+  const policy = settle([
+    ...coding('gene-OK', 'rna-OK', ';protein_id=P1'),
+    ...coding('gene-C', 'rna-C', ';protein_id=Q1;pseudo=true'),
+    ...coding('gene-G', 'rna-G', ';protein_id=Q2', { geneAttrs: ';pseudo=true' }),
+    gffLine('c', 'pseudogene', 1, 90, '+', 'ID=gene-PG'),
+    gffLine('c', 'CDS', 1, 90, '+', 'ID=cds-PG;Parent=gene-PG;protein_id=Q3'),
+    ...coding('gene-PT', 'rna-PT', ';protein_id=Q4', { rnaType: 'pseudogenic_transcript' }),
+    ...coding('gene-N', 'rna-N'),
+    gffLine('c', 'gene', 1, 90, '+', 'ID=gene-tR'),
+    gffLine('c', 'tRNA', 1, 90, '+', 'ID=rna-tR;Parent=gene-tR')
+  ]);
+  const r = translate(policy, { P1: 'MP', 'rna-tR': 'MX' }, addMrnaToGeneCds(policy.graph).graph);
+  assert.deepEqual(r.changes.map((c) => c.id), ['OK']);
+  assert.deepEqual(r.findings.map((f) => f.check), ['unclaimedProtein']);
+  assert.deepEqual(r.findings[0].sample, ['rna-tR']);
+});
+
+test('a CDS protein_id missing from the proteins is an unmatchedProtein error', () => {
+  const r = translate(settle([...coding('gene-A', 'rna-A1', ';protein_id=P9'), ...coding('gene-B', 'rna-B1', ';protein_id=P1')]), { P1: 'M' });
+  assert.equal(translationOf(r.graph, 'A1'), null);
+  assert.deepEqual(r.findings, [{
+    group: 'proteins', check: 'unmatchedProtein', severity: 'error', count: 1, sample: ['A1'],
+    message: "transcripts whose protein is not in protein.faa; next: check protein.faa against the GFF's protein_id values and input transcript IDs; take it up with the provider",
+    fix: null
+  }]);
+});
+
+test('proteins no transcript took are an unclaimedProtein warning', () => {
+  const r = translate(settle(coding('gene-A', 'rna-A1', ';protein_id=P1')), { P1: 'M', P7: 'MM', P8: 'MMM' });
+  assert.deepEqual(r.findings.map((f) => [f.check, f.severity, f.count, f.sample]), [['unclaimedProtein', 'warning', 2, ['P7', 'P8']]]);
+});
+
+test('a protein_id shared by two transcripts is a sharedProteinId warning and both get it', () => {
+  const policy = settle([...coding('gene-A', 'rna-A1', ';protein_id=P1'), ...coding('gene-B', 'rna-B1', ';protein_id=P1')], 'none');
+  const r = translate(policy, { P1: 'MS' });
+  assert.equal(translationOf(r.graph, 'rna-A1'), 'MS');
+  assert.equal(translationOf(r.graph, 'rna-B1'), 'MS');
+  assert.deepEqual(r.findings.map((f) => [f.check, f.severity, f.sample]), [['sharedProteinId', 'warning', ['P1 (rna-A1, rna-B1)']]]);
+});
+
+test('a translation value round-trips through serializeGff unchanged', () => {
+  const protein = 'MKV;L=A,B%X*';
+  const r = translate(settle(coding('gene-A', 'rna-A1', ';protein_id=P1')), { P1: protein });
+  const reparsed = parseGff(serializeGff(r.graph));
+  assert.equal(serializeGff(reparsed), serializeGff(r.graph));
+  assert.equal(decode(translationOf(reparsed, 'A1')), protein);
+});
+
+test('addTranslations without proteins throws telling the curator to remove it', () => {
+  const graph = parseGff(gffText(...coding('g', 't', ';protein_id=P1')));
+  assert.throws(() => addTranslations(graph, {}, { proteins: null, inputIdOf: new Map() }), { message: 'no protein file was fetched; remove addTranslations from recipe.json' });
+});
+
+test('transformProblems refuses stripAttributes before addTranslations', () => {
+  const strip = { name: 'stripAttributes', args: { type: 'CDS', keys: ['protein_id'] } };
+  assert.deepEqual(transformProblems([{ name: 'addTranslations' }, strip]), []);
+  assert.deepEqual(transformProblems([strip, { name: 'addTranslations' }]), ['transforms[1] addTranslations: must come before stripAttributes, which may remove protein_id']);
+});
+
+test('transformProblems refuses addTranslations before a structural transform', () => {
+  assert.deepEqual(transformProblems([{ name: 'addMrnaToGeneCds' }, { name: 'addTranslations' }]), []);
+  assert.deepEqual(transformProblems([{ name: 'addTranslations' }, { name: 'addMrnaToGeneCds' }, { name: 'addExonPerCds' }]), [
+    'transforms[0] addTranslations: must come after addMrnaToGeneCds, addExonPerCds, which may add or change transcripts'
+  ]);
+});
+
+test('CANONICAL_ORDER puts addTranslations right before stripAttributes', () => {
+  assert.deepEqual(CANONICAL_ORDER.slice(-2), ['addTranslations', 'stripAttributes']);
+});
+
+test('runTransforms passes context and collects findings from every step', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'gene', 1, 90, '+', 'ID=g'), gffLine('c', 'CDS', 1, 90, '+', 'ID=c;Parent=g'),
+    ...coding('h', 't', ';protein_id=P1')
+  ));
+  const context = { proteins: new Map([['P1', 'MA'], ['g_mRNA', 'MG']]), inputIdOf: new Map() };
+  const r = runTransforms(graph, [{ name: 'addMrnaToGeneCds' }, { name: 'addTranslations' }], context);
+  assert.deepEqual(r.results, [
+    { name: 'addMrnaToGeneCds', changes: 1, sample: ['g'] },
+    { name: 'addTranslations', changes: 1, sample: ['t'], via: { proteinId: 1, transcriptId: 0 } }
+  ]);
+  assert.equal(translationOf(r.graph, 'g_mRNA'), null);
+  assert.deepEqual(r.findings.map((f) => [f.check, f.sample]), [['unclaimedProtein', ['g_mRNA']]]);
 });

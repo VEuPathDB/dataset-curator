@@ -7,10 +7,12 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as bulkRnaseq from '../shared/scripts/dataset-types/bulk-rnaseq.js';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
-import { prepareDelivery } from '../shared/scripts/lib/delivery-ops.js';
+import { prepareDelivery, deliverySummary } from '../shared/scripts/lib/delivery-ops.js';
 import { CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 import { formatReportComment } from '../shared/scripts/lib/validation.js';
+import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
 import { fixtures, initRepo, stubTicket, stubGh, validationRoot } from './helpers.js';
+import { genomeWorkArea, amendedProposal, editJson, ACCESSION, FETCH_URLS } from './genome-work-area.js';
 
 const TICKET = { system: 'github', id: '43', url: 'https://r/issues/43' };
 const FINAL = 'FungiDB/tfakST1/rnaSeq/Doe_heat_shock_2024/2024-05-01/final';
@@ -300,6 +302,48 @@ test('prepareDelivery refuses a proposal with no dataset entries', async () => {
   await assert.rejects(prepare(s), /Proposal GCA_000001\.1 has no dataset entries, so it has no delivery/);
 });
 
+/** GCA_000001.1 amended from a work area at its validation workspace path, merged with a report that validated that work area. */
+function setupPreprocessedGenome({ staging } = {}) {
+  const s = setupGenome([]);
+  const workArea = genomeWorkArea({ at: join(s.root, 'annotated-genome-validation/proposals', ACCESSION, 'preprocess') });
+  const { dir } = amendedProposal(workArea);
+  const target = join(s.repo, 'Proposals', ACCESSION);
+  cpSync(dir, target, { recursive: true });
+  editJson(join(target, 'manifest.json'), (m) => ({ ...m, ticket: TICKET, ...(staging ? { staging } : {}) }));
+  execFileSync('git', ['-C', s.repo, 'add', '-A']);
+  execFileSync('git', ['-C', s.repo, 'commit', '-q', '-m', 'amend genome']);
+  execFileSync('git', ['-C', s.repo, 'push', '-q']);
+  s.git.fetch();
+  const report = {
+    schemaVersion: 1, accession: ACCESSION, proposalId: ACCESSION, datasetType: 'genome-assembly', proposalTree: s.git.objectId('origin/master', `Proposals/${ACCESSION}`),
+    against: null, workspace: '/ws', tools: {}, findings: [], verdict: 'pass', preprocess: readPreprocessed(workArea).sha256
+  };
+  return { ...s, workArea, ticket: stubTicket({ status: 'verifying', existingComments: [formatReportComment(report)] }) };
+}
+const PRIMARY = 'FungiDB/tfakST-1/genome/chromosome_GenBank_fasta/2024-03-05';
+
+test('prepareDelivery delivers a genome\'s NCBI files to fromProvider and pipeline files to workspace/', async () => {
+  const s = setupPreprocessedGenome();
+  const { dir, record } = await prepare(s);
+  for (const url of Object.values(FETCH_URLS)) assert.ok(existsSync(join(dir, PRIMARY, 'fromProvider', url.split('/').at(-1))), url);
+  assert.ok(existsSync(join(dir, PRIMARY, 'workspace/commands.md')));
+  assert.ok(existsSync(join(dir, PRIMARY, 'workspace/genome-build.json')));
+  const listed = record.workspace.map((f) => f.path);
+  assert.ok(listed.includes(join(PRIMARY, 'workspace/commands.md')));
+  assert.ok(listed.includes(join(PRIMARY, 'workspace/genome-build.json')));
+  assert.equal(record.schemaVersion, 2);
+});
+
+test('prepareDelivery refuses an edited workspace file before pulling staging', async () => {
+  const s = setupPreprocessedGenome({ staging: [{ path: 'notes.txt' }] });
+  mkdirSync(join(s.hosts, 'dataStaging', ACCESSION), { recursive: true });
+  writeFileSync(join(s.hosts, 'dataStaging', ACCESSION, 'notes.txt'), 'notes');
+  const { dir } = await prepare(s);
+  writeFileSync(join(dir, PRIMARY, 'workspace/ids.tsv'), 'edited\n');
+  await assert.rejects(prepare(s), /ids\.tsv was edited or added by hand/);
+  assert.equal(existsSync(`${dir}.staging`), false);
+});
+
 /** bulk-rnaseq plus a preprocessedFiles hook; calls records each location it was asked about. */
 function withHook(result) {
   const calls = [];
@@ -371,4 +415,31 @@ test('a type without preprocessedFiles writes no provenance key', async () => {
   const { record } = await prepare(s);
   assert.equal(Object.hasOwn(record, 'provenance'), false);
   assert.equal(JSON.parse(readFileSync(join(s.typeDir, 'delivery/PRJNA000002/delivery.json'), 'utf-8')).provenance, undefined);
+});
+
+test('prepareDelivery returns the workspace files it wrote and removed; the summary lists the removed ones', async () => {
+  const s = setup();
+  mkdirSync(workArea(s), { recursive: true });
+  const WS = join(FINAL, '../workspace');
+  const first = withHook(() => ({ files: [], problems: [], workspace: [{ path: 'a.txt', text: 'v1' }, { path: 'b.txt', text: 'v1' }] }));
+  const one = await prepare(s, { loadType: first.loadType });
+  assert.deepEqual(one.written, [join(WS, 'a.txt'), join(WS, 'b.txt')]);
+  assert.deepEqual(one.removed, []);
+  const second = withHook(() => ({ files: [], problems: [], workspace: [{ path: 'a.txt', text: 'v2' }] }));
+  const two = await prepare(s, { loadType: second.loadType });
+  assert.deepEqual(two.written, [join(WS, 'a.txt')]);
+  assert.deepEqual(two.removed, [join(WS, 'b.txt')]);
+  const summary = deliverySummary(two);
+  assert.match(summary, /^Workspace: 1 pipeline file \(1 written this run\)$/m);
+  assert.match(summary, new RegExp(`^Removed from workspace/ this run; remove them on the server too if an earlier rsync copied them:\\n  ${join(WS, 'b.txt').replaceAll('.', '\\.')}$`, 'm'));
+  assert.match(summary, /Any preprocessing of your own goes in each workspace\/, beside the pipeline's files there; then run mark-ready\.js\.$/);
+  assert.ok(summary.includes(two.handoff));
+});
+
+test('the summary names no removed files when none were removed', () => {
+  const summary = deliverySummary({ dir: '/d', record: { settlement: [{ proposed: 'a', abbrev: 'a' }], release: '70', build: '70', files: [1, 2], workspace: [] }, handoff: 'rsync', written: [], removed: [] });
+  assert.equal(summary, [
+    'Organism: a', 'Release:  70 (build 70)', 'Delivery: /d (2 files)', 'Workspace: 0 pipeline files (0 written this run)',
+    '', 'rsync', '', "Any preprocessing of your own goes in each workspace/, beside the pipeline's files there; then run mark-ready.js."
+  ].join('\n'));
 });

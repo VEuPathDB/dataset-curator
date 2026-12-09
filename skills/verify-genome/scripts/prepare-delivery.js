@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { openWorkspace } from './lib/config.js';
 import { createGit } from './lib/git-ops.js';
 import { createTicketClient } from './lib/ticket/index.js';
-import { prepareDelivery } from './lib/delivery-ops.js';
+import { prepareDelivery, deliverySummary } from './lib/delivery-ops.js';
 import { ASK } from './lib/validation-env.js';
 
 const USAGE = 'Usage: node prepare-delivery.js --workspace <root> --against origin/rebuildRR [--settle <proposed>=<abbrev> ...] <proposal>';
@@ -32,14 +32,10 @@ async function main() {
     settle[proposed] = abbrev;
   }
   const config = openWorkspace();
-  const { dir, record, handoff } = await prepareDelivery({
+  const prepared = await prepareDelivery({
     git: createGit(config.repoPath), ticket: createTicketClient(config), workspace: values.workspace, against: values.against, proposalId, settle
   });
-  for (const s of record.settlement) console.log(`Organism: ${s.abbrev}${s.abbrev === s.proposed ? '' : ` (proposed ${s.proposed})`}`);
-  console.log(`Release:  ${record.release} (build ${record.build})`);
-  console.log(`Delivery: ${dir} (${record.files.length} files)`);
-  console.log(`\n${handoff}`);
-  console.log('\nPreprocess in each workspace/, then run mark-ready.js.');
+  console.log(deliverySummary(prepared));
 }
 
 main().catch(err => { console.error(`Error: ${err.message}`); process.exit(1); });

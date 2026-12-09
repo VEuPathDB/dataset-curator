@@ -110,3 +110,66 @@ test('a delivery path given twice, or also rendered as text, is refused', () => 
   assert.throws(() => collect(workArea, () => ({ files: [{ path: 'products.txt', from }] }), { rendered: { 'P/o1/function/p/v/final/products.txt': 'text' } }),
     /products\.txt is delivered twice/);
 });
+
+const LOC2 = { ...LOC, label: 'geneName GenBank', relative: 'P/o1/other/final' };
+const collectTwo = (workArea, first, second) => {
+  const datasetType = { preprocessedFiles: (proposalDir, location, { workArea: w }) => (location === LOC ? first : second)(w) };
+  return collectPreprocessed({ datasetType, proposalDir: '/p', proposalId: 'GCA_1', locations: [LOC, LOC2], workArea });
+};
+
+test('collectPreprocessed maps fromProvider and workspace files', () => {
+  const workArea = area();
+  const from = join(workArea, 'final/products.txt');
+  const real = realpathSync(from);
+  const { fromProvider, workspace } = collectTwo(workArea,
+    () => ({ fromProvider: [{ path: 'a.gz', from }], workspace: [{ path: 'x/build.gff3', from }, { path: 'commands.md', text: 'c' }] }),
+    () => ({ fromProvider: [{ path: 'a.gz', from }] }));
+  assert.deepEqual(fromProvider, { 'a.gz': real });
+  assert.deepEqual(workspace, {
+    'P/o1/function/p/v/workspace/x/build.gff3': { from: real },
+    'P/o1/function/p/v/workspace/commands.md': { text: 'c' }
+  });
+});
+
+test('a type that returns no fromProvider or workspace gets empty maps', () => {
+  const workArea = area();
+  const { fromProvider, workspace } = collect(workArea, () => ({ files: [] }));
+  assert.deepEqual(fromProvider, {});
+  assert.deepEqual(workspace, {});
+});
+
+test('a fromProvider path given with two different sources is refused', () => {
+  const workArea = area();
+  writeFileSync(join(workArea, 'final/other.txt'), 'o');
+  assert.throws(() => collectTwo(workArea,
+    (w) => ({ fromProvider: [{ path: 'a.gz', from: join(w, 'final/products.txt') }] }),
+    (w) => ({ fromProvider: [{ path: 'a.gz', from: join(w, 'final/other.txt') }] })),
+  /geneName GenBank: a\.gz: a\.gz is given two different sources/);
+});
+
+test('bad workspace and fromProvider paths and sources are refused', () => {
+  const workArea = area();
+  const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+  writeFileSync(join(outside, 'x.txt'), 'x');
+  const good = join(workArea, 'final/products.txt');
+  const cases = [
+    [{ path: '../x', from: good }, /productNames GenBank: \.\.\/x is not a relative path inside the delivery directory/],
+    [{ path: '/abs.txt', from: good }, /productNames GenBank: \/abs\.txt is not a relative path inside the delivery directory/],
+    [{ path: 'x.txt', from: join(outside, 'x.txt') }, /productNames GenBank: x\.txt: .* is outside the work area/],
+    [{ path: 'dir', from: join(workArea, 'final') }, /productNames GenBank: dir: .* is not a regular file/]
+  ];
+  for (const key of ['fromProvider', 'workspace']) {
+    for (const [file, message] of cases) {
+      assert.throws(() => collect(workArea, () => ({ [key]: [file] })), message, `${key} ${file.path}`);
+    }
+  }
+  assert.throws(() => collect(workArea, () => ({ workspace: [{ path: 'y.txt' }] })), /productNames GenBank: y\.txt: needs `from` or `text`/);
+  assert.throws(() => collect(workArea, () => ({ fromProvider: [{ path: 'y.txt' }] })), /productNames GenBank: y\.txt: `from` must be an absolute path/);
+});
+
+test('a workspace path given twice in one location is refused', () => {
+  const workArea = area();
+  const from = join(workArea, 'final/products.txt');
+  assert.throws(() => collect(workArea, () => ({ workspace: [{ path: 'b.gff3', from }, { path: 'b.gff3', text: 't' }] })),
+    /productNames GenBank: b\.gff3: P\/o1\/function\/p\/v\/workspace\/b\.gff3 is delivered twice/);
+});

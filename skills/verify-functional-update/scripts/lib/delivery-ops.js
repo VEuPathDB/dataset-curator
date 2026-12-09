@@ -63,8 +63,9 @@ function pullStaging({ remote, staging, proposalId, path, listed, dest }) {
  * runs before staging is pulled into delivery/<proposalId>.staging, and every
  * check before the delivery is written. remoteOf(host) gives createRemote options.
  * loadType is for tests; a type with preprocessedFiles also delivers files from
- * <type>-validation/proposals/<id>/preprocess/, recording their provenance.
- * Returns { dir, record, handoff }.
+ * <type>-validation/proposals/<id>/preprocess/ into final/, fromProvider/ and
+ * workspace/, recording their provenance.
+ * Returns { dir, record, handoff, written, removed }, the last two the workspace/ files this run wrote and removed.
  */
 export async function prepareDelivery({ git, ticket, workspace, against, proposalId, settle = {}, remoteOf = (host) => ({ host }), loadType = loadDatasetType }) {
   if (!AGAINST.test(against ?? '')) throw new Error(`--against must be origin/rebuild<RR>; got "${against}"`);
@@ -99,7 +100,6 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
     return await withSettledProposal(exported, manifest, settled, async (d, m) => {
       const locations = entryDeliveries(m, entries, { classOf, constants: constantsOf(d), datasetType });
       const finals = locations.map((l) => l.relative);
-      assertDeliverable({ dir, finals });
       const parts = datasetType.corpus
         ? locations.map((l) => ({ abbrev: l.organism, project: projectOf(m, l.organism), datasetName: l.datasetName }))
         : [];
@@ -119,6 +119,9 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
         ? collectPreprocessed({ datasetType, proposalDir: d, proposalId, locations, workArea: workAreaOf(typeDir, proposalId), rendered: files, report })
         : null;
       const sources = pre?.sources ?? {};
+      const provided = pre?.fromProvider ?? {};
+      const worked = pre?.workspace ?? {};
+      assertDeliverable({ dir, finals, workspace: worked });
       const missing = deliveryProblems(locations, files, sources);
       if (missing.length) throw new Error(`${proposalId}: the delivery lacks what its dataset entries load:\n  - ${missing.join('\n  - ')}`);
       const listed = manifest.staging ?? [];
@@ -137,11 +140,27 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
         ...(pre ? { provenance: pre.provenance } : {}),
         ...(report?.preprocess ? { preprocess: report.preprocess } : {})
       };
-      const written = writeDeliveryTree({ dir, finals, files, sources, proposalDir: exported, proposalId, stagingDir: stagingSummary ? stagingDir : null, record });
+      const tree = writeDeliveryTree({ dir, finals, files, sources, provided, workspace: worked, proposalDir: exported, proposalId, stagingDir: stagingSummary ? stagingDir : null, record });
       rmSync(stagingDir, { recursive: true, force: true });
-      return { dir, record: written, handoff: record.handoff };
+      return { dir, record: tree.record, handoff: record.handoff, written: tree.written, removed: tree.removed };
     });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/** What prepare-delivery prints from prepareDelivery's result. */
+export function deliverySummary({ dir, record, handoff, written, removed }) {
+  const count = record.workspace.length;
+  return [
+    ...record.settlement.map((s) => `Organism: ${s.abbrev}${s.abbrev === s.proposed ? '' : ` (proposed ${s.proposed})`}`),
+    `Release:  ${record.release} (build ${record.build})`,
+    `Delivery: ${dir} (${record.files.length} files)`,
+    `Workspace: ${count} pipeline file${count === 1 ? '' : 's'} (${written.length} written this run)`,
+    ...(removed.length ? ['Removed from workspace/ this run; remove them on the server too if an earlier rsync copied them:', ...removed.map((p) => `  ${p}`)] : []),
+    '',
+    handoff,
+    '',
+    "Any preprocessing of your own goes in each workspace/, beside the pipeline's files there; then run mark-ready.js."
+  ].join('\n');
 }

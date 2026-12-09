@@ -85,6 +85,20 @@ it does not write `recipe.json`. Show the user every finding, then copy
 `suggestedRecipe` into `<work>/recipe.json` (unchanged, unless the user changes
 it).
 
+When fetch found NCBI's protein FASTA, the suggested recipe includes
+`addTranslations`, which sets each protein-coding transcript's `translation`
+from it (matched by CDS `protein_id`, else by input transcript ID); without
+the protein file ISF computes translations. Its findings, group `proteins`:
+`unmatchedProtein` (error: a transcript's protein is missing from the file),
+`unclaimedProtein` (warning: a protein no transcript claims) and
+`sharedProteinId` (warning: one protein ID on several transcripts).
+
+A `proteinFileUnknown` survey warning (and the same build warning) means
+`fetch.json` predates the protein file, so none was looked for: run fetch
+again. When a protein file was fetched but `recipe.json` has no
+`addTranslations`, build warns that ISF will compute the translations; tell
+the user, who decides whether to add it.
+
 **ID prompt 1.** Ask the user: do any sequence, gene, transcript or protein IDs
 need changing before the trial? `ids.default.tsv` appears after the first build
 and shows the default IDs, so the first build is how the user sees them. A
@@ -232,6 +246,18 @@ sha256s; prepare-delivery refuses a work area that changed since.
 prepare-delivery copies each entry's files from the work area into `final/`:
 the partition's `genome.fasta` (and `chromosomeMap.txt` for a chromosome
 primary), `genome.gff` and `transcriptInfoAndIds`, and each functional file.
+`fromProvider/` takes the NCBI files from `fetch/` (GFF, FASTA, assembly
+report, and the protein FASTA when fetched). The primary sequence entry's
+`workspace/` takes the genome-wide pipeline files (`fetch.json`, `recipe.json`,
+`normalized.gff3`, `build.json`, `genome-build.json`, `trial.json`, and
+`survey.json` when present; the ids and partitions files under their own names
+when `recipe.json` sets them) and `commands.md`; each features entry's
+`workspace/` its partition's build GFF3; each functional entry's `workspace/` a
+`commands.md`. Your own preprocessing can sit beside them.
+A re-run replaces or removes only these, and refuses if one was edited by hand
+(rename it or move it out of `workspace/`, then re-run). It lists the ones it
+removed: one may remain on the server after an earlier rsync, so remove it
+there too.
 `delivery.json` records the pipeline records' sha256s, the template database
 name (`database`), the template image digest (`templateImage`), the release and
 the generator version.

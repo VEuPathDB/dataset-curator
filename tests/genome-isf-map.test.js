@@ -14,7 +14,7 @@ test('readIsfMap reads features, their qualifiers and the feature-level ignore',
   const map = readIsfMap(MINI_MAP_XML);
   assert.equal(map.preprocessor, EXPECTED_PREPROCESSOR);
   assert.deepEqual([...map.features.keys()], ['coding_gene', 'mRNA', 'tRNA_gene', 'tRNA', 'snRNA_gene', 'snRNA', 'exon', 'three_prime_utr', 'five_prime_UTR']);
-  assert.deepEqual([...map.features.get('mRNA').qualifiers], ['ID', 'gbkey', 'pseudo']);
+  assert.deepEqual([...map.features.get('mRNA').qualifiers], ['ID', 'translation', 'gbkey', 'pseudo']);
   assert.equal(map.features.get('coding_gene').ignore, false);
   assert.equal(map.features.get('three_prime_utr').ignore, true);
   assert.deepEqual([...map.features.get('five_prime_UTR').qualifiers], []);

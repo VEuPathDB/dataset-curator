@@ -2,12 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { assemblyDirUrl, runFetch, verifyFetch } from '../shared/scripts/genome/commands/fetch.js';
+import { inputsOf } from '../shared/scripts/genome/commands/inputs.js';
 import { PipelineError, sha256 } from '../shared/scripts/genome/workdir.js';
-import { FIXED_NOW, fetchedWorkDir, stubNcbi, tempDir, TINY_ACCESSION, TINY_ASSEMBLY, TINY_GFF, TINY_REPORT, tinyFiles } from './genome-helpers.js';
+import { dropProteinKey, FIXED_NOW, fetchedWorkDir, stubNcbi, tempDir, TINY_ACCESSION, TINY_ASSEMBLY, TINY_GFF, TINY_REPORT, tinyFiles } from './genome-helpers.js';
 
 const REPORT = `${TINY_ASSEMBLY}_assembly_report.txt`;
 const GFF = `${TINY_ASSEMBLY}_genomic.gff.gz`;
+const PROTEIN = `${TINY_ASSEMBLY}_protein.faa.gz`;
+const PROTEIN_BODY = gzipSync('>XP_000001.1 hypothetical protein\nMKV*\n');
+const withProtein = (body = PROTEIN_BODY) => ({ ...tinyFiles(), [PROTEIN]: body });
+const fetchWith = (workDir, files, now = FIXED_NOW) =>
+  runFetch({ workDir, accession: TINY_ACCESSION, fetchBytes: stubNcbi(TINY_ACCESSION, TINY_ASSEMBLY, files).fetchBytes, now });
 
 test('assemblyDirUrl splits the accession digits the way NCBI FTP does', () => {
   assert.equal(assemblyDirUrl('GCA_000091225.2'), 'https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/091/225/');
@@ -59,7 +66,7 @@ test('fetch downloads the GFF, FASTA and report and records each sha256', async 
   assert.equal(record.accession, TINY_ACCESSION);
   assert.equal(record.assembly, TINY_ASSEMBLY);
   assert.equal(record.fetchedAt, FIXED_NOW());
-  assert.deepEqual(Object.keys(record.files), ['gff', 'fasta', 'report']);
+  assert.deepEqual(Object.keys(record.files), ['gff', 'fasta', 'report', 'protein']);
   assert.equal(record.files.gff.url, `${assemblyDirUrl(TINY_ACCESSION)}${TINY_ASSEMBLY}/${GFF}`);
   assert.equal(record.files.report.sha256, sha256(TINY_REPORT));
   assert.equal(readFileSync(join(workDir, 'fetch', REPORT), 'utf-8'), TINY_REPORT);
@@ -114,4 +121,61 @@ test('verifyFetch refuses a hand-edited fetch.json missing a file role, naming t
     && e.problem === 'is incomplete: no files.gff name and sha256, files.fasta name and sha256' && /delete fetch\/fetch\.json and run fetch again/.test(e.next));
   writeFileSync(path, '[]');
   assert.throws(() => verifyFetch(workDir, 'build'), /fetch\.json: is incomplete: no accession, files\.gff/);
+});
+
+test('fetch downloads protein.faa.gz when NCBI has it and records it', async () => {
+  const workDir = tempDir('fetch-');
+  const record = await fetchWith(workDir, withProtein());
+  assert.equal(record.files.protein.name, PROTEIN);
+  assert.equal(record.files.protein.sha256, sha256(PROTEIN_BODY));
+  assert.deepEqual(readFileSync(join(workDir, 'fetch', PROTEIN)), PROTEIN_BODY);
+  const { paths, proteinUnknown } = verifyFetch(workDir, 'survey');
+  assert.equal(paths.protein, join(workDir, 'fetch', PROTEIN));
+  assert.equal(proteinUnknown, false);
+});
+
+test('an assembly without protein.faa.gz records protein as null and fetch succeeds', async () => {
+  const workDir = tempDir('fetch-');
+  const record = await fetchWith(workDir, tinyFiles());
+  assert.equal(record.files.protein, null);
+  assert.equal(JSON.parse(readFileSync(join(workDir, 'fetch/fetch.json'), 'utf-8')).files.protein, null);
+  const { paths, proteinUnknown } = verifyFetch(workDir, 'survey');
+  assert.equal(paths.protein, null);
+  assert.equal(proteinUnknown, false);
+});
+
+test('a protein file that is empty or not gzip is refused', async () => {
+  const workDir = tempDir('fetch-');
+  await assert.rejects(fetchWith(workDir, withProtein(Buffer.from('<html>error page</html>'))),
+    (e) => e instanceof PipelineError && e.file.endsWith(PROTEIN) && /empty or not a gzip file/.test(e.problem));
+  await assert.rejects(fetchWith(workDir, withProtein(Buffer.alloc(0))), /empty or not a gzip file/);
+  assert.equal(existsSync(join(workDir, 'fetch', PROTEIN)), false);
+});
+
+test('a re-run on a fetch.json without a protein key adds it, keeping fetchedAt and the other files', async () => {
+  const workDir = await fetchedWorkDir();
+  const old = dropProteinKey(workDir);
+  const record = await fetchWith(workDir, withProtein(), () => 'later');
+  assert.equal(record.fetchedAt, FIXED_NOW());
+  assert.deepEqual(record.files, { ...old.files, protein: { name: PROTEIN, url: `${assemblyDirUrl(TINY_ACCESSION)}${TINY_ASSEMBLY}/${PROTEIN}`, sha256: sha256(PROTEIN_BODY) } });
+  assert.deepEqual(JSON.parse(readFileSync(join(workDir, 'fetch/fetch.json'), 'utf-8')), record);
+});
+
+test('a protein file that appears after fetch recorded none is drift', async () => {
+  const workDir = await fetchedWorkDir();
+  await assert.rejects(fetchWith(workDir, withProtein()),
+    (e) => e instanceof PipelineError && e.file === PROTEIN && /changed since .* \(sha256 none → [0-9a-f]{64}\)/.test(e.problem));
+});
+
+test('verifyFetch on a fetch.json without a protein key gives no protein path and proteinUnknown', async () => {
+  const workDir = await fetchedWorkDir();
+  dropProteinKey(workDir);
+  const { paths, proteinUnknown } = verifyFetch(workDir, 'survey');
+  assert.equal(paths.protein, null);
+  assert.equal(proteinUnknown, true);
+});
+
+test('inputsOf leaves out a null protein', () => {
+  const gff = { name: GFF, url: 'u', sha256: 'abc' };
+  assert.deepEqual(inputsOf({ files: { gff, protein: null } }), { gff: { name: GFF, sha256: 'abc' } });
 });

@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { runBuild } from '../shared/scripts/genome/commands/build.js';
 import { MAP_PATH } from '../shared/scripts/genome/preprocess-gff3.js';
 import { SCHEMA_VERSION } from '../shared/scripts/genome/record.js';
 import { TRANSFORMS } from '../shared/scripts/genome/transforms/index.js';
 import { PipelineError, sha256 } from '../shared/scripts/genome/workdir.js';
 import {
-  CM, FIXED_NOW, gffLine, KZ, reportText, surveyedWorkDir, TINY_COLLIDING_GFF, TINY_FASTA, TINY_GFF, TINY_IDS_DEFAULT, TINY_NORMALIZED, TINY_RECIPE, writeRecipe
+  CM, dropProteinKey, FIXED_NOW, gffLine, KZ, reportText, surveyedWorkDir, TINY_COLLIDING_GFF, TINY_FASTA, TINY_GFF, TINY_IDS_DEFAULT, TINY_NORMALIZED,
+  TINY_PROTEINS, TINY_RECIPE, writeRecipe
 } from './genome-helpers.js';
 
 const read = (workDir, path) => readFileSync(join(workDir, path), 'utf-8');
@@ -294,6 +296,20 @@ test('an input GFF with duplicate IDs is refused', async () => {
   await assert.rejects(runBuild({ workDir, apiCommonData }), (e) => isBuildError(e) && /IDs used by several features: gene-TST_0010/.test(e.problem));
 });
 
+test('a protein FASTA with repeated IDs stops the build naming them', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir();
+  writeRecipe(workDir);
+  const name = 'proteins.faa.gz';
+  const bytes = gzipSync('>P1\nMA\n>P2\nMK\n>P1\nMV\n');
+  writeFileSync(join(workDir, 'fetch', name), bytes);
+  const fetchRecord = JSON.parse(read(workDir, 'fetch/fetch.json'));
+  writeFileSync(join(workDir, 'fetch/fetch.json'), JSON.stringify({ ...fetchRecord, files: { ...fetchRecord.files, protein: { name, url: 'u', sha256: sha256(bytes) } } }));
+  const survey = JSON.parse(read(workDir, 'survey.json'));
+  writeFileSync(join(workDir, 'survey.json'), JSON.stringify({ ...survey, inputs: { ...survey.inputs, protein: { name, sha256: sha256(bytes) } } }));
+  await assert.rejects(runBuild({ workDir, apiCommonData }),
+    (e) => isBuildError(e) && e.file === join(workDir, 'fetch', name) && /duplicate protein IDs: P1/.test(e.problem));
+});
+
 test('a partitions.tsv named in the recipe is applied and recorded', async () => {
   const { workDir, apiCommonData } = await surveyedWorkDir();
   writeFileSync(join(workDir, 'partitions.tsv'), `sequence\trole\tsoTerm\torganelle\n${KZ}\tsecondary\tcontig\t\n`);
@@ -302,4 +318,63 @@ test('a partitions.tsv named in the recipe is applied and recorded', async () =>
   assert.deepEqual(record.partitions.map((p) => p.dir), ['final/primary_chromosome', 'final/secondary_contig']);
   assert.equal(record.partitionsTsv.file, 'partitions.tsv');
   assert.equal(existsSync(join(workDir, 'build/secondary_contig/genome.gff3')), true);
+});
+
+const TRANSLATING_RECIPE = {
+  ...TINY_RECIPE,
+  transforms: [...TINY_RECIPE.transforms.slice(0, -1), { name: 'addTranslations' }, TINY_RECIPE.transforms.at(-1)]
+};
+const UNUSED_PROTEINS = 'a protein file was fetched but the recipe does not add translations; ISF will compute them';
+
+test('build with addTranslations writes translation= on transcript rows of build/<partition>/genome.gff3 and records via in build.json transforms', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir({ protein: TINY_PROTEINS });
+  writeRecipe(workDir, TRANSLATING_RECIPE);
+  const record = await runBuild({ workDir, apiCommonData, now: FIXED_NOW });
+  assert.deepEqual(record.transforms.find((t) => t.name === 'addTranslations'),
+    { name: 'addTranslations', changes: 3, sample: ['TST_0010_mRNA', 'TST_0020_mRNA', 'TST_0040_mRNA'], via: { proteinId: 3, transcriptId: 0 } });
+  const translations = (path) => read(workDir, path).split('\n').filter((l) => /\ttranslation=|;translation=/.test(l)).map((l) => l.split('\t')[2]);
+  assert.deepEqual(translations('build/primary_chromosome/genome.gff3'), ['mRNA', 'mRNA']);
+  assert.match(read(workDir, 'build/primary_chromosome/genome.gff3'), /\tmRNA\t.*ID=TST_0020_mRNA;.*translation=MBBB\*/);
+  assert.deepEqual(translations('build/secondary_supercontig/genome.gff3'), ['mRNA']);
+  assert.equal(record.inputs.protein.name.endsWith('_protein.faa.gz'), true);
+  assert.deepEqual(record.warnings, []);
+});
+
+test('build stops on an unmatchedProtein error', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir({ protein: TINY_PROTEINS.replace('>PRT4.1\nMCCC\n', '') });
+  writeRecipe(workDir, TRANSLATING_RECIPE);
+  await assert.rejects(runBuild({ workDir, apiCommonData }), (e) =>
+    isBuildError(e) && /the result still has errors:\n.*error proteins\/unmatchedProtein \(1\).*\[TST_0040_mRNA\]/.test(e.problem));
+  assert.equal(existsSync(join(workDir, 'build')), false);
+});
+
+test('build warns when a protein file was fetched but recipe.json has no addTranslations', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir({ protein: TINY_PROTEINS });
+  writeRecipe(workDir);
+  const record = await runBuild({ workDir, apiCommonData, now: FIXED_NOW });
+  assert.deepEqual(record.warnings, [UNUSED_PROTEINS]);
+  assert.deepEqual(JSON.parse(read(workDir, 'build/build.json')).warnings, [UNUSED_PROTEINS]);
+});
+
+test('build on a fetch.json that predates the protein file warns to run fetch again', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir();
+  dropProteinKey(workDir);
+  writeRecipe(workDir);
+  const record = await runBuild({ workDir, apiCommonData, now: FIXED_NOW });
+  assert.deepEqual(record.warnings, ['fetch.json predates the protein file, so none was looked for; next: run fetch again to look for a protein file']);
+});
+
+test('build with addTranslations on a fetch.json that predates the protein file says to run fetch again', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir();
+  dropProteinKey(workDir);
+  writeRecipe(workDir, TRANSLATING_RECIPE);
+  await assert.rejects(runBuild({ workDir, apiCommonData }), (e) =>
+    isBuildError(e) && e.file === join(workDir, 'recipe.json') && /addTranslations/.test(e.problem) && e.next === 'run fetch again to look for a protein file');
+});
+
+test('build with addTranslations when fetch found no protein file says to remove it', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir();
+  writeRecipe(workDir, TRANSLATING_RECIPE);
+  await assert.rejects(runBuild({ workDir, apiCommonData }), (e) =>
+    isBuildError(e) && e.file === join(workDir, 'recipe.json') && /addTranslations/.test(e.problem) && e.next === 'remove addTranslations from recipe.json');
 });

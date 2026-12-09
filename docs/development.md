@@ -280,7 +280,7 @@ must be preserved when adding `sharedFiles` entries.
 | `lib/released-organisms.js` | Released-site Genome Info and Stats query and the taxon or curator-pick match, with chromosome count |
 | `lib/organism-constants.js` | Checks and inserts the organism-file constants a type needs at load (DNA-seq `ploidy`) |
 | `render-proposal.js` | CLI over the dataset-type modules |
-| `prepare-delivery.js` | Preprocessing: writes `<root>/<type>-validation/delivery/<PROPOSAL>/` (`final/`, `fromProvider/`, per-organism `workspace/`) and the STF corpus files; `mark-ready.js --workspace <root>` reads its record |
+| `prepare-delivery.js` | Preprocessing: writes `<root>/<type>-validation/delivery/<PROPOSAL>/` (`final/`, `fromProvider/` with the provider's original files, per-organism `workspace/` with the pipeline's files and `commands.md`) and the STF corpus files; a re-run replaces or removes only the pipeline's own `workspace/` files, refusing before the staging pull if one was edited (a removed one may remain on the server after an earlier rsync); `mark-ready.js --workspace <root>` reads its record |
 | lifecycle CLIs | `start-`, `write-`, `publish-proposal.js` (Phase 1); `list-proposals.js`, `load-proposal.js` (Phase 2) |
 | functional-update CLIs | `check-functional-entries.js`, `stage-file.js` (Phase 1); `functional-update.js fetch\|columns\|convert` (verify) |
 
@@ -529,11 +529,13 @@ conversion. Each module is listed in `sharedFiles` for the skills that reach it.
 `survey` writes `survey.json` with raw findings and a preview of its
 `suggestedRecipe`; the curator copies that into `recipe.json`. The preview's
 findings are taken before the suggested `stripAttributes`, so they still list
-the attributes that recipe strips. `build` writes `ids.default.tsv`, `build/`
-and `build/build.json`; `finalize` writes `final/<partition>/` and
-`genome-build.json`. `ids.tsv` lines always name an input ID as NCBI wrote it
-(the `old` column of `ids.default.tsv`) and apply in the ID pass, before the
-transforms; IDs a transform creates follow from them.
+the attributes that recipe strips. `addTranslations` reads `protein_id` and
+the final transcripts, so it comes after every structural transform and before
+`stripAttributes`; any other order is refused. `build` writes
+`ids.default.tsv`, `build/` and `build/build.json`; `finalize` writes
+`final/<partition>/` and `genome-build.json`. `ids.tsv` lines always name an
+input ID as NCBI wrote it (the `old` column of `ids.default.tsv`) and apply in
+the ID pass, before the transforms; IDs a transform creates follow from them.
 
 Each command checks its predecessor's checksums and refuses stale input:
 `finalize` refuses when `recipe.json`, `ids.tsv`, `partitions.tsv` or any

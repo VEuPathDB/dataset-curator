@@ -17,6 +17,7 @@ Cut of ApiCommonData Load/lib/xml/isf/genemRNAExonCDS2Gus.xml for unit tests.
   </feature>
   <feature name="mRNA" so="mRNA">
     <qualifier name="ID" column="source_id"/>
+    <qualifier name="translation" handler="api" method="setProvidedTranslation"/>
     <qualifier name="gbkey" ignore="true"/>
     <qualifier name="pseudo" handler="api" method="setPseudo"/>
   </feature>

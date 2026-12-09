@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { readFastaIndex, writeFastaSubset } from '../shared/scripts/genome/fasta.js';
+import { readFastaIndex, readFastaSequences, writeFastaSubset } from '../shared/scripts/genome/fasta.js';
 import { ECUN_FASTA, tempDir } from './genome-helpers.js';
 
 const FASTA = '>chr1 first\nACGTACGTAC\nACGT\n>chr2 second\nAAAA\n>chr3\nCC\n';
@@ -53,6 +53,20 @@ test('an unopenable destination rejects', async () => {
   const dir = tempDir('fasta-');
   writeFileSync(join(dir, 'a.fna'), FASTA);
   await assert.rejects(writeFastaSubset(join(dir, 'a.fna'), join(dir, 'no-such-dir', 'out.fna'), new Set(['chr1'])), { code: 'ENOENT' });
+});
+
+test('readFastaSequences keys by the first header word and joins wrapped lines', async () => {
+  const path = join(tempDir('fasta-'), 'p.faa.gz');
+  writeFileSync(path, gzipSync('>P1 first protein\nMKV LA\nGG\n>P2\nMA\nST*\n'));
+  const { sequences, duplicates } = await readFastaSequences(path);
+  assert.deepEqual([...sequences], [['P1', 'MKVLAGG'], ['P2', 'MAST*']]);
+  assert.deepEqual(duplicates, []);
+});
+
+test('readFastaSequences reports repeated IDs', async () => {
+  const path = join(tempDir('fasta-'), 'dup.faa');
+  writeFileSync(path, '>P1\nMA\n>P2\nMK\n>P1 again\nMV\n>P1\nML\n');
+  assert.deepEqual((await readFastaSequences(path)).duplicates, ['P1']);
 });
 
 test('a subset of every sequence copies the FASTA byte for byte', async () => {

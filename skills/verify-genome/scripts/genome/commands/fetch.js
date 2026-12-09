@@ -6,7 +6,8 @@ export const NCBI_FTP = 'https://ftp.ncbi.nlm.nih.gov/genomes/all';
 const ACCESSION = /^(GC[AF])_(\d{3})(\d{3})(\d{3})\.\d+$/;
 const SAFE_NAME = /^[\w.-]+$/;
 const RETRY = 'retry fetch; check the network and NCBI status';
-const FILES = { gff: '_genomic.gff.gz', fasta: '_genomic.fna.gz', report: '_assembly_report.txt' };
+const FILES = { gff: '_genomic.gff.gz', fasta: '_genomic.fna.gz', report: '_assembly_report.txt', protein: '_protein.faa.gz' };
+const OPTIONAL = new Set(['protein']);
 
 export function assemblyDirUrl(accession) {
   const m = accession.match(ACCESSION);
@@ -43,7 +44,7 @@ async function assemblyDir(accession, dirUrl, fetchBytes) {
 
 const isGzip = (body) => body.length >= 2 && body[0] === 0x1f && body[1] === 0x8b;
 
-/** Downloads into fetch/; a re-run keeps local files and the first record, and refuses drift. */
+/** Downloads into fetch/; a re-run keeps local files and the first record, adds roles it lacks, and refuses drift. */
 export async function runFetch({ workDir, accession, fetchBytes = defaultFetchBytes, now = () => new Date().toISOString() }) {
   const p = workPaths(workDir);
   const previous = existsSync(p.fetchJson) ? readJson(p.fetchJson, 'fetch', 'delete fetch/fetch.json and run fetch again') : null;
@@ -60,12 +61,16 @@ export async function runFetch({ workDir, accession, fetchBytes = defaultFetchBy
     const local = join(p.fetchDir, name);
     const body = await download(fetchBytes, url);
     if (!body && role === 'gff') throw new PipelineError('fetch', url, `${accession} has no annotation GFF`, 'this pipeline needs an annotated assembly; check for an annotated GCF_ (RefSeq) or newer GCA_ version');
-    if (!body) throw new PipelineError('fetch', url, 'is missing on NCBI', 'check the accession');
-    if (suffix.endsWith('.gz') && !isGzip(body)) throw new PipelineError('fetch', url, 'is empty or not a gzip file', RETRY);
-    const digest = sha256(body);
-    const recorded = previous?.files?.[role];
-    if (recorded && recorded.sha256 !== digest) {
-      throw new PipelineError('fetch', name, `NCBI's copy changed since ${previous.fetchedAt} (sha256 ${recorded.sha256} → ${digest})`, 'start a fresh --workDir to build from the new version');
+    if (!body && !OPTIONAL.has(role)) throw new PipelineError('fetch', url, 'is missing on NCBI', 'check the accession');
+    if (body && suffix.endsWith('.gz') && !isGzip(body)) throw new PipelineError('fetch', url, 'is empty or not a gzip file', RETRY);
+    const digest = body ? sha256(body) : null;
+    const recorded = previous?.files?.[role]?.sha256 ?? null;
+    if (Object.hasOwn(previous?.files ?? {}, role) && recorded !== digest) {
+      throw new PipelineError('fetch', name, `NCBI's copy changed since ${previous.fetchedAt} (sha256 ${recorded ?? 'none'} → ${digest ?? 'none'})`, 'start a fresh --workDir to build from the new version');
+    }
+    if (!body) {
+      files[role] = null;
+      continue;
     }
     if (!existsSync(local)) {
       writeFileSync(`${local}.part`, body);
@@ -73,31 +78,35 @@ export async function runFetch({ workDir, accession, fetchBytes = defaultFetchBy
     } else if (sha256File(local) !== digest) throw new PipelineError('fetch', local, 'differs from NCBI\'s copy', `delete ${local} and run fetch again`);
     files[role] = { name, url, sha256: digest };
   }
-  const record = previous ?? { accession, assembly, fetchedAt: now(), files };
+  const record = previous ? { ...previous, files: { ...files, ...previous.files } } : { accession, assembly, fetchedAt: now(), files };
   writeJsonAtomic(p.fetchJson, record);
   return record;
 }
 
 function recordProblems(record) {
   const isFile = (f) => typeof f?.name === 'string' && SAFE_NAME.test(f.name) && typeof f.sha256 === 'string';
+  const isValid = (role, f) => isFile(f) || (OPTIONAL.has(role) && (f ?? null) === null);
   return [
     ...(typeof record?.accession === 'string' ? [] : ['accession']),
-    ...Object.keys(FILES).filter((role) => !isFile(record?.files?.[role])).map((role) => `files.${role} name and sha256`)
+    ...Object.keys(FILES).filter((role) => !isValid(role, record?.files?.[role])).map((role) => `files.${role} name and sha256`)
   ];
 }
 
-/** The fetch record and local paths, after checking every file against its sha256. */
+export const PROTEIN_UNKNOWN = 'fetch.json predates the protein file, so none was looked for; next: run fetch again to look for a protein file';
+
+/** The fetch record and local paths, after checking every file against its sha256. A record older than the protein role gives `proteinUnknown`. */
 export function verifyFetch(workDir, command) {
   const p = workPaths(workDir);
   const record = readJson(p.fetchJson, command, 'run fetch <assemblyAccession> first');
   const problems = recordProblems(record);
   if (problems.length) throw new PipelineError(command, p.fetchJson, `is incomplete: no ${problems.join(', ')}`, 'delete fetch/fetch.json and run fetch again');
-  const paths = {};
+  const paths = { protein: null };
   for (const [role, file] of Object.entries(record.files)) {
+    if (file === null) continue;
     const path = join(p.fetchDir, file.name);
     if (!existsSync(path)) throw new PipelineError(command, path, 'is missing', 'run fetch again');
     if (sha256File(path) !== file.sha256) throw new PipelineError(command, path, 'does not match fetch/fetch.json', 'delete it and run fetch again');
     paths[role] = path;
   }
-  return { record, paths };
+  return { record, paths, proteinUnknown: !Object.hasOwn(record.files, 'protein') };
 }

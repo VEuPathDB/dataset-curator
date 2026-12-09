@@ -151,3 +151,10 @@ export function isfTrees(graph) {
   }
   return { trees, dropped };
 }
+
+/** IDs of the transcripts ISF loads as pseudogenic_transcript. */
+export function isfPseudoTranscriptIds(graph) {
+  const ids = new Set();
+  for (const gene of isfTrees(graph).trees) for (const t of gene.children) if (t.type === 'pseudogenic_transcript') ids.add(t.id);
+  return ids;
+}

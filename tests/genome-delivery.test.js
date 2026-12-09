@@ -8,7 +8,7 @@ import { parseDatasetClass } from '../shared/scripts/lib/dataset-classes.js';
 import { collectPreprocessed } from '../shared/scripts/lib/preprocessed.js';
 import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
 import { fixtures } from './helpers.js';
-import { genomeWorkArea, amendedProposal, editJson, PARTITIONS, SANDBOX } from './genome-work-area.js';
+import { genomeWorkArea, amendedProposal, editJson, FETCH_URLS, PARTITIONS, PROTEIN_URL, SANDBOX } from './genome-work-area.js';
 
 const classes = readFileSync(join(fixtures, 'classes.xml'), 'utf-8');
 const classOf = (className) => parseDatasetClass(classes, className);
@@ -124,4 +124,76 @@ test('two organisms of one proposal deliver each partition under their own paths
   const { sources } = collect({ ...d, locations: [first, second] });
   assert.deepEqual(Object.keys(sources).filter((p) => p.endsWith('/genome.fasta')),
     [`${G}/chromosome_GenBank_fasta/2024-03-05/final/genome.fasta`, 'FungiDB/tfakST-2/genome/chromosome_GenBank_fasta/2024-03-05/final/genome.fasta']);
+});
+
+const PRIMARY = `${G}/chromosome_GenBank_fasta/2024-03-05`;
+const NCBI_NAMES = Object.values(FETCH_URLS).map((url) => url.split('/').at(-1));
+const RERUN_BUILD = /re-run genome-pipeline\.js build, finalize and trial, then validate again/;
+
+test('the genome hook delivers the NCBI files to fromProvider and the pipeline files to the primary sequence workspace', () => {
+  const d = delivering();
+  const { fromProvider, workspace } = collect(d);
+  assert.deepEqual(Object.keys(fromProvider).sort(), [...NCBI_NAMES].sort());
+  for (const name of NCBI_NAMES) assert.equal(fromProvider[name], realpathSync(join(d.workArea, 'fetch', name)));
+  const primary = Object.keys(workspace).filter((p) => p.startsWith(`${PRIMARY}/workspace/`)).map((p) => p.slice(`${PRIMARY}/workspace/`.length));
+  assert.deepEqual(primary.sort(), ['build.json', 'commands.md', 'fetch.json', 'genome-build.json', 'ids.tsv', 'normalized.gff3', 'recipe.json', 'survey.json', 'trial.json']);
+  const at = (rel) => workspace[`${PRIMARY}/workspace/${rel}`];
+  assert.deepEqual(at('fetch.json'), { from: realpathSync(join(d.workArea, 'fetch/fetch.json')) });
+  assert.deepEqual(at('normalized.gff3'), { from: realpathSync(join(d.workArea, 'build/normalized.gff3')) });
+  assert.deepEqual(at('build.json'), { from: realpathSync(join(d.workArea, 'build/build.json')) });
+  assert.deepEqual(at('trial.json'), { from: realpathSync(join(d.workArea, 'trial/trial.json')) });
+  assert.equal(typeof at('commands.md').text, 'string');
+});
+
+test('the genome hook delivers the protein file to fromProvider when fetch found one', () => {
+  const fetched = collect(delivering({ protein: 'fetched' }));
+  assert.equal(Object.keys(fetched.fromProvider).length, 4);
+  assert.ok(Object.hasOwn(fetched.fromProvider, PROTEIN_URL.split('/').at(-1)));
+  assert.ok(PROTEIN_URL.endsWith('_protein.faa.gz'));
+  assert.equal(Object.keys(collect(delivering({ protein: 'none' })).fromProvider).length, 3);
+  const old = delivering({ protein: 'absent' });
+  assert.ok(!Object.hasOwn(JSON.parse(readFileSync(join(old.workArea, 'fetch/fetch.json'), 'utf-8')).files, 'protein'));
+  assert.equal(Object.keys(collect(old).fromProvider).length, 3);
+});
+
+test('each features entry\'s workspace gets its partition\'s build GFF3, and functional entries get commands.md', () => {
+  const d = delivering();
+  const { workspace } = collect(d);
+  assert.deepEqual(workspace[`${G}/chromosome_GenBank_gff3/2024-03-05/workspace/primary_chromosome/genome.gff3`], { from: realpathSync(join(d.workArea, 'build/primary_chromosome/genome.gff3')) });
+  assert.deepEqual(workspace[`${G}/contig_GenBank_gff3/2024-03-05/workspace/secondary_contig/genome.gff3`], { from: realpathSync(join(d.workArea, 'build/secondary_contig/genome.gff3')) });
+  const functional = Object.keys(workspace).filter((p) => !p.startsWith(`${G}/`));
+  assert.deepEqual(functional.sort(), [
+    'FungiDB/tfakST-1/dbxref/ensemblgenomes_gn_from_annotation/2024-04-01/workspace/commands.md',
+    'FungiDB/tfakST-1/dbxref/uniprot_from_annotation/2024-04-01/workspace/commands.md',
+    'FungiDB/tfakST-1/function/GenBank_gene_names/2024-04-01/workspace/commands.md',
+    'FungiDB/tfakST-1/function/GenBank_product_names/2024-04-01/workspace/commands.md'
+  ]);
+  const genomeDirs = new Set(Object.keys(workspace).filter((p) => p.startsWith(`${G}/`)).map((p) => p.split('/workspace/')[0]));
+  assert.deepEqual([...genomeDirs].sort(), [`${G}/chromosome_GenBank_gff3/2024-03-05`, PRIMARY, `${G}/contig_GenBank_gff3/2024-03-05`].sort());
+});
+
+test('an NCBI file changed since fetch is refused, naming it', () => {
+  const d = delivering();
+  const [gffName] = NCBI_NAMES;
+  writeFileSync(join(d.workArea, 'fetch', gffName), 'changed');
+  assert.throws(() => collect(d), (e) => e.message.includes(`fetch/${gffName} does not match fetch/fetch.json; run genome-pipeline.js fetch again`)
+    && e.message.split(`fetch/${gffName} does not match`).length === 2);
+  const missing = delivering({ protein: 'fetched' });
+  const proteinName = PROTEIN_URL.split('/').at(-1);
+  rmSync(join(missing.workArea, 'fetch', proteinName));
+  assert.throws(() => collect(missing), new RegExp(`fetch/${proteinName.replaceAll('.', '\\.')} does not match fetch/fetch\\.json`));
+});
+
+test('an ids file, recipe or normalized GFF3 changed since build is refused', () => {
+  for (const file of ['ids.tsv', 'recipe.json', 'build/normalized.gff3']) {
+    const d = delivering();
+    appendFileSync(join(d.workArea, file), '\n');
+    assert.throws(() => collect(d), (e) => e.message.includes(`${file} differs from the sha256 genome-build.json records for it`) && RERUN_BUILD.test(e.message), file);
+  }
+});
+
+test('a build.json from a later build than genome-build.json is refused', () => {
+  const d = delivering();
+  editJson(join(d.workArea, 'build/build.json'), (r) => ({ ...r, builtAt: '2026-11-06T00:00:00.000Z' }));
+  assert.throws(() => collect(d), (e) => e.message.includes('build/build.json\'s builtAt differs from genome-build.json\'s') && RERUN_BUILD.test(e.message));
 });
