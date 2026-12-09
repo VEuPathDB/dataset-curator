@@ -529,12 +529,13 @@ conversion. Each module is listed in `sharedFiles` for the skills that reach it.
 `survey` writes `survey.json` with raw findings and a preview of its
 `suggestedRecipe`; the curator copies that into `recipe.json`. The preview's
 findings are taken before the suggested `stripAttributes`, so they still list
-the attributes that recipe strips. `addTranslations` reads `protein_id`, so it
-comes before `stripAttributes`; the reverse order is refused. `build` writes `ids.default.tsv`, `build/`
-and `build/build.json`; `finalize` writes `final/<partition>/` and
-`genome-build.json`. `ids.tsv` lines always name an input ID as NCBI wrote it
-(the `old` column of `ids.default.tsv`) and apply in the ID pass, before the
-transforms; IDs a transform creates follow from them.
+the attributes that recipe strips. `addTranslations` reads `protein_id` and
+the final transcripts, so it comes after every structural transform and before
+`stripAttributes`; any other order is refused. `build` writes
+`ids.default.tsv`, `build/` and `build/build.json`; `finalize` writes
+`final/<partition>/` and `genome-build.json`. `ids.tsv` lines always name an
+input ID as NCBI wrote it (the `old` column of `ids.default.tsv`) and apply in
+the ID pass, before the transforms; IDs a transform creates follow from them.
 
 Each command checks its predecessor's checksums and refuses stale input:
 `finalize` refuses when `recipe.json`, `ids.tsv`, `partitions.tsv` or any

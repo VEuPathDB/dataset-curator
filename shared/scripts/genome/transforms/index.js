@@ -31,6 +31,8 @@ export function transformProblems(steps) {
     if (!transform) return [`transforms[${i}]: unknown transform ${step?.name}; known: ${CANONICAL_ORDER.join(', ')}`];
     const problems = transform.argProblems(step.args ?? {});
     if (step.name === 'addTranslations' && firstStrip !== -1 && firstStrip < i) problems.push('must come before stripAttributes, which may remove protein_id');
+    const laterStructural = step.name === 'addTranslations' ? steps.slice(i + 1).map((s) => s?.name).filter((n) => STRUCTURAL_TRANSFORMS.includes(n)) : [];
+    if (laterStructural.length) problems.push(`must come after ${laterStructural.join(', ')}, which may add or change transcripts`);
     return problems.map((p) => `transforms[${i}] ${step.name}: ${p}`);
   });
 }

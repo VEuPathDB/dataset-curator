@@ -363,3 +363,18 @@ test('build on a fetch.json that predates the protein file warns to run fetch ag
   const record = await runBuild({ workDir, apiCommonData, now: FIXED_NOW });
   assert.deepEqual(record.warnings, ['fetch.json predates the protein file, so none was looked for; next: run fetch again to look for a protein file']);
 });
+
+test('build with addTranslations on a fetch.json that predates the protein file says to run fetch again', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir();
+  dropProteinKey(workDir);
+  writeRecipe(workDir, TRANSLATING_RECIPE);
+  await assert.rejects(runBuild({ workDir, apiCommonData }), (e) =>
+    isBuildError(e) && e.file === join(workDir, 'recipe.json') && /addTranslations/.test(e.problem) && e.next === 'run fetch again to look for a protein file');
+});
+
+test('build with addTranslations when fetch found no protein file says to remove it', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir();
+  writeRecipe(workDir, TRANSLATING_RECIPE);
+  await assert.rejects(runBuild({ workDir, apiCommonData }), (e) =>
+    isBuildError(e) && e.file === join(workDir, 'recipe.json') && /addTranslations/.test(e.problem) && e.next === 'remove addTranslations from recipe.json');
+});

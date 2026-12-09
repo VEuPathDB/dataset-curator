@@ -1,9 +1,10 @@
-import { cloneGraph, encode, featureGroups, getAttr, getValues, indexGraph, parentsOf, setRawAttr } from '../gff.js';
+import { cloneGraph, encode, featureGroups, getValues, indexGraph, setRawAttr } from '../gff.js';
 import { levelOf } from '../feature-types.js';
 import { finding } from '../checks.js';
+import { isfPseudoTranscriptIds } from '../isf-map.js';
 
-const NEXT = "check protein.faa against the GFF's protein_id values and transcript IDs; take it up with the provider";
-const isPseudo = (f) => getAttr(f, 'pseudo') === 'true';
+const NEXT = "check protein.faa against the GFF's protein_id values and input transcript IDs; take it up with the provider";
+const hasPseudoKey = (f) => f.attrs.some(([k]) => k === 'pseudo' || k === 'Pseudo');
 
 /**
  * Matches by CDS protein_id for every transcript first, then by input transcript ID one-to-one,
@@ -14,14 +15,12 @@ export function addTranslations(input, args, { proteins, inputIdOf = new Map(), 
   const graph = cloneGraph(input);
   const { childrenOf } = indexGraph(graph);
   const groups = featureGroups(graph);
-  const genes = new Map(groups.filter((g) => levelOf(g.type) === 'gene' && g.id !== null).map((g) => [g.id, g]));
-  const pseudoGene = (id) => { const g = genes.get(id); return !!g && (g.type === 'pseudogene' || g.lines.some(isPseudo)); };
+  const pseudoTranscripts = isfPseudoTranscriptIds(graph);
 
   const candidates = groups.flatMap((t) => {
     if (levelOf(t.type) !== 'transcript' || t.id === null) return [];
     const cds = childrenOf(t.id).filter((f) => f.type === 'CDS');
-    const pseudo = t.type === 'pseudogenic_transcript' || t.lines.some(isPseudo) || cds.some(isPseudo) || t.lines.flatMap(parentsOf).some(pseudoGene);
-    if (!cds.length || pseudo) return [];
+    if (!cds.length || pseudoTranscripts.has(t.id) || cds.some(hasPseudoKey)) return [];
     const proteinIds = [...new Set(cds.flatMap((f) => getValues(f, 'protein_id')))];
     return [{ t, proteinIds, inputId: created.has(t.id) ? null : inputIdOf.get(t.id) ?? t.id, key: null }];
   });
@@ -34,7 +33,7 @@ export function addTranslations(input, args, { proteins, inputIdOf = new Map(), 
   for (const c of candidates.filter((x) => !x.key)) {
     const fallback = c.proteinIds.length <= 1 && c.inputId !== null && proteins.has(c.inputId);
     if (fallback && !claims.has(c.inputId)) take(c, c.inputId, 'transcriptId');
-    else if (fallback || c.proteinIds.length) unmatched.push(c.t.id);
+    else if (fallback || c.proteinIds.length === 1) unmatched.push(c.t.id);
   }
 
   const matched = candidates.filter((c) => c.key);

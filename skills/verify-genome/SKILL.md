@@ -87,11 +87,17 @@ it).
 
 When fetch found NCBI's protein FASTA, the suggested recipe includes
 `addTranslations`, which sets each protein-coding transcript's `translation`
-from it (matched by CDS `protein_id`, else by transcript ID); without it ISF
-computes translations. Its findings, group `proteins`: `unmatchedProtein`
-(error: a transcript's protein is missing from the file), `unclaimedProtein`
-(warning: a protein no transcript claims) and `sharedProteinId` (warning: one
-protein ID on several transcripts).
+from it (matched by CDS `protein_id`, else by input transcript ID); without
+the protein file ISF computes translations. Its findings, group `proteins`:
+`unmatchedProtein` (error: a transcript's protein is missing from the file),
+`unclaimedProtein` (warning: a protein no transcript claims) and
+`sharedProteinId` (warning: one protein ID on several transcripts).
+
+A `proteinFileUnknown` survey warning (and the same build warning) means
+`fetch.json` predates the protein file, so none was looked for: run fetch
+again. When a protein file was fetched but `recipe.json` has no
+`addTranslations`, build warns that ISF will compute the translations; tell
+the user, who decides whether to add it.
 
 **ID prompt 1.** Ask the user: do any sequence, gene, transcript or protein IDs
 need changing before the trial? `ids.default.tsv` appears after the first build

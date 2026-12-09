@@ -134,6 +134,10 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
   const partitionsFile = partitionsPath ? readPartitionsFileWithText(partitionsPath, 'build') : { lines: [], text: null };
   const overrides = partitionsFile.lines;
   const inputs = await loadInputs(fetched, 'build');
+  if (!inputs.proteins && recipe.transforms.some((t) => t.name === 'addTranslations')) {
+    throw new PipelineError('build', p.recipeJson, 'names addTranslations but no protein file was fetched',
+      fetched.proteinUnknown ? 'run fetch again to look for a protein file' : 'remove addTranslations from recipe.json');
+  }
 
   const rawDuplicates = duplicateIds(featureGroups(inputs.graph));
   if (rawDuplicates.length) {
