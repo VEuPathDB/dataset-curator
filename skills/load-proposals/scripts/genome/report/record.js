@@ -4,7 +4,7 @@ import { PipelineError, readJson, sha256File } from '../workdir.js';
 
 /** The genome-report.json contract; bump when its shape changes. */
 export const REPORT_SCHEMA_VERSION = 1;
-const RERUN = 'run report again';
+const RERUN = 'run scripts/genome/genome-pipeline.js report again';
 const REPORT_JSON = 'report/genome-report.json';
 /** Inputs a report may be made without; one that appears later makes the report stale. */
 const OPTIONAL_INPUTS = { functional: 'functional.json', trial: 'trial/trial.json' };

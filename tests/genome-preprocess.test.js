@@ -8,7 +8,7 @@ import { genomeWorkArea, editJson, ACCESSION, FETCH_URLS } from './genome-work-a
 
 const shaOf = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
 const RERUN_TRIAL = 'run scripts/genome/genome-pipeline.js trial again';
-const reportOlderThan = (file) => `report/genome-report.json is older than ${file}; run report again`;
+const reportOlderThan = (file) => `report/genome-report.json is older than ${file}; run scripts/genome/genome-pipeline.js report again`;
 
 test('readPreprocessed reads the five records and the sha256 of the four a delivery depends on', () => {
   const workArea = genomeWorkArea();

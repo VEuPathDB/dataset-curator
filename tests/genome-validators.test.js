@@ -94,7 +94,7 @@ test('records refuses a report older than trial.json', async () => {
   const workArea = genomeWorkArea();
   appendFileSync(join(workArea, 'trial/trial.json'), '\n');
   const findings = await records.run({ workArea, extras: {} });
-  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [['error', 'report/genome-report.json is older than trial/trial.json; run report again']]);
+  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [['error', 'report/genome-report.json is older than trial/trial.json; run scripts/genome/genome-pipeline.js report again']]);
 });
 
 test('records hashes the report and hands its summary to the ticket comment', async () => {

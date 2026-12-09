@@ -148,7 +148,7 @@ test('a report older than an input names the input', async () => {
   const workDir = workArea();
   const record = await runReport({ workDir, now: NOW });
   editJson(join(workDir, 'recipe.json'), (r) => ({ ...r, transforms: [{ name: 'collapseSplitGenes' }] }));
-  assert.deepEqual(reportInputsProblems(record, workDir), ['report/genome-report.json is older than recipe.json; run report again']);
+  assert.deepEqual(reportInputsProblems(record, workDir), ['report/genome-report.json is older than recipe.json; run scripts/genome/genome-pipeline.js report again']);
   rmSync(join(workDir, 'functional.json'));
-  assert.ok(reportInputsProblems(record, workDir).includes('functional.json is gone since report/genome-report.json; run report again'));
+  assert.ok(reportInputsProblems(record, workDir).includes('functional.json is gone since report/genome-report.json; run scripts/genome/genome-pipeline.js report again'));
 });
