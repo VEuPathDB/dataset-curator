@@ -42,13 +42,16 @@ async function providerStage(workDir, build, recipe) {
     ? readPartitionsFile(recordedFile(workDir, build.partitionsTsv.file, build.partitionsTsv.sha256), COMMAND)
     : [];
   const plan = planPartitions({ sequenceIds: inputs.sequenceIds, report: inputs.report, overrides, renames });
+  const ids = { idPolicy: recipe.idPolicy, idsEntries, sequenceIds: inputs.sequenceIds };
+  const strips = recipe.transforms.filter((t) => t.name === 'stripAttributes');
   const inputIdOf = new Map([...renames].map(([old, renamed]) => [renamed, old]));
   const placed = new Map(plan.partitions.flatMap((p) => p.sequences.map((s) => [inputIdOf.get(s.id) ?? s.id, p])));
   const partitionOf = (seqId) => (placed.has(seqId) ? basename(placed.get(seqId).dir) : null);
   const sequences = (await readFastaIndex(fetched.paths.fasta)).map((s) => ({ ...s, soTerm: placed.get(s.id)?.soTerm }));
   return {
     counts: countGenome({ graph: inputs.graph, sequences, partitionOf }),
-    functional: providerFunctionalCounts(inputs.graph, { idPolicy: recipe.idPolicy, idsEntries, sequenceIds: inputs.sequenceIds }),
+    functional: providerFunctionalCounts(inputs.graph, ids),
+    afterStrips: strips.length ? providerFunctionalCounts(inputs.graph, { ...ids, strips }) : null,
     qualifiers: qualifierInventory({ graph: inputs.graph, partitionOf })
   };
 }
@@ -111,7 +114,8 @@ export async function runReport({ workDir, now = () => new Date().toISOString() 
       delivered: compareInput(names, delivered.counts, functionalCompared && functionalDelivered),
       trial: trial === NOT_RUN ? null : compareInput(names, filled(names, trial), null)
     },
-    recipe
+    recipe,
+    afterStrips: provider.afterStrips ?? provider.functional
   });
 
   const record = {
@@ -128,7 +132,7 @@ export async function runReport({ workDir, now = () => new Date().toISOString() 
     },
     partitions: build.partitions.map((part) => ({ name: partitionName(part), role: part.role, soTerm: part.soTerm, organelle: part.organelle ?? null })),
     stages: { provider: providerCounts, delivered: delivered.counts, trial },
-    functional: { provider: provider.functional, delivered: functionalDelivered },
+    functional: { provider: provider.functional, afterStrips: provider.afterStrips, delivered: functionalDelivered },
     qualifiers: { provider: provider.qualifiers, delivered: delivered.qualifiers },
     drops,
     findings

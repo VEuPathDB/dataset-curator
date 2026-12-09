@@ -69,6 +69,21 @@ test('report writes json, md and summary', async () => {
   assert.match(summary, /\| primary_chromosome \| genes \| provider → delivered \| 3 \| 2 \| 1 fewer \|/);
 });
 
+test('a strip of gene on another type does not explain lost gene names', async () => {
+  const record = await runReport({ workDir: workArea({ transforms: [{ name: 'stripAttributes', args: { type: 'lincRNA_gene', keys: ['gene'] } }] }), now: NOW });
+  assert.equal(record.functional.afterStrips.geneName.ids, 2);
+  const lost = record.findings.find((f) => f.message.startsWith('geneName:'));
+  assert.equal(lost.severity, 'warning');
+});
+
+test('lost gene names down to the count after strips are info', async () => {
+  const record = await runReport({ workDir: workArea({ transforms: [{ name: 'stripAttributes', args: { type: 'gene', keys: ['gene'] } }] }), now: NOW });
+  assert.equal(record.functional.afterStrips.geneName.ids, 0);
+  const lost = record.findings.find((f) => f.message.startsWith('geneName:'));
+  assert.equal(lost.severity, 'info');
+  assert.match(lost.message, /stripped by recipe \(gene: gene\) to 0/);
+});
+
 test('trial not run when trial.json is absent', async () => {
   const workDir = workArea();
   rmSync(join(workDir, 'trial', 'trial.json'));

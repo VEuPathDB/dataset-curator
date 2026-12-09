@@ -79,7 +79,7 @@ const partitionRecord = ({ role, soTerm, organelle, sequenceCount, dir, featureC
  */
 export function genomeWorkArea({
   at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [],
-  protein = 'none', provider = {}, ids = 'TST_0010\tTST_0010\n', withReport = true, reportFindings = []
+  protein = 'none', provider = {}, ids = 'TST_0010\tTST_0010\n', withReport = true, reportFindings = [], transforms = []
 } = {}) {
   const workArea = at ?? join(tempDir('work-area-'), 'preprocess');
   const write = (rel, text) => {
@@ -97,7 +97,7 @@ export function genomeWorkArea({
   if (protein === 'none') files.protein = null;
   write('fetch/fetch.json', JSON.stringify({ accession: ACCESSION, assembly: 'GCA_000001.1_Tfak', fetchedAt: '2026-11-05T00:00:00.000Z', files }, null, 2));
   write('survey.json', JSON.stringify({ schemaVersion: 1, accession: ACCESSION }, null, 2));
-  const recipeSha = write('recipe.json', JSON.stringify({ schemaVersion: 1, idPolicy: 'none', ids: 'ids.tsv', transforms: [] }, null, 2));
+  const recipeSha = write('recipe.json', JSON.stringify({ schemaVersion: 1, idPolicy: 'none', ids: 'ids.tsv', transforms }, null, 2));
   const idsSha = write('ids.tsv', ids);
   const normalizedSha = write('build/normalized.gff3', PARTITIONS[0].gff3);
   const loaded = {};

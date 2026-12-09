@@ -42,13 +42,13 @@ function functionalTotals(stage) {
   return totals;
 }
 
-function stripCause(datasetClass, transforms) {
+function stripCause(datasetClass, transforms, expected) {
   const classKeys = new Set(DATASETS.filter((d) => d.datasetClass === datasetClass).flatMap((d) => d.keys));
-  const causes = transforms.filter((t) => t.name === 'stripAttributes')
+  const steps = transforms.filter((t) => t.name === 'stripAttributes')
     .map((t) => ({ type: t.args.type, keys: t.args.keys.filter((k) => classKeys.has(k)) }))
     .filter((t) => t.keys.length)
     .map((t) => `${t.type}: ${t.keys.join(', ')}`);
-  return causes.length ? `stripped by recipe (${causes.join('; ')})` : null;
+  return `stripped by recipe${steps.length ? ` (${steps.join('; ')})` : ''} to ${expected}`;
 }
 
 function structuralDrops(stages, from, to, metricsOf, cause) {
@@ -60,33 +60,38 @@ function structuralDrops(stages, from, to, metricsOf, cause) {
   return drops;
 }
 
-function functionalDrops(stages, transforms) {
+/** Only the part of a drop down to the provider count after the recipe's strips is explained by them. */
+function functionalDrops(stages, transforms, afterStrips) {
   return lowered(functionalTotals(stages.provider), functionalTotals(stages.delivered)).map(({ metric, before, after }) => {
-    const stripped = stripCause(metric, transforms);
+    const expected = Math.min(before, afterStrips?.[metric]?.ids ?? before);
+    const explained = before - Math.max(expected, after);
     const unaligned = UNALIGNED_CLASSES.has(metric) && after > 0;
-    const cause = stripped ?? (unaligned ? 'ids not comparable between stages' : null);
-    return { drop: { partition: null, metric, from: 'provider', to: 'delivered', before, after, cause }, flagged: !unaligned, explained: stripped !== null };
+    const causes = [explained > 0 && stripCause(metric, transforms, expected), unaligned && 'ids not comparable between stages'].filter(Boolean);
+    return { drop: { partition: null, metric, from: 'provider', to: 'delivered', before, after, cause: causes.join('; ') || null }, flagged: !unaligned, explained };
   });
 }
 
 function dropFinding({ partition, metric, from, to, before, after, cause }, explained) {
   const label = partition === null ? metric : `${partition} ${metric}`;
+  const lost = before - after;
+  const unexplained = lost - Math.min(explained, lost);
   const message = `${label}: ${before} ${STAGE_PHRASE[from]}, ${after} ${STAGE_PHRASE[to]}${cause ? `; ${cause}` : ''}`;
-  return finding('report', 'drop', explained ? 'info' : 'warning', [label], message, null, before - after);
+  if (!unexplained) return finding('report', 'drop', 'info', [label], message, null, lost);
+  return finding('report', 'drop', 'warning', [label], unexplained < lost ? `${message}; ${unexplained} unexplained` : message, null, unexplained);
 }
 
 /** Counts that fall from one stage to the next; structure per partition, functional ids genome-wide. */
-export function compareStages({ stages, recipe }) {
+export function compareStages({ stages, recipe, afterStrips = null }) {
   const transforms = recipe?.transforms ?? [];
   const present = STRUCTURAL_TRANSFORMS.filter((name) => transforms.some((t) => t.name === name));
   const structuralCause = present.length ? `may be explained by ${present.join(', ')}` : null;
 
   const entries = [
     ...structuralDrops(stages, 'provider', 'delivered', deliveredMetrics, structuralCause)
-      .map((drop) => ({ drop, flagged: true, explained: drop.cause !== null })),
-    ...functionalDrops(stages, transforms),
+      .map((drop) => ({ drop, flagged: true, explained: drop.cause !== null ? Infinity : 0 })),
+    ...functionalDrops(stages, transforms, afterStrips),
     ...(stages.trial ? structuralDrops(stages, 'delivered', 'trial', loadedMetrics, null) : [])
-      .map((drop) => ({ drop, flagged: true, explained: false }))
+      .map((drop) => ({ drop, flagged: true, explained: 0 }))
   ];
   return {
     drops: entries.map((e) => e.drop),

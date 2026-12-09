@@ -33,11 +33,42 @@ test('gene names lost is a warning', () => {
   assert.match(findings[0].message, /geneName: 1200 in the provider GFF, 0 delivered/);
 });
 
-test('stripped qualifier is info with its cause', () => {
+test('a strip that removes nothing from the provider count explains nothing', () => {
   const recipe = { transforms: [{ name: 'stripAttributes', args: { type: 'CDS', keys: ['gene', 'inference'] } }] };
-  const { drops, findings } = compareStages({ stages: stages({ delivered: { functional: { geneName: fn('gene', 0) } } }), recipe });
-  assert.equal(drops[0].cause, 'stripped by recipe (CDS: gene)');
+  const { drops, findings } = compareStages({
+    stages: stages({ delivered: { functional: { geneName: fn('gene', 0) } } }), recipe, afterStrips: { geneName: fn('gene', 1200) }
+  });
+  assert.equal(drops[0].cause, null);
+  assert.equal(findings[0].severity, 'warning');
+  assert.equal(findings[0].count, 1200);
+});
+
+test('a strip of gene on an unrelated type leaves a genome-wide name loss a warning', () => {
+  const recipe = { transforms: [{ name: 'stripAttributes', args: { type: 'lincRNA_gene', keys: ['gene'] } }] };
+  const { drops, findings } = compareStages({
+    stages: stages({ delivered: { functional: { geneName: fn('gene', 0) } } }), recipe, afterStrips: { geneName: fn('gene', 1190) }
+  });
+  assert.equal(drops[0].cause, 'stripped by recipe (lincRNA_gene: gene) to 1190');
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].severity, 'warning');
+  assert.equal(findings[0].count, 1190);
+  assert.match(findings[0].message, /1190 unexplained/);
+});
+
+test('a drop down to the count after strips is info', () => {
+  const recipe = { transforms: [{ name: 'stripAttributes', args: { type: 'gene', keys: ['gene'] } }] };
+  const { drops, findings } = compareStages({
+    stages: stages({ delivered: { functional: { geneName: fn('gene', 0) } } }), recipe, afterStrips: { geneName: fn('gene', 0) }
+  });
+  assert.equal(drops[0].cause, 'stripped by recipe (gene: gene) to 0');
   assert.equal(findings[0].severity, 'info');
+  assert.equal(findings[0].count, 1200);
+});
+
+test('strips without an after-strips count explain nothing', () => {
+  const recipe = { transforms: [{ name: 'stripAttributes', args: { type: 'gene', keys: ['gene'] } }] };
+  const { findings } = compareStages({ stages: stages({ delivered: { functional: { geneName: fn('gene', 0) } } }), recipe });
+  assert.equal(findings[0].severity, 'warning');
 });
 
 test('drop explained by collapseSplitGenes is info', () => {

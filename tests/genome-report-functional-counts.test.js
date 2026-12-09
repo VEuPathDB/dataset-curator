@@ -88,3 +88,15 @@ test('malformed GO and EC values are not counted', () => {
   assert.deepEqual(counts.GeneOntologyAssociations, { ids: 0, rows: 0, level: 'transcript' });
   assert.deepEqual(counts.EnzymeCommissionAssociations, { ids: 0, rows: 0, level: 'protein' });
 });
+
+test('strips are applied before counting', () => {
+  const lines = [
+    gffLine(CM, 'gene', 100, 900, '+', 'ID=G1;gene=abc'),
+    gffLine(CM, 'mRNA', 100, 900, '+', 'ID=G1_mRNA;Parent=G1'),
+    gffLine(CM, 'gene', 1000, 1900, '+', 'ID=G2;gene=def'),
+    gffLine(CM, 'ncRNA', 1000, 1900, '+', 'ID=G2_rna;Parent=G2')
+  ];
+  assert.equal(provider(...lines).geneName.ids, 2);
+  const stripped = providerAs({ strips: [{ name: 'stripAttributes', args: { type: 'gene', keys: ['gene'] } }] }, ...lines);
+  assert.deepEqual(stripped.geneName, { ids: 0, rows: 0, level: 'gene' });
+});

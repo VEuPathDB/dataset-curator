@@ -3,6 +3,7 @@ import { DATASETS, extractDatasets } from '../functional/classes.js';
 import { resolveFeatures } from '../functional/ids.js';
 import { featureGroups, parentsOf } from '../gff.js';
 import { applyIdPolicy } from '../ids.js';
+import { stripAttributes } from '../transforms/strip-attributes.js';
 
 /**
  * A provider gene whose CDS hangs directly off it is not loaded as it stands; the build gives it a transcript.
@@ -36,9 +37,11 @@ const distinctIds = (rows) => new Set(rows.map((row) => row[0])).size;
 /**
  * What functional would write from the provider GFF, measured as functional.json measures it: the build's IDs
  * (policy, then ids.tsv) first, so a name equal to its gene's ID or locus_tag is dropped as the extractor drops it.
+ * `strips` are the recipe's stripAttributes steps, for the count the delivery should have after them.
  */
-export function providerFunctionalCounts(graph, { idPolicy = 'none', idsEntries = [], sequenceIds } = {}) {
-  const renamed = applyIdPolicy(graph, { policy: idPolicy, overrides: idsEntries, ...(sequenceIds && { sequenceIds }) }).graph;
+export function providerFunctionalCounts(graph, { idPolicy = 'none', idsEntries = [], sequenceIds, strips = [] } = {}) {
+  const policy = applyIdPolicy(graph, { policy: idPolicy, overrides: idsEntries, ...(sequenceIds && { sequenceIds }) });
+  const renamed = strips.reduce((g, step) => stripAttributes(g, step.args).graph, policy.graph);
   const resolved = resolveFeatures(renamed);
   const standIns = geneCdsFeatures(renamed, resolved.notLoaded);
   const codingTranscripts = [...resolved.codingTranscripts, ...standIns.filter((f) => f.kind === 'cds').map((f) => f.transcript)];
