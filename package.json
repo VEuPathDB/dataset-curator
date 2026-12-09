@@ -920,6 +920,15 @@
     "scripts/genome/report/compare.js": [
       "verify-genome"
     ],
+    "scripts/genome/report/record.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/report/render.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/commands/report.js": [
+      "verify-genome"
+    ],
     "scripts/sandbox.js": [
       "verify-genome",
       "load-proposals"

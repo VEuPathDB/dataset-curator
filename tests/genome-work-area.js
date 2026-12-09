@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync, readFileSync, cpSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { hostname } from 'node:os';
 import { fixtures } from './helpers.js';
 import { tempDir } from './genome-helpers.js';
@@ -72,8 +73,12 @@ const partitionRecord = ({ role, soTerm, organelle, sequenceCount, dir, featureC
  * A finalized, trialled and functionally extracted work area for GCA_000001.1, at `at` or in a new temp dir.
  * trial overrides fields of trial.json; partitions and functionalDatasets replace the defaults above.
  * protein: 'fetched' writes a protein file, 'none' records files.protein null, 'absent' leaves it out of fetch.json.
+ * provider: { gff, fasta, report } texts for fetch/ in place of placeholders; ids: the text of ids.tsv.
  */
-export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [], protein = 'none' } = {}) {
+export function genomeWorkArea({
+  at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [],
+  protein = 'none', provider = {}, ids = 'TST_0010\tTST_0010\n'
+} = {}) {
   const workArea = at ?? join(tempDir('work-area-'), 'preprocess');
   const write = (rel, text) => {
     mkdirSync(dirname(join(workArea, rel)), { recursive: true });
@@ -82,7 +87,8 @@ export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functi
   };
   const fetched = (role, url) => {
     const name = url.split('/').at(-1);
-    return { name, url, sha256: write(`fetch/${name}`, role) };
+    const text = provider[role] ?? role;
+    return { name, url, sha256: write(`fetch/${name}`, name.endsWith('.gz') && provider[role] ? gzipSync(text) : text) };
   };
   const files = Object.fromEntries(Object.entries(FETCH_URLS).map(([role, url]) => [role, fetched(role, url)]));
   if (protein === 'fetched') files.protein = fetched('protein', PROTEIN_URL);
@@ -90,7 +96,7 @@ export function genomeWorkArea({ at, trial = {}, partitions = PARTITIONS, functi
   write('fetch/fetch.json', JSON.stringify({ accession: ACCESSION, assembly: 'GCA_000001.1_Tfak', fetchedAt: '2026-11-05T00:00:00.000Z', files }, null, 2));
   write('survey.json', JSON.stringify({ schemaVersion: 1, accession: ACCESSION }, null, 2));
   const recipeSha = write('recipe.json', JSON.stringify({ schemaVersion: 1, idPolicy: 'keep', ids: 'ids.tsv', transforms: [] }, null, 2));
-  const idsSha = write('ids.tsv', 'TST_0010\tTST_0010\n');
+  const idsSha = write('ids.tsv', ids);
   const normalizedSha = write('build/normalized.gff3', PARTITIONS[0].gff3);
   const loaded = {};
   const outputs = {};
