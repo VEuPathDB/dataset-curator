@@ -891,6 +891,38 @@ test('trial records counts', async () => {
   assert.deepEqual(counts[ORGANELLE].sequences, { count: 1, totalLength: 4 });
 });
 
+test('post-load checks run over annotated partitions only, and their error findings fail the trial', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker({ selects: { duplicateSourceId: 'release_id\ttable_name\tsource_id\n501\tdots.genefeature\tTST_0010\n' } });
+  const record = await trial(ctx, docker);
+  assert.match(docker.calls.find((c) => c.input?.startsWith('-- trial:noCodingExon')).input, /IN \(501\)/);
+  assert.deepEqual(record.findings.filter((f) => f.severity !== 'info').map((f) => [f.check, f.severity, f.sample]),
+    [['duplicateSourceId', 'error', ['TST_0010']]]);
+  assert.equal(record.result, 'failed');
+});
+
+test('a failing post-load query is a warning and the trial still passes', async () => {
+  const ctx = trialWorkDir();
+  const docker = fakeDocker({ selects: { internalUtr: broken('ERROR:  column afe.coding_start does not exist') } });
+  const record = await trial(ctx, docker);
+  const failed = record.findings.filter((f) => f.check === 'postLoadCheckFailed');
+  assert.deepEqual(failed.map((f) => [f.severity, f.sample]), [['warning', ['internalUtr']]]);
+  assert.match(failed[0].message, /^internalUtr: .*coding_start does not exist/);
+  assert.ok(docker.queries().includes('overlappingGenes'));
+  assert.equal(record.result, 'passed');
+});
+
+test('a failing counts query leaves counts out with an info finding', async () => {
+  const ctx = trialWorkDir();
+  const record = await trial(ctx, fakeDocker({ selects: { counts: broken('ERROR:  relation dots.repeats does not exist') } }));
+  assert.equal('counts' in readRecord(ctx.workDir), false);
+  const unavailable = record.findings.filter((f) => f.check === 'trialCountsUnavailable');
+  assert.deepEqual(unavailable.map((f) => f.severity), ['info']);
+  assert.match(unavailable[0].message, /relation dots\.repeats does not exist/);
+  assert.doesNotMatch(unavailable[0].message, /\n/);
+  assert.equal(record.result, 'passed');
+});
+
 test('a failed PRINT rerun drops the recorded output until the copy succeeds again', async () => {
   const ctx = trialWorkDir();
   const docker = fakeDocker({ ga: (call, state) => (isPrint(call) && !state.once ? (state.once = true, { exitCode: 255 }) : undefined) });

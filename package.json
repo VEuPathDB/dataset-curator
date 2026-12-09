@@ -899,6 +899,9 @@
     "scripts/genome/trial/model-image.js": [
       "verify-genome"
     ],
+    "scripts/genome/trial/post-load.js": [
+      "verify-genome"
+    ],
     "scripts/genome/trial/qa.js": [
       "verify-genome"
     ],

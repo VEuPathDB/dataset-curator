@@ -4,7 +4,7 @@ import { isfTrees } from '../isf-map.js';
 
 export const sqlString = (value) => `'${String(value).replace(/'/g, "''")}'`;
 export const sqlList = (values) => values.map(sqlString).join(', ');
-const idList = (ids) => (ids.length ? ids.map(Number).join(', ') : 'NULL');
+export const idList = (ids) => (ids.length ? ids.map(Number).join(', ') : 'NULL');
 const GENE_TREE = /^pseudogene$|_gene$/;
 
 export const releasesSql = (names, release) => [

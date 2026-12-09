@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, writeSync } from 'n
 import { dirname, join } from 'node:path';
 import { MAP_PATH } from '../shared/scripts/genome/preprocess-gff3.js';
 import { SELECT_ROWS_MOUNT, SERVICE_FILE_MOUNT } from '../shared/scripts/genome/trial/gus.js';
+import { POST_LOAD_CHECKS } from '../shared/scripts/genome/trial/post-load.js';
 import { sha256 } from '../shared/scripts/genome/workdir.js';
 import { SANDBOX_LABEL, sandboxName } from '../shared/scripts/lib/sandbox-db.js';
 import { sandboxFiles, sandboxGusConfigText, serviceFileText, writePrivateFile } from '../shared/scripts/lib/sandbox-files.js';
@@ -175,6 +176,7 @@ export const SELECTS = {
   internalStops: 'release_id\tsource_id\n',
   counts: 'release_id\tmetric\tkey\tn\n501\tsequences\t\t1\n501\tlength\t\t4\n501\tgenes\tprotein_coding_gene\t1\n501\tgenes\tncRNA_gene\t1\n'
     + '501\ttranscripts\t\t2\n501\tproteins\t\t1\n501\texons\t\t3\n502\tsequences\t\t1\n502\tlength\t\t4\n',
+  ...Object.fromEntries(POST_LOAD_CHECKS.map((c) => [c.check, 'release_id\tsource_id\n'])),
   profileSource: 'schema\npublic\n',
   takenSourceIds: 'source_id\tname\n',
   schemaColumns: 'table_schema\ttable_name\tcolumn_name\tdata_type\ncore\talgorithm\talgorithm_id\tinteger\ncore\talgorithm\tname\tcharacter varying\ndots\tnafeatureimp\tna_feature_id\tbigint\n'
