@@ -23,7 +23,7 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 
 export function readReportRecord(workDir, command) {
   const { reportJson } = reportPaths(workDir);
-  const record = readJson(reportJson, command, 'run report');
+  const record = readJson(reportJson, command, 'run scripts/genome/genome-pipeline.js report');
   if (record?.schemaVersion !== REPORT_SCHEMA_VERSION) {
     throw new PipelineError(command, reportJson, `has schemaVersion ${record?.schemaVersion}, not ${REPORT_SCHEMA_VERSION}`, RERUN);
   }

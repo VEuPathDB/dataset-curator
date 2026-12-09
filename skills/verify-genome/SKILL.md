@@ -251,7 +251,11 @@ the ticket comment.
 ## Review with the user
 
 - Build warnings and findings (`[build]`).
-- Trial QA findings and profile (`[trial]`).
+- Trial QA findings and profile (`[trial]`). The trial runs checks ported
+  from ApiCommonData's `postLoadIsfQA`: a null or duplicate `source_id`, or an
+  exon without a sequence, fails the trial; the rest are warnings or info. A
+  check whose query fails is a `postLoadCheckFailed` warning, never a failed
+  trial.
 - Functional warnings and info (`[functional]`).
 - Genome report drops (`[report]`).
 - The derived organism props and their sources (amend-proposal's output).
