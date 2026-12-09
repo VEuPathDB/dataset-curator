@@ -115,7 +115,8 @@ export async function runReport({ workDir, now = () => new Date().toISOString() 
       trial: trial === NOT_RUN ? null : compareInput(names, filled(names, trial), null)
     },
     recipe,
-    afterStrips: provider.afterStrips ?? provider.functional
+    afterStrips: provider.afterStrips ?? provider.functional,
+    transformResults: build.transforms ?? null
   });
 
   const record = {

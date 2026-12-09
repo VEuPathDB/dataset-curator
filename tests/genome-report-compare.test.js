@@ -81,6 +81,60 @@ test('drop explained by collapseSplitGenes is info', () => {
   assert.equal(findings.length, 2);
 });
 
+test('addMrnaToGeneCds explains no structural drop', () => {
+  const c = counts();
+  c.structure.exons = 50;
+  const delivered = counts();
+  const st = stages();
+  st.provider.nuclear.counts = c;
+  st.delivered.nuclear.counts = delivered;
+  const { findings } = compareStages({ stages: st, recipe: { transforms: [{ name: 'addMrnaToGeneCds' }] } });
+  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [['warning', 'nuclear exons: 50 in the provider GFF, 0 delivered']]);
+});
+
+test('no structural transform explains a sequences drop', () => {
+  const recipe = { transforms: [{ name: 'collapseSplitGenes' }, { name: 'parentOrphanRnas' }, { name: 'addMrnaToGeneCds' }] };
+  const { drops, findings } = compareStages({ stages: stages({ delivered: { counts: { sequences: 9 } } }), recipe });
+  assert.deepEqual(drops.map((d) => [d.metric, d.cause]), [['sequences', null]]);
+  assert.equal(findings[0].severity, 'warning');
+});
+
+test('parentOrphanRnas explains genes but not transcripts', () => {
+  const { drops, findings } = compareStages({
+    stages: stages({ delivered: { counts: { genes: { protein_coding_gene: 99 }, transcripts: { mRNA: 119 } } } }), recipe: { transforms: [{ name: 'parentOrphanRnas' }] }
+  });
+  const severity = Object.fromEntries(drops.map((d, i) => [d.metric, findings[i].severity]));
+  assert.deepEqual(severity, { genes: 'info', 'genes.protein_coding_gene': 'info', transcripts: 'warning', 'transcripts.mRNA': 'warning' });
+});
+
+test('a structural transform is bounded by the changes build recorded', () => {
+  const { drops, findings } = compareStages({
+    stages: stages({ delivered: { counts: { genes: { protein_coding_gene: 97 } } } }), recipe: { transforms: [{ name: 'collapseSplitGenes' }] },
+    transformResults: [{ name: 'collapseSplitGenes', changes: 1 }]
+  });
+  assert.equal(drops[0].cause, 'may be explained by collapseSplitGenes (1 change)');
+  assert.ok(findings.every((f) => f.severity === 'warning' && f.count === 2 && /2 unexplained$/.test(f.message)));
+});
+
+test('a structural transform leaves delivered to trial drops as warnings', () => {
+  const { findings } = compareStages({
+    stages: stages({ trial: { genes: { protein_coding_gene: 99 } } }), recipe: { transforms: [{ name: 'collapseSplitGenes' }] }
+  });
+  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [['warning', 'nuclear genes: 100 delivered, 99 in the trial load']]);
+});
+
+test('collapseSplitGenes is named on gene name and product drops, still a warning', () => {
+  const { drops, findings } = compareStages({
+    stages: stages({ provider: { functional: { geneName: fn('gene', 1200), productNames: fn('transcript', 100) } }, delivered: { functional: { geneName: fn('gene', 1100), productNames: fn('transcript', 90) } } }),
+    recipe: { transforms: [{ name: 'collapseSplitGenes' }] }, transformResults: [{ name: 'collapseSplitGenes', changes: 4 }]
+  });
+  assert.deepEqual(drops.map((d) => [d.metric, d.cause]).sort(), [
+    ['geneName', 'may be explained by collapseSplitGenes (4 changes)'],
+    ['productNames', 'may be explained by collapseSplitGenes (4 changes)']
+  ]);
+  assert.ok(findings.every((f) => f.severity === 'warning'));
+});
+
 test('no trial stage compares provider and delivered only', () => {
   const { drops } = compareStages({ stages: stages({ delivered: { counts: { proteins: 100 } } }), recipe: null });
   assert.deepEqual(drops, [{ partition: 'nuclear', metric: 'proteins', from: 'provider', to: 'delivered', before: 110, after: 100, cause: null }]);

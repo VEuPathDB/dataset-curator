@@ -84,6 +84,14 @@ test('lost gene names down to the count after strips are info', async () => {
   assert.match(lost.message, /stripped by recipe \(gene: gene\) to 0/);
 });
 
+test('a structural transform is bounded by the changes build recorded for it', async () => {
+  const workDir = workArea({ transforms: [{ name: 'collapseSplitGenes' }], transformResults: [{ name: 'collapseSplitGenes', changes: 0, sample: [] }] });
+  const record = await runReport({ workDir, now: NOW });
+  const lost = record.findings.find((f) => f.message.startsWith('primary_chromosome genes:'));
+  assert.equal(lost.severity, 'warning');
+  assert.match(lost.message, /may be explained by collapseSplitGenes \(0 changes\)/);
+});
+
 test('trial not run when trial.json is absent', async () => {
   const workDir = workArea();
   rmSync(join(workDir, 'trial', 'trial.json'));

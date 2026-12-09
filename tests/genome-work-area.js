@@ -79,7 +79,7 @@ const partitionRecord = ({ role, soTerm, organelle, sequenceCount, dir, featureC
  */
 export function genomeWorkArea({
   at, trial = {}, partitions = PARTITIONS, functionalDatasets = FUNCTIONAL, buildFindings = [], buildWarnings = [], functionalFindings = [],
-  protein = 'none', provider = {}, ids = 'TST_0010\tTST_0010\n', withReport = true, reportFindings = [], transforms = []
+  protein = 'none', provider = {}, ids = 'TST_0010\tTST_0010\n', withReport = true, reportFindings = [], transforms = [], transformResults = null
 } = {}) {
   const workArea = at ?? join(tempDir('work-area-'), 'preprocess');
   const write = (rel, text) => {
@@ -116,7 +116,7 @@ export function genomeWorkArea({
   const built = {
     schemaVersion: 1, generator: GENERATOR, source: 'ncbi', accession: ACCESSION,
     inputs: Object.fromEntries(Object.entries(files).filter(([, f]) => f).map(([role, f]) => [role, { name: f.name, sha256: f.sha256 }])),
-    recipe: { sha256: recipeSha }, ids: { file: 'ids.tsv', sha256: idsSha, applied: 1 }, partitionsTsv: null,
+    recipe: { sha256: recipeSha }, ...(transformResults && { transforms: transformResults }), ids: { file: 'ids.tsv', sha256: idsSha, applied: 1 }, partitionsTsv: null,
     normalized: { path: 'build/normalized.gff3', sha256: normalizedSha }, findings: buildFindings, warnings: buildWarnings, partitions: records,
     builtAt: '2026-11-04T00:00:00.000Z'
   };
