@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { runReport } from '../shared/scripts/genome/commands/report.js';
 import { readReportRecord, reportInputsProblems, reportPaths } from '../shared/scripts/genome/report/record.js';
@@ -8,6 +9,8 @@ import { renderSummary } from '../shared/scripts/genome/report/render.js';
 import { PipelineError } from '../shared/scripts/genome/workdir.js';
 import { gffLine, gffText, reportText } from './genome-helpers.js';
 import { editJson, genomeWorkArea, PARTITIONS } from './genome-work-area.js';
+
+const shaOf = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
 const NOW = () => '2026-12-09T00:00:00.000Z';
 const JA = 'JAAAAA010000001.1';
@@ -174,4 +177,27 @@ test('a report older than an input names the input', async () => {
   assert.deepEqual(reportInputsProblems(record, workDir), ['report/genome-report.json is older than recipe.json; run scripts/genome/genome-pipeline.js report again']);
   rmSync(join(workDir, 'functional.json'));
   assert.ok(reportInputsProblems(record, workDir).includes('functional.json is gone since report/genome-report.json; run scripts/genome/genome-pipeline.js report again'));
+});
+
+test('the report fingerprints its markdown, and an edited or missing one is a problem', async () => {
+  const workDir = workArea();
+  const record = await runReport({ workDir, now: NOW });
+  const paths = reportPaths(workDir);
+  assert.deepEqual(record.outputs, {
+    report: { file: 'report/genome-report.md', sha256: shaOf(paths.reportMd) },
+    summary: { file: 'report/genome-report-summary.md', sha256: shaOf(paths.summaryMd) }
+  });
+  appendFileSync(paths.summaryMd, 'edited\n');
+  rmSync(paths.reportMd);
+  assert.deepEqual(reportInputsProblems(record, workDir), [
+    'report/genome-report.md is gone since report/genome-report.json; run scripts/genome/genome-pipeline.js report again',
+    'report/genome-report-summary.md does not match report/genome-report.json; run scripts/genome/genome-pipeline.js report again'
+  ]);
+});
+
+test('a report record without outputs is incomplete', async () => {
+  const workDir = workArea();
+  await runReport({ workDir, now: NOW });
+  editJson(reportPaths(workDir).reportJson, ({ outputs, ...rest }) => rest);
+  assert.throws(() => readReportRecord(workDir, 'test'), /is incomplete: it needs inputs, outputs,/);
 });

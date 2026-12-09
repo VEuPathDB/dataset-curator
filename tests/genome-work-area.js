@@ -151,10 +151,12 @@ export function genomeWorkArea({
       fetch: input('fetch/fetch.json'), genomeBuild: input('genome-build.json'), functional: input('functional.json'),
       trial: input('trial/trial.json'), recipe: input('recipe.json')
     },
+    outputs: {
+      report: { file: 'report/genome-report.md', sha256: write('report/genome-report.md', '# Genome report\n') },
+      summary: { file: 'report/genome-report-summary.md', sha256: write('report/genome-report-summary.md', REPORT_SUMMARY) }
+    },
     partitions: [], stages: {}, functional: {}, qualifiers: {}, drops: [], findings: reportFindings
   }, null, 2));
-  write('report/genome-report.md', '# Genome report\n');
-  write('report/genome-report-summary.md', REPORT_SUMMARY);
   return workArea;
 }
 

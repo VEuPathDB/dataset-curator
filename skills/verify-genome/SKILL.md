@@ -201,8 +201,9 @@ node scripts/genome/genome-pipeline.js report --workDir <work>
 It reads files only and writes `report/genome-report.json`,
 `report/genome-report.md` and `report/genome-report-summary.md` in `<work>`. A
 trial without counts shows as `not run`. Run it again after any rebuild, trial
-or functional: validate-proposal refuses a report that is missing or older
-than its inputs.
+or functional: validate-proposal refuses a report that is missing, older
+than its inputs, or whose markdown changed since it was written (it records
+their sha256), and posts the summary only as recorded.
 
 ## Amend
 

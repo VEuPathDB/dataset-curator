@@ -9,10 +9,10 @@ import { BUILD_FILES, generator } from '../record.js';
 import { compareStages } from '../report/compare.js';
 import { countGenome, emptyCounts, qualifierInventory } from '../report/counts.js';
 import { deliveredFunctionalCounts, providerFunctionalCounts } from '../report/functional-counts.js';
-import { REPORT_SCHEMA_VERSION, reportPaths } from '../report/record.js';
+import { REPORT_FILES, REPORT_SCHEMA_VERSION, reportPaths } from '../report/record.js';
 import { renderReport, renderSummary } from '../report/render.js';
 import { readTrialRecord, trialPaths } from '../trial/record.js';
-import { PipelineError, readJson, readText, sha256File, workPaths, writeFileAtomic, writeJsonAtomic } from '../workdir.js';
+import { PipelineError, readJson, readText, sha256, sha256File, workPaths, writeFileAtomic, writeJsonAtomic } from '../workdir.js';
 import { verifyFetch } from './fetch.js';
 import { loadInputs, readIdsFile, readPartitionsFile } from './inputs.js';
 
@@ -139,8 +139,14 @@ export async function runReport({ workDir, now = () => new Date().toISOString() 
     findings
   };
   const paths = reportPaths(workDir);
-  writeFileAtomic(paths.reportMd, renderReport(record));
-  writeFileAtomic(paths.summaryMd, renderSummary(record));
-  writeJsonAtomic(paths.reportJson, record);
-  return record;
+  const reportText = renderReport(record);
+  const summaryText = renderSummary(record);
+  writeFileAtomic(paths.reportMd, reportText);
+  writeFileAtomic(paths.summaryMd, summaryText);
+  const done = {
+    ...record,
+    outputs: { report: { file: REPORT_FILES.reportMd, sha256: sha256(reportText) }, summary: { file: REPORT_FILES.summaryMd, sha256: sha256(summaryText) } }
+  };
+  writeJsonAtomic(paths.reportJson, done);
+  return done;
 }

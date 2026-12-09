@@ -105,6 +105,17 @@ test('records hashes the report and hands its summary to the ticket comment', as
   assert.deepEqual(extras.commentSections, [{ title: 'Genome report', markdown: REPORT_SUMMARY }]);
 });
 
+test('records posts no summary that differs from the one the report recorded', async () => {
+  const workArea = genomeWorkArea();
+  appendFileSync(join(workArea, 'report/genome-report-summary.md'), 'edited\n');
+  const extras = {};
+  const findings = await records.run({ workArea, extras });
+  assert.equal(extras.commentSections, undefined);
+  assert.deepEqual(findings.map((f) => [f.severity, f.message]), [
+    ['error', 'report/genome-report-summary.md does not match report/genome-report.json; run scripts/genome/genome-pipeline.js report again']
+  ]);
+});
+
 test('report findings tagged [report]', async () => {
   const workArea = genomeWorkArea({
     reportFindings: [{ group: 'report', check: 'genesLost', severity: 'warning', count: 1, sample: ['TST_0099'], message: 'primary_chromosome genes: 3 provided, 2 delivered', fix: null }]
