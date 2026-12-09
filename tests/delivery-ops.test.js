@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as bulkRnaseq from '../shared/scripts/dataset-types/bulk-rnaseq.js';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
-import { prepareDelivery } from '../shared/scripts/lib/delivery-ops.js';
+import { prepareDelivery, deliverySummary } from '../shared/scripts/lib/delivery-ops.js';
 import { CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 import { formatReportComment } from '../shared/scripts/lib/validation.js';
 import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
@@ -415,4 +415,31 @@ test('a type without preprocessedFiles writes no provenance key', async () => {
   const { record } = await prepare(s);
   assert.equal(Object.hasOwn(record, 'provenance'), false);
   assert.equal(JSON.parse(readFileSync(join(s.typeDir, 'delivery/PRJNA000002/delivery.json'), 'utf-8')).provenance, undefined);
+});
+
+test('prepareDelivery returns the workspace files it wrote and removed; the summary lists the removed ones', async () => {
+  const s = setup();
+  mkdirSync(workArea(s), { recursive: true });
+  const WS = join(FINAL, '../workspace');
+  const first = withHook(() => ({ files: [], problems: [], workspace: [{ path: 'a.txt', text: 'v1' }, { path: 'b.txt', text: 'v1' }] }));
+  const one = await prepare(s, { loadType: first.loadType });
+  assert.deepEqual(one.written, [join(WS, 'a.txt'), join(WS, 'b.txt')]);
+  assert.deepEqual(one.removed, []);
+  const second = withHook(() => ({ files: [], problems: [], workspace: [{ path: 'a.txt', text: 'v2' }] }));
+  const two = await prepare(s, { loadType: second.loadType });
+  assert.deepEqual(two.written, [join(WS, 'a.txt')]);
+  assert.deepEqual(two.removed, [join(WS, 'b.txt')]);
+  const summary = deliverySummary(two);
+  assert.match(summary, /^Workspace: 1 pipeline file \(1 written this run\)$/m);
+  assert.match(summary, new RegExp(`^Removed from workspace/ this run; remove them on the server too if an earlier rsync copied them:\\n  ${join(WS, 'b.txt').replaceAll('.', '\\.')}$`, 'm'));
+  assert.match(summary, /Any preprocessing of your own goes in each workspace\/, beside the pipeline's files there; then run mark-ready\.js\.$/);
+  assert.ok(summary.includes(two.handoff));
+});
+
+test('the summary names no removed files when none were removed', () => {
+  const summary = deliverySummary({ dir: '/d', record: { settlement: [{ proposed: 'a', abbrev: 'a' }], release: '70', build: '70', files: [1, 2], workspace: [] }, handoff: 'rsync', written: [], removed: [] });
+  assert.equal(summary, [
+    'Organism: a', 'Release:  70 (build 70)', 'Delivery: /d (2 files)', 'Workspace: 0 pipeline files (0 written this run)',
+    '', 'rsync', '', "Any preprocessing of your own goes in each workspace/, beside the pipeline's files there; then run mark-ready.js."
+  ].join('\n'));
 });

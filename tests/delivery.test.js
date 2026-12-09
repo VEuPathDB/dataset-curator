@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, lstatSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, lstatSync, symlinkSync, rmSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +23,7 @@ function inputs() {
 
 test('writeDeliveryTree lays out final/, fromProvider/ with the proposal and staging, links, workspace/ and the record', () => {
   const i = inputs();
-  const record = writeDeliveryTree({ ...i, record: { accession: 'PRJNA1' } });
+  const { record } = writeDeliveryTree({ ...i, record: { accession: 'PRJNA1' } });
   assert.equal(readFileSync(join(i.dir, F1, 'samplesheet.csv'), 'utf-8'), 's1');
   const home = join(i.dir, 'FungiDB/a1/rnaSeq/N/v/fromProvider');
   assert.ok(existsSync(join(home, 'PRJNA1/manifest.json')));
@@ -53,7 +53,7 @@ test('a re-run replaces everything but workspace/', () => {
   writeDeliveryTree({ ...i, record: {} });
   writeFileSync(join(i.dir, 'FungiDB/a1/rnaSeq/N/v/workspace/hours-of-work.bam'), 'bam');
   writeFileSync(join(i.dir, F1, 'stray.txt'), 'x');
-  const record = writeDeliveryTree({ ...i, files: { ...i.files, [`${F1}/samplesheet.csv`]: 'new' }, record: {} });
+  const { record } = writeDeliveryTree({ ...i, files: { ...i.files, [`${F1}/samplesheet.csv`]: 'new' }, record: {} });
   assert.equal(readFileSync(join(i.dir, 'FungiDB/a1/rnaSeq/N/v/workspace/hours-of-work.bam'), 'utf-8'), 'bam');
   assert.equal(existsSync(join(i.dir, F1, 'stray.txt')), false);
   assert.equal(readFileSync(join(i.dir, F1, 'samplesheet.csv'), 'utf-8'), 'new');
@@ -168,7 +168,7 @@ test('writeDeliveryTree copies source files beside text files and hashes them in
   writeFileSync(join(src, 'genome.fasta'), '>c1\nACGT\n');
   writeFileSync(join(src, 'genome.gff3'), '##gff-version 3\n');
   const sources = { [`${F1}/genome.fasta`]: join(src, 'genome.fasta'), [`${F1}/sub/genome.gff3`]: join(src, 'genome.gff3') };
-  const record = writeDeliveryTree({ ...i, sources, record: { schemaVersion: 1 } });
+  const { record } = writeDeliveryTree({ ...i, sources, record: { schemaVersion: 1 } });
   assert.equal(readFileSync(join(i.dir, F1, 'genome.fasta'), 'utf-8'), '>c1\nACGT\n');
   assert.equal(readFileSync(join(i.dir, F1, 'sub/genome.gff3'), 'utf-8'), '##gff-version 3\n');
   assert.equal(readFileSync(join(i.dir, F1, 'samplesheet.csv'), 'utf-8'), 's1');
@@ -212,7 +212,8 @@ test('deliveryProblems counts a non-empty source file as present', () => {
 
 const HOME = 'FungiDB/a1/rnaSeq/N/v/fromProvider';
 const sha = (text) => createHash('sha256').update(text).digest('hex');
-const handEdited = (abs) => `${abs} was edited or added by hand; move it out of workspace/ or remove it, then re-run`;
+const handEdited = (abs) => `${abs} was edited or added by hand; rename it or move it out of workspace/, then re-run`;
+const isLink = (abs) => `${abs} is a link; prepare-delivery writes only into real directories — replace it with a real directory (moving its contents), then re-run`;
 const readRecord = (i) => readFileSync(join(i.dir, 'delivery.json'), 'utf-8');
 
 function sourceFile(name, text) {
@@ -223,7 +224,7 @@ function sourceFile(name, text) {
 
 test('provided files go into the home fromProvider and are listed in files', () => {
   const i = inputs();
-  const record = writeDeliveryTree({ ...i, provided: { 'ncbi/genomic.gff': sourceFile('genomic.gff', 'ncbi gff') }, record: {} });
+  const { record } = writeDeliveryTree({ ...i, provided: { 'ncbi/genomic.gff': sourceFile('genomic.gff', 'ncbi gff') }, record: {} });
   assert.equal(readFileSync(join(i.dir, HOME, 'ncbi/genomic.gff'), 'utf-8'), 'ncbi gff');
   assert.equal(readFileSync(join(i.dir, 'HostDB/h1/rnaSeq/N/v/fromProvider/ncbi/genomic.gff'), 'utf-8'), 'ncbi gff');
   assert.equal(readFileSync(join(i.dir, HOME, 'big.gff3'), 'utf-8'), 'gff');
@@ -244,7 +245,7 @@ test('a provided path colliding with the proposal copy or a staging file is refu
 test('workspace files are written, recorded apart from files, and the schemaVersion is 2', () => {
   const i = inputs();
   const workspace = { [`${WS1}/sub/ids.tsv`]: { from: sourceFile('ids.tsv', 'a\tb\n') }, [`${WS1}/commands.md`]: { text: '# commands\n' } };
-  const record = writeDeliveryTree({ ...i, workspace, record: { schemaVersion: DELIVERY_SCHEMA_VERSION } });
+  const { record } = writeDeliveryTree({ ...i, workspace, record: { schemaVersion: DELIVERY_SCHEMA_VERSION } });
   assert.equal(DELIVERY_SCHEMA_VERSION, 2);
   assert.equal(record.schemaVersion, 2);
   assert.equal(readFileSync(join(i.dir, WS1, 'sub/ids.tsv'), 'utf-8'), 'a\tb\n');
@@ -261,7 +262,7 @@ test('a re-run replaces the previous run\'s workspace files and removes those it
   const i = inputs();
   writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' }, [`${WS1}/sub/b.txt`]: { text: 'v1' } }, record: {} });
   writeFileSync(join(i.dir, WS1, 'notes.txt'), 'mine');
-  const record = writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} });
+  const { record } = writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} });
   assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'v2');
   assert.equal(existsSync(join(i.dir, WS1, 'sub')), false);
   assert.equal(readFileSync(join(i.dir, WS1, 'notes.txt'), 'utf-8'), 'mine');
@@ -290,7 +291,7 @@ test('a person\'s file at a path the pipeline now writes is refused unless its c
   assert.throws(() => writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'pipeline' } }, record: {} }), { message: handEdited(join(i.dir, WS1, 'a.txt')) });
   assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'mine');
   writeFileSync(join(i.dir, WS1, 'a.txt'), 'pipeline');
-  const record = writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'pipeline' } }, record: {} });
+  const { record } = writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'pipeline' } }, record: {} });
   assert.deepEqual(record.workspace, [{ path: `${WS1}/a.txt`, sha256: sha('pipeline') }]);
 });
 
@@ -301,7 +302,7 @@ test('after a crash that wrote new workspace content under the old record, a re-
   writeFileSync(join(i.dir, WS1, 'a.txt'), 'v2');
   writeFileSync(join(i.dir, WS1, 'd.txt'), 'v2');
   rmSync(join(i.dir, WS1, 'c.txt'));
-  const record = writeDeliveryTree({ ...i, workspace, record: {} });
+  const { record } = writeDeliveryTree({ ...i, workspace, record: {} });
   for (const name of ['a.txt', 'b.txt', 'd.txt']) assert.equal(readFileSync(join(i.dir, WS1, name), 'utf-8'), 'v2');
   assert.equal(existsSync(join(i.dir, WS1, 'c.txt')), false);
   assert.deepEqual(record.workspace.map((f) => f.path), ['a.txt', 'b.txt', 'd.txt'].map((n) => `${WS1}/${n}`));
@@ -311,7 +312,8 @@ test('a leftover .part beside a workspace file the run replaces is refused, neve
   const i = inputs();
   writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' } }, record: {} });
   writeFileSync(join(i.dir, WS1, 'a.txt.part'), 'half');
-  assert.throws(() => writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} }), /a\.txt\.part is left from an interrupted delivery or was added by hand/);
+  assert.throws(() => writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} }),
+    { message: `${join(i.dir, WS1, 'a.txt')}.part is left from an interrupted delivery or was added by hand; if it is yours, rename or move it; if it is left from an interrupted delivery, remove it; then re-run` });
   assert.equal(readFileSync(join(i.dir, WS1, 'a.txt.part'), 'utf-8'), 'half');
   assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'v1');
 });
@@ -320,7 +322,7 @@ test('a workspace no longer used, holding only the previous run\'s unchanged fil
   const i = inputs();
   writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' }, [`${WS1}/sub/b.txt`]: { text: 'v1' } }, record: {} });
   const F = 'FungiDB/a1/rnaSeq/N/v2/final';
-  const record = writeDeliveryTree({ ...i, finals: [F, F2], files: { [`${F}/samplesheet.csv`]: 's1' }, workspace: { 'FungiDB/a1/rnaSeq/N/v2/workspace/a.txt': { text: 'v1' } }, record: {} });
+  const { record } = writeDeliveryTree({ ...i, finals: [F, F2], files: { [`${F}/samplesheet.csv`]: 's1' }, workspace: { 'FungiDB/a1/rnaSeq/N/v2/workspace/a.txt': { text: 'v1' } }, record: {} });
   assert.equal(existsSync(join(i.dir, WS1)), false);
   assert.equal(readFileSync(join(i.dir, 'FungiDB/a1/rnaSeq/N/v2/workspace/a.txt'), 'utf-8'), 'v1');
   assert.deepEqual(record.workspace.map((f) => f.path), ['FungiDB/a1/rnaSeq/N/v2/workspace/a.txt']);
@@ -345,7 +347,75 @@ test('a version 1 delivery.json is read as having written no workspace files', (
   writeFileSync(join(i.dir, WS1, 'a.txt'), 'v1');
   writeFileSync(join(i.dir, 'delivery.json'), JSON.stringify({ schemaVersion: 1, files: [] }));
   assert.throws(() => writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} }), { message: handEdited(join(i.dir, WS1, 'a.txt')) });
-  const record = writeDeliveryTree({ ...i, record: {} });
+  const { record } = writeDeliveryTree({ ...i, record: {} });
   assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'v1');
   assert.deepEqual(record.workspace, []);
+});
+
+/** A delivery whose workspace/, or workspace/sub, was replaced by a link to an outside directory holding a person's file. */
+function linkedWorkspace(at) {
+  const i = inputs();
+  writeDeliveryTree({ ...i, record: {} });
+  const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+  writeFileSync(join(outside, 'a.txt'), 'theirs');
+  if (at === WS1) rmSync(join(i.dir, WS1), { recursive: true });
+  else mkdirSync(join(i.dir, WS1), { recursive: true });
+  symlinkSync(outside, join(i.dir, at));
+  return { i, outside };
+}
+
+for (const at of [WS1, `${WS1}/sub`]) {
+  test(`a link at ${at === WS1 ? 'workspace/' : 'a subdirectory of workspace/'} on a written path is refused as a link, and its target is untouched`, () => {
+    const { i, outside } = linkedWorkspace(at);
+    const name = at === WS1 ? 'a.txt' : 'sub/a.txt';
+    const workspace = { [`${WS1}/${name}`]: { text: 'pipeline' } };
+    const before = readRecord(i);
+    assert.throws(() => assertDeliverable({ dir: i.dir, finals: i.finals, workspace }), { message: isLink(join(i.dir, at)) });
+    assert.throws(() => writeDeliveryTree({ ...i, workspace, record: {} }), { message: isLink(join(i.dir, at)) });
+    assert.equal(readFileSync(join(outside, 'a.txt'), 'utf-8'), 'theirs');
+    assert.deepEqual(readdirSync(outside), ['a.txt']);
+    assert.equal(readRecord(i), before);
+    assert.equal(existsSync(`${i.dir}.next`), false);
+  });
+}
+
+test('a regular file where a written path needs a directory is refused as added by hand', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, record: {} });
+  writeFileSync(join(i.dir, WS1, 'sub'), 'mine');
+  assert.throws(() => writeDeliveryTree({ ...i, workspace: { [`${WS1}/sub/a.txt`]: { text: 'pipeline' } }, record: {} }), { message: handEdited(join(i.dir, WS1, 'sub')) });
+  assert.equal(readFileSync(join(i.dir, WS1, 'sub'), 'utf-8'), 'mine');
+});
+
+test('a build failing after workspace/ was updated in place says so and asks for a re-run before copying', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' } }, record: {} });
+  const gone = join(tmpdir(), 'no-such-source-file');
+  assert.throws(() => writeDeliveryTree({ ...i, sources: { [`${F1}/gone.fasta`]: gone }, workspace: { [`${WS1}/a.txt`]: { text: 'v2' } }, record: {} }),
+    (err) => {
+      assert.ok(err.message.startsWith(`Building ${i.dir}.next failed after workspace/ files in ${i.dir} were already updated in place: ENOENT`), err.message);
+      assert.match(err.message, /; fix the cause, then re-run prepare-delivery before copying the delivery to the server$/);
+      return true;
+    });
+  assert.equal(readFileSync(join(i.dir, WS1, 'a.txt'), 'utf-8'), 'v2');
+  assert.equal(existsSync(`${i.dir}.next`), false);
+});
+
+test('writeDeliveryTree returns the workspace files it wrote and those it removed', () => {
+  const i = inputs();
+  const first = writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' }, [`${WS1}/sub/b.txt`]: { text: 'v1' }, [`${WS1}/c.txt`]: { text: 'v1' } }, record: {} });
+  assert.deepEqual(first.written, [`${WS1}/a.txt`, `${WS1}/c.txt`, `${WS1}/sub/b.txt`]);
+  assert.deepEqual(first.removed, []);
+  const second = writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v2' }, [`${WS1}/c.txt`]: { text: 'v1' } }, record: {} });
+  assert.deepEqual(second.written, [`${WS1}/a.txt`]);
+  assert.deepEqual(second.removed, [`${WS1}/sub/b.txt`]);
+  assert.equal(Object.hasOwn(JSON.parse(readRecord(i)), 'removed'), false);
+});
+
+test('the files of a workspace no longer used are listed as removed', () => {
+  const i = inputs();
+  writeDeliveryTree({ ...i, workspace: { [`${WS1}/a.txt`]: { text: 'v1' } }, record: {} });
+  const F = 'FungiDB/a1/rnaSeq/N/v2/final';
+  const { removed } = writeDeliveryTree({ ...i, finals: [F, F2], files: { [`${F}/samplesheet.csv`]: 's1' }, record: {} });
+  assert.deepEqual(removed, [`${WS1}/a.txt`]);
 });

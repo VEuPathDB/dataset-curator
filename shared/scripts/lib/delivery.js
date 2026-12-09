@@ -62,23 +62,25 @@ function lstatOrNull(abs) {
   }
 }
 
-/** The first of path's parents under dir that exists but is not a real directory, as an absolute path. */
+/** The first of path's parents under dir that exists but is not a real directory, as { abs, link }. */
 function nonDirParent(dir, path) {
   const parts = path.split('/');
   for (let n = 1; n < parts.length; n++) {
-    const st = lstatOrNull(join(dir, ...parts.slice(0, n)));
+    const abs = join(dir, ...parts.slice(0, n));
+    const st = lstatOrNull(abs);
     if (!st) return null;
-    if (!st.isDirectory()) return join(dir, ...parts.slice(0, n));
+    if (!st.isDirectory()) return { abs, link: st.isSymbolicLink() };
   }
   return null;
 }
 
-const byHand = (abs) => new Error(`${abs} was edited or added by hand; move it out of workspace/ or remove it, then re-run`);
+const byHand = (abs) => new Error(`${abs} was edited or added by hand; rename it or move it out of workspace/, then re-run`);
+const linked = (abs) => new Error(`${abs} is a link; prepare-delivery writes only into real directories — replace it with a real directory (moving its contents), then re-run`);
 
 /** sha256 of the regular file at dir/path, null if absent, NOT_A_FILE otherwise; refuses a path reached through a link. */
 function contentAt(dir, path) {
-  const link = nonDirParent(dir, path);
-  if (link) throw byHand(link);
+  const parent = nonDirParent(dir, path);
+  if (parent) throw parent.link ? linked(parent.abs) : byHand(parent.abs);
   const st = lstatOrNull(join(dir, path));
   if (!st) return null;
   return st.isFile() ? sha256File(join(dir, path)) : NOT_A_FILE;
@@ -143,7 +145,7 @@ function planDelivery({ dir, finals, workspace }) {
     if (now === sha[path]) continue;
     if (now !== null && now !== prev[path]) throw byHand(join(dir, path));
     if (kept.includes(rootOf(path)) && lstatOrNull(join(dir, `${path}.part`))) {
-      throw new Error(`${join(dir, path)}.part is left from an interrupted delivery or was added by hand; remove it, then re-run`);
+      throw new Error(`${join(dir, path)}.part is left from an interrupted delivery or was added by hand; if it is yours, rename or move it; if it is left from an interrupted delivery, remove it; then re-run`);
     }
     write.push(path);
   }
@@ -227,7 +229,8 @@ function providedCollision(path, proposalId, stagingDir) {
  * absolute files, copied there too. workspace maps delivery paths inside a workspace/ to
  * { from } or { text }: kept workspaces are updated in place before .next is built, replacing
  * and removing only the previous run's unedited files (see planDelivery); new ones are filled in .next.
- * Writes record plus the file and workspace lists as delivery.json and returns it.
+ * Writes record plus the file and workspace lists as delivery.json. Returns { record, written, removed }:
+ * that record, and the workspace files this run wrote and removed, as delivery paths.
  */
 export function writeDeliveryTree({ dir, finals, files, sources = {}, provided = {}, workspace = {}, proposalDir, proposalId, stagingDir, record }) {
   const both = Object.keys(sources).filter((p) => Object.hasOwn(files, p));
@@ -244,6 +247,7 @@ export function writeDeliveryTree({ dir, finals, files, sources = {}, provided =
   const plan = planDelivery({ dir, finals, workspace });
   const { workspaces, rootOf, kept } = plan;
   const inKept = (path) => kept.includes(rootOf(path));
+  const updatedInPlace = plan.remove.length > 0 || plan.write.some(inKept);
   for (const path of plan.write.filter(inKept)) replaceInPlace(workspace[path], join(dir, path));
   for (const path of plan.remove.filter(inKept)) removeTracked(dir, path, rootOf(path));
   for (const ws of plan.abandoned) {
@@ -278,14 +282,15 @@ export function writeDeliveryTree({ dir, finals, files, sources = {}, provided =
     writeFileSync(join(next, DELIVERY_RECORD), JSON.stringify(full, null, 2) + '\n');
   } catch (err) {
     rmSync(next, { recursive: true, force: true });
-    throw err;
+    if (!updatedInPlace) throw err;
+    throw new Error(`Building ${next} failed after workspace/ files in ${dir} were already updated in place: ${err.message}; fix the cause, then re-run prepare-delivery before copying the delivery to the server`, { cause: err });
   }
   mkdirSync(dirname(dir), { recursive: true });
   if (existsSync(dir)) renameSync(dir, old);
   renameSync(next, dir);
   for (const ws of kept) renameSync(join(old, ws), join(dir, ws));
   rmSync(old, { recursive: true, force: true });
-  return full;
+  return { record: full, written: [...plan.write].sort(), removed: [...plan.remove].sort() };
 }
 
 /** The copy a person runs; prepare-delivery prints it and mark-ready posts it. */

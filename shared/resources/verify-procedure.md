@@ -77,25 +77,27 @@ is resolved here with `--settle <proposed>=<abbrev>`, never at load) and writes
 the whole manual delivery to `<type>-validation/delivery/<PROPOSAL>/`:
 `final/` per dataset entry, `fromProvider/` (the proposal from master plus the
 files its manifest's `staging` lists from `dataStaging/<PROPOSAL>/`; nothing
-else in the drop is pulled), a `workspace/` per organism, and whatever
-else the type adds (the skill says what). It needs `staging` and
+else in the drop is pulled), a `workspace/` beside each entry's `final/`, and
+whatever else the type adds (the skill says what). It needs `staging` and
 `manualDelivery` in the type's `env.json`.
 
 For a type whose `final/` is pipeline output, `final/` also takes files from the
 preprocessing work area (`proposals/<PROPOSAL>/preprocess/`). prepare-delivery
-refuses when the work area is missing or the type finds it stale, and copies the files, so later edits in
-the work area do not change a prepared delivery. `fromProvider/` also takes the
-provider's original files, and `workspace/` the pipeline's own files plus a
-`commands.md` saying how they were made. `delivery.json` records each file's
-sha256 and what produced it, with the pipeline's `workspace/` files in a
-separate `workspace` list.
+refuses when the work area is missing or the type finds it stale, and copies
+the files, so later edits in the work area do not change a prepared delivery.
+`fromProvider/` also takes the provider's original files, and `workspace/` the
+pipeline's own files plus a `commands.md` saying how they were made.
+`delivery.json` records each file's sha256 and what produced it, with the
+pipeline's `workspace/` files in a separate `workspace` list.
 
 Re-running replaces everything except `workspace/`. There it replaces or
 removes only the pipeline's own files from the previous run, and refuses,
-before pulling staging, if one was edited or added by hand; your other files
-stay. A file it removes may remain on the server after an earlier rsync. If the proposal must
-change (dataset class, props, version), update it through a proposal PR; once
-merged, validate and prepare again.
+before pulling staging, if one was edited or added by hand (rename it or move
+it out of `workspace/`, then re-run) or if `workspace/` is a link; your other
+files stay. It lists the files it removed: one may remain on the server after
+an earlier rsync, so remove it there too. If the proposal must change (dataset
+class, props, version), update it through a proposal PR; once merged, validate
+and prepare again.
 
 ## Review with the user
 
