@@ -10,7 +10,9 @@ import { createGit } from '../shared/scripts/lib/git-ops.js';
 import { prepareDelivery } from '../shared/scripts/lib/delivery-ops.js';
 import { CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 import { formatReportComment } from '../shared/scripts/lib/validation.js';
+import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
 import { fixtures, initRepo, stubTicket, stubGh, validationRoot } from './helpers.js';
+import { genomeWorkArea, amendedProposal, editJson, ACCESSION, FETCH_URLS } from './genome-work-area.js';
 
 const TICKET = { system: 'github', id: '43', url: 'https://r/issues/43' };
 const FINAL = 'FungiDB/tfakST1/rnaSeq/Doe_heat_shock_2024/2024-05-01/final';
@@ -298,6 +300,48 @@ test('prepareDelivery asks for preprocessing when a genome with entries has no w
 test('prepareDelivery refuses a proposal with no dataset entries', async () => {
   const s = setupGenome([]);
   await assert.rejects(prepare(s), /Proposal GCA_000001\.1 has no dataset entries, so it has no delivery/);
+});
+
+/** GCA_000001.1 amended from a work area at its validation workspace path, merged with a report that validated that work area. */
+function setupPreprocessedGenome({ staging } = {}) {
+  const s = setupGenome([]);
+  const workArea = genomeWorkArea({ at: join(s.root, 'annotated-genome-validation/proposals', ACCESSION, 'preprocess') });
+  const { dir } = amendedProposal(workArea);
+  const target = join(s.repo, 'Proposals', ACCESSION);
+  cpSync(dir, target, { recursive: true });
+  editJson(join(target, 'manifest.json'), (m) => ({ ...m, ticket: TICKET, ...(staging ? { staging } : {}) }));
+  execFileSync('git', ['-C', s.repo, 'add', '-A']);
+  execFileSync('git', ['-C', s.repo, 'commit', '-q', '-m', 'amend genome']);
+  execFileSync('git', ['-C', s.repo, 'push', '-q']);
+  s.git.fetch();
+  const report = {
+    schemaVersion: 1, accession: ACCESSION, proposalId: ACCESSION, datasetType: 'genome-assembly', proposalTree: s.git.objectId('origin/master', `Proposals/${ACCESSION}`),
+    against: null, workspace: '/ws', tools: {}, findings: [], verdict: 'pass', preprocess: readPreprocessed(workArea).sha256
+  };
+  return { ...s, workArea, ticket: stubTicket({ status: 'verifying', existingComments: [formatReportComment(report)] }) };
+}
+const PRIMARY = 'FungiDB/tfakST-1/genome/chromosome_GenBank_fasta/2024-03-05';
+
+test('prepareDelivery delivers a genome\'s NCBI files to fromProvider and pipeline files to workspace/', async () => {
+  const s = setupPreprocessedGenome();
+  const { dir, record } = await prepare(s);
+  for (const url of Object.values(FETCH_URLS)) assert.ok(existsSync(join(dir, PRIMARY, 'fromProvider', url.split('/').at(-1))), url);
+  assert.ok(existsSync(join(dir, PRIMARY, 'workspace/commands.md')));
+  assert.ok(existsSync(join(dir, PRIMARY, 'workspace/genome-build.json')));
+  const listed = record.workspace.map((f) => f.path);
+  assert.ok(listed.includes(join(PRIMARY, 'workspace/commands.md')));
+  assert.ok(listed.includes(join(PRIMARY, 'workspace/genome-build.json')));
+  assert.equal(record.schemaVersion, 2);
+});
+
+test('prepareDelivery refuses an edited workspace file before pulling staging', async () => {
+  const s = setupPreprocessedGenome({ staging: [{ path: 'notes.txt' }] });
+  mkdirSync(join(s.hosts, 'dataStaging', ACCESSION), { recursive: true });
+  writeFileSync(join(s.hosts, 'dataStaging', ACCESSION, 'notes.txt'), 'notes');
+  const { dir } = await prepare(s);
+  writeFileSync(join(dir, PRIMARY, 'workspace/ids.tsv'), 'edited\n');
+  await assert.rejects(prepare(s), /ids\.tsv was edited or added by hand/);
+  assert.equal(existsSync(`${dir}.staging`), false);
 });
 
 /** bulk-rnaseq plus a preprocessedFiles hook; calls records each location it was asked about. */

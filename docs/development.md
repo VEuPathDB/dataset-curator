@@ -280,7 +280,7 @@ must be preserved when adding `sharedFiles` entries.
 | `lib/released-organisms.js` | Released-site Genome Info and Stats query and the taxon or curator-pick match, with chromosome count |
 | `lib/organism-constants.js` | Checks and inserts the organism-file constants a type needs at load (DNA-seq `ploidy`) |
 | `render-proposal.js` | CLI over the dataset-type modules |
-| `prepare-delivery.js` | Preprocessing: writes `<root>/<type>-validation/delivery/<PROPOSAL>/` (`final/`, `fromProvider/`, per-organism `workspace/`) and the STF corpus files; `mark-ready.js --workspace <root>` reads its record |
+| `prepare-delivery.js` | Preprocessing: writes `<root>/<type>-validation/delivery/<PROPOSAL>/` (`final/`, `fromProvider/` with the provider's original files, per-organism `workspace/` with the pipeline's files and `commands.md`) and the STF corpus files; a re-run replaces or removes only the pipeline's own `workspace/` files, refusing before the staging pull if one was edited (a removed one may remain on the server after an earlier rsync); `mark-ready.js --workspace <root>` reads its record |
 | lifecycle CLIs | `start-`, `write-`, `publish-proposal.js` (Phase 1); `list-proposals.js`, `load-proposal.js` (Phase 2) |
 | functional-update CLIs | `check-functional-entries.js`, `stage-file.js` (Phase 1); `functional-update.js fetch\|columns\|convert` (verify) |
 

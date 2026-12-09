@@ -246,6 +246,15 @@ sha256s; prepare-delivery refuses a work area that changed since.
 prepare-delivery copies each entry's files from the work area into `final/`:
 the partition's `genome.fasta` (and `chromosomeMap.txt` for a chromosome
 primary), `genome.gff` and `transcriptInfoAndIds`, and each functional file.
+`fromProvider/` takes the NCBI files from `fetch/` (GFF, FASTA, assembly
+report, and the protein FASTA when fetched). The primary sequence entry's
+`workspace/` takes the genome-wide pipeline files (`fetch.json`, `recipe.json`,
+`ids.tsv`, `normalized.gff3`, `build.json`, `genome-build.json`, `trial.json`,
+and `survey.json` and `partitions.tsv` when present) and `commands.md`; each
+features entry's `workspace/` its partition's build GFF3; each functional
+entry's `workspace/` a `commands.md`.
+A re-run replaces or removes only these, and refuses if one was edited by hand;
+a removed one may remain on the server after an earlier rsync.
 `delivery.json` records the pipeline records' sha256s, the template database
 name (`database`), the template image digest (`templateImage`), the release and
 the generator version.
