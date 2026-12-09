@@ -4,6 +4,7 @@ import { addExonPerCds } from './add-exon-per-cds.js';
 import { addMrnaToGeneCds } from './add-mrna-to-gene-cds.js';
 import { addPseudogenicTranscript } from './add-pseudogenic-transcript.js';
 import { collapseSplitGenes } from './collapse-split-genes.js';
+import { dropGenes, dropGenesProblems } from './drop-genes.js';
 import { parentOrphanRnas } from './parent-orphan-rnas.js';
 import { stripAttributes, stripAttributesProblems } from './strip-attributes.js';
 
@@ -14,6 +15,7 @@ const noArgs = (args) => (Object.keys(args).length ? ['takes no args'] : []);
  * a transform throws when only a hand edit of the input GFF can fix the genome.
  */
 export const TRANSFORMS = {
+  dropGenes: { kind: 'selection', run: dropGenes, argProblems: dropGenesProblems, handFixCodes: [] },
   collapseSplitGenes: { kind: 'structural', run: collapseSplitGenes, argProblems: noArgs, handFixCodes: ['SPLIT_ACROSS'] },
   addMrnaToGeneCds: { kind: 'structural', run: addMrnaToGeneCds, argProblems: noArgs, handFixCodes: [] },
   addPseudogenicTranscript: { kind: 'structural', run: addPseudogenicTranscript, argProblems: noArgs, handFixCodes: [] },
@@ -28,7 +30,8 @@ export function transformProblems(steps) {
   return steps.flatMap((step, i) => {
     const transform = TRANSFORMS[step?.name];
     if (!transform) return [`transforms[${i}]: unknown transform ${step?.name}; known: ${CANONICAL_ORDER.join(', ')}`];
-    return transform.argProblems(step.args ?? {}).map((p) => `transforms[${i}] ${step.name}: ${p}`);
+    const order = step.name === 'dropGenes' && i > 0 ? [`transforms[${i}] dropGenes: must come first, before the transforms that would trip on the genes it drops`] : [];
+    return [...order, ...transform.argProblems(step.args ?? {}).map((p) => `transforms[${i}] ${step.name}: ${p}`)];
   });
 }
 

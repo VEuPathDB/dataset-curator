@@ -105,8 +105,10 @@ removes `genome-build.json`: `final/` without it is not finalized.
 ```
 
 `ids` and `partitions` are optional. Transforms run in the registry's canonical
-order (`collapseSplitGenes`, `addMrnaToGeneCds`, `addPseudogenicTranscript`,
-`parentOrphanRnas`, `addExonPerCds`, `stripAttributes`); the recipe chooses which run.
+order (`dropGenes`, `collapseSplitGenes`, `addMrnaToGeneCds`,
+`addPseudogenicTranscript`, `parentOrphanRnas`, `addExonPerCds`,
+`stripAttributes`); the recipe chooses which run. Survey never suggests
+`dropGenes`: a person lists the genes, and it must be the recipe's first step.
 
 ## The `genome-build.json` contract
 
@@ -216,6 +218,7 @@ byte-stable. Checksums are taken on `build/`, not on `final/`.
 | `addMrnaToGeneCds` | A gene with CDS children and no RNA gets an mRNA; the CDSs move under it | `<geneId>_mRNA` |
 | `addPseudogenicTranscript` | A pseudogene with exon children and no RNA gets a `pseudogenic_transcript` spanning it; its children move under it. A childless pseudogene needs nothing: ISF makes its transcript and exon from the gene's span | `<geneId>_t1` |
 | `addExonPerCds` | A transcript with CDSs and no exons gets one exon per CDS segment | `<transcriptId>_exon<n>`, numbered 5′→3′ |
+| `dropGenes` | Removes the genes in `ids` (as the ID policy and `ids.tsv` name them) and every feature below them; for genes no transform can make loadable, such as trans-spliced genes on both strands. An ID naming no gene is an error | — |
 | `collapseSplitGenes` | Repeated gene lines with one ID become one gene spanning min start to max end. Different sequences or strands are an error | — |
 | `parentOrphanRnas` | A parentless RNA gets a coordinate ID and a new parent gene. Parentless RNAs on one sequence, span and strand share one gene; the same span on opposite strands is an error to fix in the input GFF | `rna_<seqId>_<start>_<end>_<type>`, `gene_<seqId>_<start>_<end>` |
 | `stripAttributes` | Removes `keys` from features of `type` | — |

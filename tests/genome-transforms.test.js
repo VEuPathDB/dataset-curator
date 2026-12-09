@@ -9,6 +9,7 @@ import { parentOrphanRnas } from '../shared/scripts/genome/transforms/parent-orp
 import { CANONICAL_ORDER, runTransforms, transformProblems } from '../shared/scripts/genome/transforms/index.js';
 import { claimIds } from '../shared/scripts/genome/transforms/claim-ids.js';
 import { collapseSplitGenes } from '../shared/scripts/genome/transforms/collapse-split-genes.js';
+import { dropGenes, dropGenesProblems } from '../shared/scripts/genome/transforms/drop-genes.js';
 import { stripAttributes, stripAttributesProblems } from '../shared/scripts/genome/transforms/strip-attributes.js';
 import { gffLine, gffText, TINY_GFF } from './genome-helpers.js';
 
@@ -73,6 +74,33 @@ test('addMrnaToGeneCds leaves genes that already have an RNA', () => {
 test('addMrnaToGeneCds refuses a created ID that already exists', () => {
   const graph = parseGff(gffText(gffLine('c', 'gene', 1, 9, '+', 'ID=g'), gffLine('c', 'CDS', 1, 9, '+', 'ID=c;Parent=g'), gffLine('c', 'gene', 20, 29, '+', 'ID=g_mRNA')));
   assert.throws(() => addMrnaToGeneCds(graph), (e) => e.code === 'ID_COLLISION' && /addMrnaToGeneCds: created ID g_mRNA \(for g\) already exists/.test(e.message));
+});
+
+test('dropGenes removes each listed gene, every line of a split one, and everything below it', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'gene', 1, 9, '+', 'ID=g'), gffLine('c', 'gene', 50, 59, '-', 'ID=g'),
+    gffLine('c', 'mRNA', 1, 59, '+', 'ID=t;Parent=g'), gffLine('c', 'exon', 1, 9, '+', 'ID=e1;Parent=t'), gffLine('c', 'exon', 50, 59, '-', 'ID=e2;Parent=t'),
+    gffLine('c', 'CDS', 1, 9, '+', 'ID=cds;Parent=t'), gffLine('c', 'CDS', 50, 59, '-', 'ID=cds;Parent=t'),
+    gffLine('c', 'gene', 100, 109, '+', 'ID=keep'), gffLine('c', 'mRNA', 100, 109, '+', 'ID=kt;Parent=keep')
+  ));
+  const { graph: out, changes } = dropGenes(graph, { ids: ['g'] });
+  assert.deepEqual(changes, [{ id: 'g', removedLines: 7 }]);
+  assert.deepEqual(features(out).map(idOf), ['keep', 'kt']);
+  assert.equal(features(graph).length, 9);
+});
+
+test('dropGenes refuses an ID that names no gene', () => {
+  const graph = parseGff(gffText(gffLine('c', 'gene', 1, 9, '+', 'ID=g'), gffLine('c', 'mRNA', 1, 9, '+', 'ID=t;Parent=g')));
+  assert.throws(() => dropGenes(graph, { ids: ['g', 't', 'nope'] }), (e) => e.code === 'UNKNOWN_GENE' && JSON.stringify(e.ids) === '["t","nope"]' && /dropGenes: no gene t, nope/.test(e.message));
+});
+
+test('dropGenesProblems checks ids, and dropGenes must come first in the recipe', () => {
+  assert.deepEqual(dropGenesProblems({ ids: ['a'] }), []);
+  assert.deepEqual(dropGenesProblems({}), ['args.ids must be a non-empty list of gene IDs']);
+  assert.deepEqual(dropGenesProblems({ ids: ['a', 'a'], x: 1 }), ['args.ids must not repeat an ID', 'unknown args: x']);
+  assert.deepEqual(transformProblems([{ name: 'dropGenes', args: { ids: ['a'] } }, { name: 'collapseSplitGenes' }]), []);
+  assert.deepEqual(transformProblems([{ name: 'collapseSplitGenes' }, { name: 'dropGenes', args: { ids: ['a'] } }]),
+    ['transforms[1] dropGenes: must come first, before the transforms that would trip on the genes it drops']);
 });
 
 test('addPseudogenicTranscript puts a pseudogenic_transcript between a pseudogene and its exons', () => {
@@ -177,9 +205,9 @@ test('runTransforms attaches the root input ID to a created-ID collision', () =>
 });
 
 test('transformProblems names unknown transforms and bad args', () => {
-  assert.deepEqual(CANONICAL_ORDER, ['collapseSplitGenes', 'addMrnaToGeneCds', 'addPseudogenicTranscript', 'parentOrphanRnas', 'addExonPerCds', 'stripAttributes']);
+  assert.deepEqual(CANONICAL_ORDER, ['dropGenes', 'collapseSplitGenes', 'addMrnaToGeneCds', 'addPseudogenicTranscript', 'parentOrphanRnas', 'addExonPerCds', 'stripAttributes']);
   assert.deepEqual(transformProblems([{ name: 'addMrnaToGeneCds' }, { name: 'renameEverything' }, { name: 'addExonPerCds', args: { x: 1 } }, { name: 'stripAttributes', args: { type: 'gene' } }]), [
-    'transforms[1]: unknown transform renameEverything; known: collapseSplitGenes, addMrnaToGeneCds, addPseudogenicTranscript, parentOrphanRnas, addExonPerCds, stripAttributes',
+    'transforms[1]: unknown transform renameEverything; known: dropGenes, collapseSplitGenes, addMrnaToGeneCds, addPseudogenicTranscript, parentOrphanRnas, addExonPerCds, stripAttributes',
     'transforms[2] addExonPerCds: takes no args',
     'transforms[3] stripAttributes: args.keys must be a non-empty list of attribute keys'
   ]);

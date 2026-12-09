@@ -7,7 +7,7 @@ const failed = (policy, kind, found) => ({ policy, failure: { kind, finding: fou
 
 /**
  * The build phases in memory: ID policy and ids.tsv, transforms, partitions, checks. A failure that stops them is
- * `{ policy, failure: { kind: 'idsTsv' | 'policyCollision' | 'transformCollision' | 'handFix', finding } }`.
+ * `{ policy, failure: { kind: 'idsTsv' | 'policyCollision' | 'transformCollision' | 'handFix' | 'recipe', finding } }`.
  */
 export function planBuild({ inputs, idPolicy, idsEntries = [], overrides = [], transforms, isfMap }) {
   const policy = applyIdPolicy(inputs.graph, { policy: idPolicy, overrides: idsEntries, sequenceIds: inputs.sequenceIds });
@@ -18,6 +18,7 @@ export function planBuild({ inputs, idPolicy, idsEntries = [], overrides = [], t
     run = runTransforms(policy.graph, transforms);
   } catch (e) {
     if (e.code === 'ID_COLLISION') return failed(policy, 'transformCollision', collisionFromError(e, policy, idsEntries));
+    if (e.code === 'UNKNOWN_GENE') return failed(policy, 'recipe', finding('recipe', 'unknownGene', 'error', e.ids, e.message));
     if (e.handFix) return failed(policy, 'handFix', finding('structure', 'previewFailed', 'error', [], e.message, null, 1));
     throw e;
   }

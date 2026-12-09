@@ -162,6 +162,25 @@ test('a gene split across strands is a build error with the hand-fix next step',
     isBuildError(e) && /gene TST_0070 has lines on different sequences or strands/.test(e.problem) && /hand fix to the input GFF/.test(e.next));
 });
 
+test('dropGenes ahead of collapseSplitGenes lets a gene split across strands be dropped', async () => {
+  const gff = TINY_GFF.replace(`##sequence-region ${KZ}`, [
+    gffLine(CM, 'gene', 1600, 1650, '+', 'ID=gene-TST_0070;gbkey=Gene'),
+    gffLine(CM, 'gene', 1700, 1750, '-', 'ID=gene-TST_0070;gbkey=Gene'),
+    `##sequence-region ${KZ}`
+  ].join('\n'));
+  const { workDir, apiCommonData } = await surveyedWorkDir({ gff });
+  writeRecipe(workDir, { ...TINY_RECIPE, transforms: [{ name: 'dropGenes', args: { ids: ['TST_0070'] } }, ...TINY_RECIPE.transforms] });
+  await runBuild({ workDir, apiCommonData });
+  assert.doesNotMatch(read(workDir, 'build/normalized.gff3'), /TST_0070/);
+});
+
+test('dropGenes naming no gene is a build error naming the recipe', async () => {
+  const { workDir, apiCommonData } = await surveyedWorkDir();
+  writeRecipe(workDir, { ...TINY_RECIPE, transforms: [{ name: 'dropGenes', args: { ids: ['NOPE_0001'] } }, ...TINY_RECIPE.transforms] });
+  await assert.rejects(runBuild({ workDir, apiCommonData }), (e) =>
+    isBuildError(e) && /dropGenes: no gene NOPE_0001/.test(e.problem) && /recipe\.json/.test(e.next));
+});
+
 test('a transform error without a known code is rethrown unchanged', async () => {
   const { workDir, apiCommonData } = await surveyedWorkDir();
   writeRecipe(workDir);

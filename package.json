@@ -882,6 +882,9 @@
     "scripts/genome/transforms/collapse-split-genes.js": [
       "verify-genome"
     ],
+    "scripts/genome/transforms/drop-genes.js": [
+      "verify-genome"
+    ],
     "scripts/genome/transforms/index.js": [
       "verify-genome"
     ],

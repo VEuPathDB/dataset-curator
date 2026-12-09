@@ -62,6 +62,7 @@ function failureError({ kind, finding }, p, idsPath) {
         `add these to ids.tsv, by input ID (and "ids": "ids.tsv" in recipe.json): ${idsFix}`);
     case 'transformCollision': return new PipelineError('build', p.recipeJson, formatFinding(finding), idsFix);
     case 'handFix': return new PipelineError('build', p.recipeJson, finding.message, 'this needs a hand fix to the input GFF, or drop the transform');
+    case 'recipe': return new PipelineError('build', p.recipeJson, finding.message, 'fix the transform\'s args in recipe.json');
     default: throw new Error(`unknown planBuild failure ${kind}`);
   }
 }

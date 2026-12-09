@@ -88,7 +88,7 @@ function structureFindings(groups, childrenOf) {
     finding('structure', 'missingId', 'error', [...genes, ...transcripts].filter((g) => g.id === null && !parentless(g)).map(groupLabel),
       'gene or RNA lines with no ID; ISF dies on them, fix the input GFF'),
     finding('structure', 'strandMismatch', 'error', genes.filter((g) => g.id !== null && strandsOf(g).size > 1).map(groupLabel),
-      'genes whose transcripts or exons are not all on the gene\'s strand; ISF dies on them, fix the input GFF'),
+      'genes whose transcripts or exons are not all on the gene\'s strand; ISF dies on them, fix the input GFF or drop them with dropGenes'),
     finding('structure', 'cdsOutsideExons', 'error', transcripts.filter(cdsOutsideExons).map(groupLabel),
       'transcripts with a CDS segment outside their exons or several CDS segments in one exon; ISF dies on them, fix the input GFF')
   ].filter((f) => f.count);
