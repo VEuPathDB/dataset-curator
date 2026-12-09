@@ -5,6 +5,7 @@ import { deliveredFunctionalCounts, providerFunctionalCounts } from '../shared/s
 import { CM, gffLine, gffText } from './genome-helpers.js';
 
 const provider = (...lines) => providerFunctionalCounts(parseGff(gffText(...lines)));
+const providerAs = (options, ...lines) => providerFunctionalCounts(parseGff(gffText(...lines)), options);
 
 test('provider counts gene names at gene level', () => {
   const counts = provider(
@@ -12,7 +13,7 @@ test('provider counts gene names at gene level', () => {
     gffLine(CM, 'mRNA', 100, 900, '+', 'ID=G1_mRNA;Parent=G1'),
     gffLine(CM, 'CDS', 100, 900, '+', 'ID=G1.p;Parent=G1_mRNA;gene=abc;product=kinase')
   );
-  assert.deepEqual(counts.geneName, { ids: 1, rows: 2, level: 'gene' });
+  assert.deepEqual(counts.geneName, { ids: 1, rows: 1, level: 'gene' });
   assert.deepEqual(counts.productNames, { ids: 1, rows: 1, level: 'transcript' });
   assert.deepEqual(counts.comments, { ids: 0, rows: 0, level: 'transcript' });
 });
@@ -39,5 +40,51 @@ test('provider counts on a raw NCBI gene-CDS model', () => {
     gffLine(CM, 'pseudogene', 1000, 1200, '+', 'ID=gene-P1;pseudo=true')
   );
   assert.deepEqual(counts.productNames, { ids: 1, rows: 1, level: 'transcript' });
-  assert.deepEqual(counts.geneName, { ids: 1, rows: 2, level: 'gene' });
+  assert.deepEqual(counts.geneName, { ids: 1, rows: 1, level: 'gene' });
+});
+
+test('a RefSeq LOC name equal to the ID the policy gives is no gene name', () => {
+  const counts = providerAs({ idPolicy: 'ncbiDefault' },
+    gffLine(CM, 'gene', 100, 900, '+', 'ID=gene-LOC1;gene=LOC1'),
+    gffLine(CM, 'mRNA', 100, 900, '+', 'ID=rna-XM_1.1;Parent=gene-LOC1;gene=LOC1'),
+    gffLine(CM, 'CDS', 100, 900, '+', 'ID=cds-XP_1.1;Parent=rna-XM_1.1;gene=LOC1;product=kinase')
+  );
+  assert.deepEqual(counts.geneName, { ids: 0, rows: 0, level: 'gene' });
+  assert.deepEqual(counts.productNames, { ids: 1, rows: 1, level: 'transcript' });
+});
+
+test('ids.tsv renames apply before names are compared with IDs', () => {
+  const counts = providerAs({ idPolicy: 'none', idsEntries: [{ level: 'gene', old: 'G1', new: 'abc', written: 'abc', line: 2 }] },
+    gffLine(CM, 'gene', 100, 900, '+', 'ID=G1;gene=abc'),
+    gffLine(CM, 'mRNA', 100, 900, '+', 'ID=G1_mRNA;Parent=G1')
+  );
+  assert.deepEqual(counts.geneName, { ids: 0, rows: 0, level: 'gene' });
+});
+
+test('a gene name equal to its locus_tag is no gene name', () => {
+  const counts = provider(
+    gffLine(CM, 'gene', 100, 900, '+', 'ID=gene-T1;locus_tag=PF3D7_0100100;gene=PF3D7_0100100'),
+    gffLine(CM, 'mRNA', 100, 900, '+', 'ID=T1_mRNA;Parent=gene-T1')
+  );
+  assert.deepEqual(counts.geneName, { ids: 0, rows: 0, level: 'gene' });
+});
+
+test('a gene-level attribute on the gene-CDS stand-in counts once', () => {
+  const counts = provider(
+    gffLine(CM, 'gene', 100, 900, '+', 'ID=gene-G1;gene=abc;Dbxref=GeneID:11'),
+    gffLine(CM, 'CDS', 100, 500, '+', 'ID=cds-G1;Parent=gene-G1;gene=abc;Dbxref=GeneID:11;product=kinase'),
+    gffLine(CM, 'CDS', 600, 900, '+', 'ID=cds-G1;Parent=gene-G1;gene=abc;Dbxref=GeneID:11;product=kinase')
+  );
+  assert.deepEqual(counts.geneName, { ids: 1, rows: 1, level: 'gene' });
+  assert.deepEqual(counts.dbxref_simple, { ids: 1, rows: 1, level: 'gene' });
+});
+
+test('malformed GO and EC values are not counted', () => {
+  const counts = provider(
+    gffLine(CM, 'gene', 100, 900, '+', 'ID=G1'),
+    gffLine(CM, 'mRNA', 100, 900, '+', 'ID=G1_mRNA;Parent=G1'),
+    gffLine(CM, 'CDS', 100, 900, '+', 'ID=G1.p;Parent=G1_mRNA;protein_id=XP_1.1;product=p;go_function=broken;EC_number=1.2')
+  );
+  assert.deepEqual(counts.GeneOntologyAssociations, { ids: 0, rows: 0, level: 'transcript' });
+  assert.deepEqual(counts.EnzymeCommissionAssociations, { ids: 0, rows: 0, level: 'protein' });
 });

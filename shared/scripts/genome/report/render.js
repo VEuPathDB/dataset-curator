@@ -70,8 +70,8 @@ function functionalSection(record, level) {
     return [c, p?.level ?? d?.level ?? '–', cell(p?.ids), cell(p?.rows),
       notRun ? NOT_RUN : cell(d?.ids ?? 0, dropped.has(c)), notRun ? NOT_RUN : cell(d?.rows ?? 0)];
   });
-  return [`${level} Functional annotation`, '', 'Provider values are qualifier values in the provider GFF; delivered rows are rows in the functional files.', '',
-    ...table(['class', 'level', 'provider ids', 'provider values', 'delivered ids', 'delivered rows'], rows), ''];
+  return [`${level} Functional annotation`, '', 'Provider ids and rows are what functional would write from the provider GFF under the build\'s IDs; delivered are those it wrote.', '',
+    ...table(['class', 'level', 'provider ids', 'provider rows', 'delivered ids', 'delivered rows'], rows), ''];
 }
 
 function dropsSection(record, level) {

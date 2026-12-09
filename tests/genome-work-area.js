@@ -97,7 +97,7 @@ export function genomeWorkArea({
   if (protein === 'none') files.protein = null;
   write('fetch/fetch.json', JSON.stringify({ accession: ACCESSION, assembly: 'GCA_000001.1_Tfak', fetchedAt: '2026-11-05T00:00:00.000Z', files }, null, 2));
   write('survey.json', JSON.stringify({ schemaVersion: 1, accession: ACCESSION }, null, 2));
-  const recipeSha = write('recipe.json', JSON.stringify({ schemaVersion: 1, idPolicy: 'keep', ids: 'ids.tsv', transforms: [] }, null, 2));
+  const recipeSha = write('recipe.json', JSON.stringify({ schemaVersion: 1, idPolicy: 'none', ids: 'ids.tsv', transforms: [] }, null, 2));
   const idsSha = write('ids.tsv', ids);
   const normalizedSha = write('build/normalized.gff3', PARTITIONS[0].gff3);
   const loaded = {};

@@ -33,12 +33,11 @@ const input = (workDir, file) => ({ file, sha256: sha256File(join(workDir, file)
 const filled = (names, counts) => Object.fromEntries(names.map((name) => [name, counts[name] ?? emptyCounts()]));
 
 /** Re-plans the partitions on the provider's own sequence IDs, so each provider feature lands where the build put its sequence. */
-async function providerStage(workDir, build) {
+async function providerStage(workDir, build, recipe) {
   const fetched = verifyFetch(workDir, COMMAND);
   const inputs = await loadInputs(fetched, COMMAND);
-  const renames = new Map(build.ids
-    ? readIdsFile(recordedFile(workDir, build.ids.file, build.ids.sha256), COMMAND).entries.filter((e) => e.level === 'sequence').map((e) => [e.old, e.new])
-    : []);
+  const idsEntries = build.ids ? readIdsFile(recordedFile(workDir, build.ids.file, build.ids.sha256), COMMAND).entries : [];
+  const renames = new Map(idsEntries.filter((e) => e.level === 'sequence').map((e) => [e.old, e.new]));
   const overrides = build.partitionsTsv
     ? readPartitionsFile(recordedFile(workDir, build.partitionsTsv.file, build.partitionsTsv.sha256), COMMAND)
     : [];
@@ -49,7 +48,7 @@ async function providerStage(workDir, build) {
   const sequences = (await readFastaIndex(fetched.paths.fasta)).map((s) => ({ ...s, soTerm: placed.get(s.id)?.soTerm }));
   return {
     counts: countGenome({ graph: inputs.graph, sequences, partitionOf }),
-    functional: providerFunctionalCounts(inputs.graph),
+    functional: providerFunctionalCounts(inputs.graph, { idPolicy: recipe.idPolicy, idsEntries, sequenceIds: inputs.sequenceIds }),
     qualifiers: qualifierInventory({ graph: inputs.graph, partitionOf })
   };
 }
@@ -100,7 +99,7 @@ export async function runReport({ workDir, now = () => new Date().toISOString() 
   const recipe = readJson(recordedFile(workDir, 'recipe.json', build.recipe.sha256), COMMAND, REBUILD);
   const functionalDelivered = deliveredFunctional(workDir, genomeBuildSha256);
   const trial = trialStage(workDir, genomeBuildSha256);
-  const provider = await providerStage(workDir, build);
+  const provider = await providerStage(workDir, build, recipe);
   const delivered = await deliveredStage(workDir, build);
 
   const names = build.partitions.map(partitionName);

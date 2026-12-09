@@ -1,8 +1,8 @@
 import { GENE_TYPES } from '../feature-types.js';
-import { DATASETS, ID_AT } from '../functional/classes.js';
+import { DATASETS, extractDatasets } from '../functional/classes.js';
 import { resolveFeatures } from '../functional/ids.js';
-import { attrValues } from '../functional/values.js';
 import { featureGroups, parentsOf } from '../gff.js';
+import { applyIdPolicy } from '../ids.js';
 
 /**
  * A provider gene whose CDS hangs directly off it is not loaded as it stands; the build gives it a transcript.
@@ -31,21 +31,21 @@ function add(counts, datasetClass, level, ids, rows) {
   counts[datasetClass] = entry;
 }
 
-export function providerFunctionalCounts(graph) {
-  const resolved = resolveFeatures(graph);
-  const features = [...resolved.features, ...geneCdsFeatures(graph, resolved.notLoaded)];
+const distinctIds = (rows) => new Set(rows.map((row) => row[0])).size;
+
+/**
+ * What functional would write from the provider GFF, measured as functional.json measures it: the build's IDs
+ * (policy, then ids.tsv) first, so a name equal to its gene's ID or locus_tag is dropped as the extractor drops it.
+ */
+export function providerFunctionalCounts(graph, { idPolicy = 'none', idsEntries = [], sequenceIds } = {}) {
+  const renamed = applyIdPolicy(graph, { policy: idPolicy, overrides: idsEntries, ...(sequenceIds && { sequenceIds }) }).graph;
+  const resolved = resolveFeatures(renamed);
+  const standIns = geneCdsFeatures(renamed, resolved.notLoaded);
+  const codingTranscripts = [...resolved.codingTranscripts, ...standIns.filter((f) => f.kind === 'cds').map((f) => f.transcript)];
+  const { datasets } = extractDatasets([...resolved.features, ...standIns], { source: 'provider', codingTranscripts });
   const counts = {};
-  for (const spec of DATASETS) {
-    const ids = new Set();
-    let rows = 0;
-    for (const feature of features.filter(spec.from)) {
-      const values = spec.keys.reduce((n, key) => n + attrValues(feature.group, key).length, 0);
-      if (!values) continue;
-      ids.add(ID_AT[spec.level](feature));
-      rows += values;
-    }
-    add(counts, spec.datasetClass, spec.level, ids.size, rows);
-  }
+  for (const spec of DATASETS) add(counts, spec.datasetClass, spec.level, 0, 0);
+  for (const d of datasets) add(counts, d.datasetClass, d.level, distinctIds(d.rows), d.rows.length);
   return counts;
 }
 
