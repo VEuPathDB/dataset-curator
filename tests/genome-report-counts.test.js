@@ -86,6 +86,19 @@ test('partition with sequences and no features', () => {
   assert.deepEqual(counts.mito.structure, emptyCounts().structure);
 });
 
+test('a gene whose only transcript is a pseudogenic_transcript is a pseudogene', () => {
+  const gff = gffText(
+    gffLine(CM, 'gene', 100, 400, '+', 'ID=P2'),
+    gffLine(CM, 'pseudogenic_transcript', 100, 400, '+', 'ID=P2_t1;Parent=P2'),
+    gffLine(CM, 'exon', 100, 400, '+', 'ID=P2_exon;Parent=P2_t1')
+  );
+  const { primary } = countGenome({ graph: parseGff(gff), sequences: [{ id: CM, length: 1000, soTerm: 'chromosome' }], partitionOf });
+  assert.deepEqual(primary.structure.genesByType, { pseudogene: 1 });
+  assert.deepEqual(primary.structure.transcriptsByType, { pseudogenic_transcript: 1 });
+  assert.equal(primary.structure.pseudogenes, 1);
+  assert.equal(primary.structure.codingTranscripts, 0);
+});
+
 test('qualifier inventory counts keys per raw type', () => {
   const gff = gffText(
     gffLine(CM, 'gene', 100, 400, '+', 'ID=G1;Name=abc1;gene=abc1;Dbxref=GeneID:1'),

@@ -61,7 +61,7 @@ export function countGenome({ graph, sequences, partitionOf }) {
     const s = counts.structure;
     bump(s.genesByType, gene.type);
     bump(s.transcriptsPerGene, gene.children.length >= 3 ? '3+' : String(gene.children.length));
-    if (gene.keys.includes('pseudo')) s.pseudogenes += 1;
+    if (gene.type === 'pseudogene' || gene.keys.includes('pseudo')) s.pseudogenes += 1;
     for (const t of gene.children) {
       bump(s.transcriptsByType, t.type);
       s.exons += t.children.length;
