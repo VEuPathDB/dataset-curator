@@ -17,7 +17,8 @@ export const DBXREF_OVERRIDES = Object.freeze({
 /** URL templates for prefixes without an override. */
 export const DBXREF_URLS = Object.freeze({
   GeneID: 'https://www.ncbi.nlm.nih.gov/gene/?term=EXTERNAL_ID_HERE',
-  NCBI_GP: 'http://www.ncbi.nlm.nih.gov/protein/EXTERNAL_ID_HERE'
+  NCBI_GP: 'http://www.ncbi.nlm.nih.gov/protein/EXTERNAL_ID_HERE',
+  Pfam: 'https://www.ebi.ac.uk/interpro/entry/pfam/EXTERNAL_ID_HERE'
 });
 
 export function dbxrefDataset(prefix) {

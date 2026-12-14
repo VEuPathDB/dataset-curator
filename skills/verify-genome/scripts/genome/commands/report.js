@@ -42,7 +42,7 @@ async function providerStage(workDir, build, recipe) {
     ? readPartitionsFile(recordedFile(workDir, build.partitionsTsv.file, build.partitionsTsv.sha256), COMMAND)
     : [];
   const plan = planPartitions({ sequenceIds: inputs.sequenceIds, report: inputs.report, overrides, renames });
-  const ids = { idPolicy: recipe.idPolicy, idsEntries, sequenceIds: inputs.sequenceIds };
+  const ids = { idPolicy: recipe.idPolicy, idsEntries, sequenceIds: inputs.sequenceIds, provider: fetched.record.annotation?.source === 'provider' };
   const strips = recipe.transforms.filter((t) => t.name === 'stripAttributes');
   const inputIdOf = new Map([...renames].map(([old, renamed]) => [renamed, old]));
   const placed = new Map(plan.partitions.flatMap((p) => p.sequences.map((s) => [inputIdOf.get(s.id) ?? s.id, p])));

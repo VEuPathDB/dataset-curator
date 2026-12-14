@@ -5,6 +5,7 @@ import { extractDatasets } from '../shared/scripts/genome/functional/classes.js'
 import { resolveFeatures } from '../shared/scripts/genome/functional/ids.js';
 import { ontologyTermValues } from '../shared/scripts/genome/functional/values.js';
 import { fileText } from '../shared/scripts/genome/functional/writers.js';
+import { providerFunctionalCounts } from '../shared/scripts/genome/report/functional-counts.js';
 import { parseGff } from '../shared/scripts/genome/gff.js';
 import { CM, gffLine, gffText } from './genome-helpers.js';
 
@@ -56,4 +57,12 @@ test('ontologyTermValues skips other ontologies and reports malformed GO values'
   const { features } = resolveFeatures(parseGff(gffText(...makerGene('g', ';Ontology_term=GO:12,GO:abc,SO:1'))));
   const mrna = features.find((f) => f.kind === 'rna');
   assert.deepEqual(ontologyTermValues(mrna.group),{ values: [{ goId: 'GO:0000012', reference: '', evidence: 'IEA' }], bad: ['GO:abc'] });
+});
+
+test('the report counts provider annotation the way functional extracts it', () => {
+  const graph = parseGff(gffText(...makerGene('OHN20_0010', ';product=Uncharacterized peptidase;Ontology_term=GO:0006508')));
+  const provider = providerFunctionalCounts(graph, { provider: true });
+  assert.deepEqual([provider.productNames.ids, provider.GeneOntologyAssociations.rows], [1, 1]);
+  const genbank = providerFunctionalCounts(graph);
+  assert.deepEqual([genbank.productNames.ids, genbank.GeneOntologyAssociations.rows], [0, 0]);
 });

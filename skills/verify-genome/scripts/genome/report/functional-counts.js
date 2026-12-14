@@ -39,13 +39,13 @@ const distinctIds = (rows) => new Set(rows.map((row) => row[0])).size;
  * (policy, then ids.tsv) first, so a name equal to its gene's ID or locus_tag is dropped as the extractor drops it.
  * `strips` are the recipe's stripAttributes steps, for the count the delivery should have after them.
  */
-export function providerFunctionalCounts(graph, { idPolicy = 'none', idsEntries = [], sequenceIds, strips = [] } = {}) {
+export function providerFunctionalCounts(graph, { idPolicy = 'none', idsEntries = [], sequenceIds, strips = [], provider = false } = {}) {
   const policy = applyIdPolicy(graph, { policy: idPolicy, overrides: idsEntries, ...(sequenceIds && { sequenceIds }) });
   const renamed = strips.reduce((g, step) => stripAttributes(g, step.args).graph, policy.graph);
   const resolved = resolveFeatures(renamed);
   const standIns = geneCdsFeatures(renamed, resolved.notLoaded);
   const codingTranscripts = [...resolved.codingTranscripts, ...standIns.filter((f) => f.kind === 'cds').map((f) => f.transcript)];
-  const { datasets } = extractDatasets([...resolved.features, ...standIns], { source: 'provider', codingTranscripts });
+  const { datasets } = extractDatasets([...resolved.features, ...standIns], { source: 'provider', codingTranscripts, provider });
   const counts = {};
   for (const spec of DATASETS) add(counts, spec.datasetClass, spec.level, 0, 0);
   for (const d of datasets) add(counts, d.datasetClass, d.level, distinctIds(d.rows), d.rows.length);
