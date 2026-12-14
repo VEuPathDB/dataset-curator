@@ -113,3 +113,13 @@ test('a provider GFF needs the provider name and version, and a re-run must name
   await fetchProvider(workDir, { gff, source: SOURCE, name: 'Lab', version: 'v1' });
   await assert.rejects(fetchProvider(workDir, { gff, source: SOURCE, name: 'Lab', version: 'v2' }), /records provider Lab v1, not Lab v2/);
 });
+
+test('a re-run with the same file and a new source records the new source', async () => {
+  const workDir = tempDir('fetch-');
+  const gff = providerFile();
+  await fetchProvider(workDir, { gff, source: SOURCE, name: 'Lab', version: 'v1' });
+  const moved = 'yew:/veupath/dataStaging/Y/genome.gff';
+  const record = await fetchProvider(workDir, { gff, source: moved, name: 'Lab', version: 'v1' });
+  assert.equal(record.files.gff.source, moved);
+  assert.equal(record.files.gff.sha256, sha256(TINY_GFF));
+});

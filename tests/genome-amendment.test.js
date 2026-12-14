@@ -195,3 +195,14 @@ test('the presenter injector is AnnotatedGenomeWithNonNuclear only when the entr
   writeFileSync(join(dir, 'curated', 'datasets.json'), JSON.stringify({ schemaVersion: 2, datasets: nuclear }, null, 2) + '\n');
   assert.equal(INJECTOR.exec(genome.renderPresenter(dir, { build: '02' }))[1], 'AnnotatedGenome');
 });
+
+test('provider features entries carry the provider\'s name and annotation version; GenBank keeps the genome\'s', () => {
+  const records = readPreprocessed(genomeWorkArea());
+  const features = (rs) => entriesFrom(rs).filter((e) => e.datasetClass.startsWith('NoPreprocess_'));
+  for (const e of features(records)) assert.deepEqual([e.name, e.version], ['$$genomeSource$$', '$$genomeVersion$$']);
+  const provider = { ...records, fetch: { ...records.fetch, annotation: { source: 'provider', provider: 'Lab', version: '2026-12-04' } } };
+  const entries = features(provider);
+  assert.ok(entries.length);
+  for (const e of entries) assert.deepEqual([e.name, e.version], ['Lab', '2026-12-04']);
+  assert.equal(entries.find((e) => e.datasetClass === 'NoPreprocess_primary_genome_features').props.source, 'Lab');
+});

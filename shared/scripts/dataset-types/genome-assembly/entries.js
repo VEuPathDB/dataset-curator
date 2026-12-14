@@ -43,9 +43,12 @@ function sequenceEntry(part, urls, releaseDate) {
   return { datasetClass: SEQUENCE_CLASS[part.role], name: GENOME_SOURCE, version: GENOME_VERSION, props, source: { type: 'url', urls } };
 }
 
-function featuresEntry(part, source) {
-  const props = { ncbiTaxonId: '$$ncbiTaxonId$$', soTerm: part.soTerm, ...(part.role === 'primary' ? { source: GENOME_SOURCE } : {}), mapFile: MAP_FILE };
-  return { datasetClass: FEATURES_CLASS[part.role], name: GENOME_SOURCE, version: GENOME_VERSION, props, source };
+/** Features are the annotation's: a provider's name and version, else the genome's source and version. */
+function featuresEntry(part, source, annotation) {
+  const provider = annotation?.source === 'provider';
+  const name = provider ? annotation.provider : GENOME_SOURCE;
+  const props = { ncbiTaxonId: '$$ncbiTaxonId$$', soTerm: part.soTerm, ...(part.role === 'primary' ? { source: name } : {}), mapFile: MAP_FILE };
+  return { datasetClass: FEATURES_CLASS[part.role], name, version: provider ? annotation.version : GENOME_VERSION, props, source };
 }
 
 function functionalEntry(dataset, source) {
@@ -65,7 +68,7 @@ export function entriesFrom(records, { releaseDate = '' } = {}) {
   const partitions = records.genomeBuild.partitions;
   return [
     ...partitions.map((part) => sequenceEntry(part, [files.fasta.url, files.report.url], releaseDate)),
-    ...partitions.filter((part) => part.featureCount > 0).map((part) => featuresEntry(part, fileSource(files.gff))),
+    ...partitions.filter((part) => part.featureCount > 0).map((part) => featuresEntry(part, fileSource(files.gff), records.fetch.annotation)),
     ...records.functional.datasets.map((dataset) => functionalEntry(dataset, fileSource(files.gff)))
   ];
 }

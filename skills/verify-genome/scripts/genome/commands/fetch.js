@@ -94,7 +94,8 @@ function placeProviderFile({ role, path, source, fetchDir, checksums, previous, 
       renameSync(`${local}.part`, local);
     }
   }
-  return recorded ?? { name, origin: 'provider', source: source ?? from, url: null, sha256: digest, ...(checksums ? { md5: md5Of(from) } : {}) };
+  const md5 = checksums ? md5Of(from) : recorded?.md5;
+  return { name, origin: 'provider', source: source ?? recorded?.source ?? from, url: null, sha256: digest, ...(md5 ? { md5 } : {}) };
 }
 
 async function ncbiGffListed(fetchBytes, dirUrl, assembly) {
@@ -171,7 +172,10 @@ export async function runFetch({ workDir, accession, provider = null, fetchBytes
     files[role] = { name, url, sha256: digest };
   }
   const ordered = Object.fromEntries(Object.keys(FILES).map((role) => [role, files[role]]));
-  const record = previous ? { ...previous, files: { ...ordered, ...previous.files } } : { accession, assembly, fetchedAt: now(), ...extra, files: ordered };
+  const providerFiles = Object.fromEntries(Object.entries(files).filter(([, f]) => f?.origin === 'provider'));
+  const record = previous
+    ? { ...previous, files: { ...ordered, ...previous.files, ...providerFiles } }
+    : { accession, assembly, fetchedAt: now(), ...extra, files: ordered };
   writeJsonAtomic(p.fetchJson, record);
   return record;
 }
