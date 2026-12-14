@@ -13,7 +13,9 @@ import { PipelineError, readJson, readText, sha256, sha256File, swapDirs, workPa
 
 const REFINALIZE = 'run build and finalize again';
 
-export function sourceOf(accession) {
+/** The functional source: the provider fetch recorded, else GenBank or RefSeq by the accession. */
+export function sourceOf(accession, annotation = null) {
+  if (annotation?.source === 'provider') return annotation.provider;
   if (accession.startsWith('GCA_')) return 'GenBank';
   if (accession.startsWith('GCF_')) return 'RefSeq';
   return null;
@@ -62,14 +64,16 @@ export function runFunctional({ workDir }) {
   rmSync(functionalPaths(workDir).functionalJson, { force: true });
   const { build, sha256: genomeBuildSha256 } = readGenomeBuild(workDir, 'functional');
   const { genomeBuildJson } = workPaths(workDir);
-  const source = sourceOf(build.accession);
+  const { fetchJson } = workPaths(workDir);
+  const annotation = readJson(fetchJson, 'functional', 'run fetch <assemblyAccession> first').annotation ?? null;
+  const source = sourceOf(build.accession, annotation);
   if (!source) throw new PipelineError('functional', genomeBuildJson, `has accession ${build.accession}, neither GCA_ nor GCF_`, REFINALIZE);
   const date = gafDate(build.finalizedAt);
   if (!date) throw new PipelineError('functional', genomeBuildJson, 'has no finalizedAt timestamp', REFINALIZE);
   const taxonId = readTaxonId(workDir);
   const ctx = { source, taxonId, date };
   const { features, unresolved, notLoaded, codingTranscripts } = readFeatures(build, workDir);
-  const extracted = extractDatasets(features, { source, codingTranscripts });
+  const extracted = extractDatasets(features, { source, codingTranscripts, provider: annotation?.source === 'provider' });
   const datasets = extracted.datasets.map((d) => {
     const text = fileText(d, ctx);
     return { ...d, text, sha256: sha256(text) };

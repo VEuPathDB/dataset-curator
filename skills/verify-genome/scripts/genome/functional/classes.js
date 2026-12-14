@@ -1,9 +1,10 @@
 import { finding } from '../checks.js';
 import { dbxrefDataset } from './dbxref-urls.js';
 import { proteinIdOf } from '../feature-types.js';
-import { attrValues, GO_ASPECTS, goValues, isEc, parseDbxref } from './values.js';
+import { attrValues, GO_ASPECTS, goValues, isEc, ontologyTermValues, parseDbxref } from './values.js';
 import { compare, gafLine, productRows, uniqueSorted } from './writers.js';
 
+const ONTOLOGY_TERM = 'Ontology_term';
 const GENE = (f) => f.kind === 'gene';
 const RNA = (f) => f.kind === 'rna';
 const CDS = (f) => f.kind === 'cds';
@@ -66,8 +67,14 @@ function dbxrefColumns(feature, key) {
 }
 
 function goColumns(feature, key) {
-  const { values, bad } = goValues(feature.group, key);
-  return { values: values.map((go) => ({ cols: [go.goId, go.reference, go.evidence, GO_ASPECTS[key]] })), bad };
+  const { values, bad } = key === ONTOLOGY_TERM ? ontologyTermValues(feature.group) : goValues(feature.group, key);
+  return { values: values.map((go) => ({ cols: [go.goId, go.reference, go.evidence, GO_ASPECTS[key] ?? ''] })), bad };
+}
+
+function goAssociations(found, ctx, spec) {
+  const made = single(found, ctx, spec);
+  const noAspect = [...new Set(found.filter((o) => o.cols[3] === '').map((o) => o.id))];
+  return { ...made, findings: [finding('functional', 'goAspectMissing', 'warning', noAspect, 'transcripts with Ontology_term GO terms, which carry no aspect (F, P or C); the GAF aspect column is empty')] };
 }
 
 function ecColumns(feature, key) {
@@ -115,7 +122,11 @@ function dbxrefDatasets(found, ctx) {
 
 /** The extraction table: per dataset, the attributes it reads, the features it reads them from, the ID level and the file. */
 export const DATASETS = Object.freeze([
-  { datasetClass: 'productNames', name: (source) => source, keys: ['product'], from: anyOf(CDS, RNA_WITHOUT_CDS), level: 'transcript', file: 'products.txt', finish: products },
+  {
+    // a provider GFF (MAKER and the like) may put product on the mRNA only; NCBI's mRNA product names the variant, so it is not read there
+    datasetClass: 'productNames', name: (source) => source, keys: ['product'], from: anyOf(CDS, RNA_WITHOUT_CDS), providerFrom: anyOf(CDS, RNA),
+    level: 'transcript', file: 'products.txt', finish: products
+  },
   { datasetClass: 'geneName', name: (source) => source, keys: ['gene'], from: anyOf(GENE, RNA, CDS), level: 'gene', file: 'geneName.txt', finish: geneNames },
   { datasetClass: 'comments', name: (source) => `${source}_transcript`, keys: ['Note'], from: anyOf(RNA, CDS), level: 'transcript', file: 'comments.txt' },
   { datasetClass: 'comments', name: (source) => `${source}_gene`, keys: ['Note'], from: GENE, level: 'gene', file: 'comments.txt' },
@@ -127,9 +138,9 @@ export const DATASETS = Object.freeze([
     columns: dbxrefColumns, finish: dbxrefDatasets, badCheck: { check: 'badDbxref', message: 'Dbxref values with no "prefix:" part; they are skipped' }
   },
   {
-    datasetClass: 'GeneOntologyAssociations', name: (source) => source, keys: Object.keys(GO_ASPECTS), from: anyOf(RNA, CDS), level: 'transcript',
-    file: 'associations.gas', columns: goColumns, format: gafLine,
-    badCheck: { check: 'badGo', message: 'go_* values that are not term|GO id|PMIDs|evidence; they are skipped' }
+    datasetClass: 'GeneOntologyAssociations', name: (source) => source, keys: Object.keys(GO_ASPECTS), providerKeys: [ONTOLOGY_TERM], from: anyOf(RNA, CDS),
+    level: 'transcript', file: 'associations.gas', columns: goColumns, format: gafLine, finish: goAssociations,
+    badCheck: { check: 'badGo', message: 'go_* values that are not term|GO id|PMIDs|evidence, or Ontology_term GO values that are not GO:digits; they are skipped' }
   },
   {
     datasetClass: 'EnzymeCommissionAssociations', name: (source) => source, keys: ['EC_number'], from: CDS, level: 'protein', file: 'ec.txt',
@@ -143,10 +154,12 @@ function occurrences(spec, features, ctx) {
   const columns = spec.columns ?? plainColumns;
   const found = [];
   const bad = [];
+  const from = (ctx.provider && spec.providerFrom) || spec.from;
+  const keys = ctx.provider ? [...spec.keys, ...(spec.providerKeys ?? [])] : spec.keys;
   for (const feature of features) {
-    if (!spec.from(feature)) continue;
+    if (!from(feature)) continue;
     const id = ID_AT[spec.level](feature);
-    for (const key of spec.keys) {
+    for (const key of keys) {
       if (ctx.synthesized.has(feature) && GENE_ATTRIBUTES.has(key)) continue;
       const read = columns(feature, key);
       for (const value of read.values) found.push({ id, cols: value.cols, prefix: value.prefix ?? null, feature });
@@ -157,7 +170,7 @@ function occurrences(spec, features, ctx) {
 }
 
 /** Every dataset of the table with its rows, and the findings; a dataset without rows is left out and named in emptyClass. */
-export function extractDatasets(features, { source, codingTranscripts }) {
+export function extractDatasets(features, { source, codingTranscripts, provider = false }) {
   const transcripts = new Map();
   for (const f of features.filter(RNA)) transcripts.set(f.gene, [...(transcripts.get(f.gene) ?? []), f.transcript]);
   const locusTags = new Map();
@@ -169,6 +182,7 @@ export function extractDatasets(features, { source, codingTranscripts }) {
   const geneGroups = new Set(features.filter(GENE).map((f) => f.group));
   const ctx = {
     source,
+    provider,
     codingTranscripts,
     transcriptsOf: (gene) => transcripts.get(gene) ?? [],
     locusTagsOf: (gene) => locusTags.get(gene) ?? new Set(),
