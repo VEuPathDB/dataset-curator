@@ -219,3 +219,15 @@ test('organismRecord reports a missing prop once, a non-string value, a newer sc
   assert.deepEqual(await check({ ...amended, schemaVersion: 3 }), ['curated/organism.json is schema version 3, newer than this tool knows; update the tool']);
   assert.deepEqual(await check({ ...amended, genomeSource: 'RefSeq' }), [`constant genomeSource is "GenBank" but the organism record says "RefSeq"; ${AMEND}`]);
 });
+
+test('matchesBuild expects a provider proposal\'s functAnnotVersion from its annotation version', async () => {
+  const workArea = genomeWorkArea();
+  const p = amendedProposal(workArea);
+  const ctx = { workArea, proposalDir: p.dir, manifest: p.manifest };
+  editJson(join(p.dir, 'manifest.json'), (m) => ({
+    ...m, annotation: { source: 'provider', provider: 'Lab', version: '2026-12-04' }, staging: [{ path: 'genome.gff' }]
+  }));
+  assert.equal((await matchesBuild.run(ctx)).length, 1);
+  editJson(join(p.dir, 'curated/organism.json'), (r) => ({ ...r, constants: { ...r.constants, functAnnotVersion: '2026-12-04' } }));
+  assert.deepEqual(await matchesBuild.run(ctx), []);
+});
