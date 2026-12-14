@@ -20,7 +20,7 @@ const AMEND = 'run amend-proposal.js and publish';
 
 test('genome-assembly registers its validators, the work-area ones first', async () => {
   assert.deepEqual((await validatorsFor('genome-assembly')).map((v) => [v.name, v.kind]), [
-    ['records', 'preprocess'], ['matchesBuild', 'preprocess'], ['ids', 'preprocess'], ['pipelineFindings', 'preprocess'],
+    ['records', 'preprocess'], ['annotationSource', 'preprocess'], ['matchesBuild', 'preprocess'], ['ids', 'preprocess'], ['pipelineFindings', 'preprocess'],
     ['entryShape', 'content'], ['organismRecord', 'content']
   ]);
 });

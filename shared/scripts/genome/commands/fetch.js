@@ -46,6 +46,8 @@ async function assemblyDir(accession, dirUrl, fetchBytes) {
 const isGzip = (body) => body.length >= 2 && body[0] === 0x1f && body[1] === 0x8b;
 
 const REMOTE = /^[^/]*:/;
+const SOURCE_FORM = /^(?:https?:\/\/\S+|(?:[\w.-]+:)?\/\S*)$/;
+
 const FRESH = 'start a fresh --workDir for another annotation';
 
 function md5Of(path) {
@@ -114,6 +116,9 @@ export async function runFetch({ workDir, accession, provider = null, fetchBytes
   const source = provider?.gff ? 'provider' : 'genbank';
   if (!provider?.gff && provider && Object.values(provider).some(Boolean)) {
     throw new PipelineError('fetch', '--providerGff', 'is required with the other --provider options', 'pass --providerGff <the provider GFF>');
+  }
+  if (provider?.gff && !SOURCE_FORM.test(provider.source ?? '')) {
+    throw new PipelineError('fetch', '--providerSource', `must be host:/absolute/path, /absolute/path or an http(s) URL, not "${provider.source ?? ''}"`, 'pass where the data loader copied the file from');
   }
   if (provider?.gff && !(provider.name && provider.version)) {
     throw new PipelineError('fetch', '--providerGff', 'needs --providerName and --providerVersion', 'pass the annotation provider and version the proposal records (or the data loader gives)');

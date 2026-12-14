@@ -21,7 +21,16 @@ const section = (step, args, time, { reads = [], writes = [], writesLabel = 'wri
 const fileFact = (label, file, sha) => `${label} \`${file}\`, sha256 \`${sha}\``;
 
 function fetchFacts(fetch) {
-  return Object.entries(fetch.files).filter(([, f]) => f).map(([role, f]) => `${role}: ${f.url}, sha256 \`${f.sha256}\``);
+  const from = (f) => (f.origin === 'provider' ? `provider file copied from ${f.source}` : f.url);
+  const annotation = fetch.annotation ? [`annotation: ${fetch.annotation.provider} ${fetch.annotation.version} (provider)`] : [];
+  return [...annotation, ...Object.entries(fetch.files).filter(([, f]) => f).map(([role, f]) => `${role}: ${from(f)}, sha256 \`${f.sha256}\``)];
+}
+
+function fetchArgs(fetch) {
+  if (!fetch.annotation) return `${fetch.accession} ${WORK}`;
+  const { gff, protein } = fetch.files;
+  const proteinArg = protein?.origin === 'provider' ? ` --providerProtein fetch/${protein.name}` : '';
+  return `${fetch.accession} ${WORK} --providerGff fetch/${gff.name} --providerSource ${gff.source} --providerName ${fetch.annotation.provider} --providerVersion ${fetch.annotation.version}${proteinArg}`;
 }
 
 function transformFact({ name, changes, via }) {
@@ -62,7 +71,7 @@ export function commandsText({ fetch, genomeBuild, trial, functional }) {
     `# Genome pipeline commands for ${fetch.accession}`, '',
     `Generator: ${name} ${version}`, '',
     'Each `workspace/<partition>/genome.gff3` is in that partition\'s own entry workspace; the other `workspace/` files are in the primary sequence entry\'s.', '',
-    ...section('fetch', `${fetch.accession} ${WORK}`, fetch.fetchedAt, { writes: [...fetched, ws('fetch.json')], facts: fetchFacts(fetch) }),
+    ...section('fetch', fetchArgs(fetch), fetch.fetchedAt, { writes: [...fetched, ws('fetch.json')], facts: fetchFacts(fetch) }),
     ...section('survey', `${WORK} ${CHECKOUT}`, null, { reads: [`fromProvider/${fetch.files.gff.name}`], writes: [ws('survey.json')] }),
     ...section('build', `${WORK} ${CHECKOUT}`, genomeBuild.builtAt, {
       reads: [ws('recipe.json'), ...inputFiles, ...fetched],

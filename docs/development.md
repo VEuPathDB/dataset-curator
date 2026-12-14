@@ -343,6 +343,18 @@ manifest without it) and `note` (optional) render as the history row's functiona
 unless the overrides change them; `genbank` and `none` are re-derived from the
 report each run.
 
+At verify, a provider annotation enters the work area through `genome-pipeline.js
+fetch --providerGff --providerSource --providerName --providerVersion`, which
+writes `fetch.json` `annotation: { source, provider, version }` and records the
+GFF role with `origin: "provider"`, `source` and `url: null`. The pipeline reads
+the work area only: `functional` names datasets after `annotation.provider`, and
+the entries' features and functional sources come from `files.gff.source`
+(`entries.js` `fileSource`). `annotationProblems` in `genome-assembly/preprocess.js`
+(used by amend-proposal and the `annotationSource` validator) ties the work area
+to the proposal: source, provider, version, and the sha256 of a provider file
+the manifest stages under the same name. Spec:
+`docs/superpowers/specs/2026-12-14-provider-gff-annotation-design.md`.
+
 A proposal's datasets are its entries in `curated/datasets.json`
 (`{ "schemaVersion": 2, "datasets": [{ datasetClass, name, version, props, source }] }`),
 the only source of dataset identity. Read them only through `datasetsOf(dir,

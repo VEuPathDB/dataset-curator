@@ -1,7 +1,7 @@
 import { readCuratedJson, readInputJson, ORGANISM_RECORD_FILENAME, AMENDED_ORGANISM_KEYS } from '../_common.js';
 import { entriesFrom } from './entries.js';
 import { organismValueProblems } from './organism-values.js';
-import { preprocessedProblems, readPreprocessed } from './preprocess.js';
+import { annotationProblems, preprocessedProblems, readPreprocessed } from './preprocess.js';
 
 export const ORGANISM_RECORD_SCHEMA_VERSION = 2;
 const HUGE_GENOME = 1_000_000_000;
@@ -12,8 +12,21 @@ const orthomclNeverDerived = (abbrev) => (abbrev === undefined ? 'orthomclAbbrev
 export const reportOf = (proposalDir, manifest) => readInputJson(proposalDir, `${manifest.accession}_dataset_report.json`).reports?.[0] ?? {};
 export const assemblyReleaseDate = (report) => report.assembly_info?.release_date ?? '';
 
-/** The constants the entries reference: the genome's source and version from the record, the annotation's date from the report. */
-export function constantsFrom(record, report) {
+/**
+ * The constants the entries reference: the genome's source and version from the record; the annotation's version from
+ * a provider annotation, else its date from the report.
+ */
+export function constantsFrom(record, report, annotation = { source: 'genbank' }) {
+  if (annotation.source === 'provider') {
+    return {
+      constants: { genomeSource: record.genomeSource, genomeVersion: record.genomeVersion, functAnnotVersion: annotation.version },
+      sources: {
+        genomeSource: 'curated/organism.json genomeSource',
+        genomeVersion: 'curated/organism.json genomeVersion',
+        functAnnotVersion: 'manifest annotation.version (provider annotation)'
+      }
+    };
+  }
   const released = report.annotation_info?.release_date;
   return {
     constants: { genomeSource: record.genomeSource, genomeVersion: record.genomeVersion, functAnnotVersion: released || record.genomeVersion },
@@ -81,10 +94,12 @@ export function preprocessedAmendment({ workArea, proposalDir, manifest, given =
   if (given.familyRepOrganismAbbrev !== undefined && !/^\S+$/.test(given.familyRepOrganismAbbrev)) {
     throw new Error(`familyRepOrganismAbbrev must be an organism abbreviation, not "${given.familyRepOrganismAbbrev}"`);
   }
-  if (annotation.source !== 'genbank') {
-    throw new Error(`${manifest.accession} has annotation source "${annotation.source}"; provider GFF annotation is not supported yet and unannotated genomes are not handled by verify-genome`);
+  if (!['genbank', 'provider'].includes(annotation.source)) {
+    throw new Error(`${manifest.accession} has annotation source "${annotation.source}"; unannotated genomes are not handled by verify-genome`);
   }
   const records = readPreprocessed(workArea);
+  const disagreement = annotationProblems(records.fetch, annotation, manifest.staging ?? []).errors;
+  if (disagreement.length) throw new Error(`The work area ${workArea} does not hold the proposal's annotation:\n  - ${disagreement.join('\n  - ')}`);
   if (records.genomeBuild.accession !== manifest.accession) throw new Error(`The work area ${workArea} holds ${records.genomeBuild.accession}, not ${manifest.accession}`);
   const problems = preprocessedProblems(records, workArea);
   if (problems.length) throw new Error(`The work area ${workArea} cannot amend ${manifest.accession}:\n  - ${problems.join('\n  - ')}`);
@@ -92,7 +107,7 @@ export function preprocessedAmendment({ workArea, proposalDir, manifest, given =
   const report = reportOf(proposalDir, manifest);
   const organism = organismFrom({ records, record, report, proposed: manifest.organisms[0].proposedOrganismAbbrev, given, orthomclAbbrevProblem });
   if (organism.problems.length) throw new Error(`The organism record of ${manifest.accession} cannot be amended:\n  - ${organism.problems.join('\n  - ')}`);
-  const constants = constantsFrom(record, report);
+  const constants = constantsFrom(record, report, annotation);
   return {
     entries: entriesFrom(records, { releaseDate: assemblyReleaseDate(report) }),
     constants: constants.constants,

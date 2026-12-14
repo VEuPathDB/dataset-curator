@@ -15,10 +15,47 @@ export const RERUN_REPORT = `run ${PIPELINE} report`;
 function readFetchRecord(workArea) {
   const { fetchJson } = workPaths(workArea);
   const record = readJson(fetchJson, COMMAND, `run ${PIPELINE} fetch`);
-  if (!['gff', 'fasta', 'report'].every((role) => typeof record?.files?.[role]?.url === 'string')) {
-    throw new PipelineError(COMMAND, fetchJson, 'is incomplete: it needs files.gff, files.fasta and files.report with their url', 'delete fetch/fetch.json and run fetch again');
+  const located = (f) => typeof f?.url === 'string' || (f?.origin === 'provider' && typeof f.source === 'string');
+  if (!['gff', 'fasta', 'report'].every((role) => located(record?.files?.[role]))) {
+    throw new PipelineError(COMMAND, fetchJson, 'is incomplete: it needs files.gff, files.fasta and files.report with their url (or a provider file\'s source)', 'delete fetch/fetch.json and run fetch again');
   }
   return record;
+}
+
+const REFETCH_PROVIDER = `start a fresh work area and run ${PIPELINE} fetch with the proposal's provider annotation`;
+
+/**
+ * Where the work area's annotation and the proposal's disagree: { errors, warnings }. The source and the provider's name
+ * and version must match, and so must the sha256 of a provider file the manifest stages under the same name; a functional
+ * provider or version other than the structural one is a warning (functional datasets are named after the structural provider).
+ */
+export function annotationProblems(fetch, annotation, staging = []) {
+  const errors = [];
+  const warnings = [];
+  const workSource = fetch.annotation?.source ?? 'genbank';
+  if (workSource !== annotation.source) {
+    const next = annotation.source === 'provider' ? REFETCH_PROVIDER : 'revise the proposal\'s annotation, or start a fresh work area that matches it';
+    errors.push(`fetch.json has ${workSource} annotation, but the proposal's annotation source is "${annotation.source}"; ${next}`);
+    return { errors, warnings };
+  }
+  if (workSource !== 'provider') return { errors, warnings };
+  for (const key of ['provider', 'version']) {
+    if (fetch.annotation[key] !== annotation[key]) errors.push(`fetch.json records annotation ${key} "${fetch.annotation[key]}", but the proposal has "${annotation[key]}"; ${REFETCH_PROVIDER}`);
+  }
+  for (const role of ['gff', 'protein']) {
+    const file = fetch.files?.[role];
+    if (file?.origin !== 'provider') continue;
+    const staged = staging.find((s) => s.path.split('/').at(-1) === file.name && s.sha256);
+    if (staged && staged.sha256 !== file.sha256) {
+      errors.push(`fetch/${file.name} (sha256 ${file.sha256}) is not the file the proposal stages as ${staged.path} (sha256 ${staged.sha256}); copy the staged file again and ${REFETCH_PROVIDER}`);
+    }
+  }
+  for (const [key, structural] of [['functionalProvider', 'provider'], ['functionalVersion', 'version']]) {
+    if (annotation[key] !== undefined && annotation[key] !== annotation[structural]) {
+      warnings.push(`the proposal's ${key} "${annotation[key]}" differs from its ${structural} "${annotation[structural]}"; functional datasets are named after the ${structural}`);
+    }
+  }
+  return { errors, warnings };
 }
 
 /**

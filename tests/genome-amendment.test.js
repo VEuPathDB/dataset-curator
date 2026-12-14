@@ -115,7 +115,7 @@ test('preprocessedAmendment refuses organism props it cannot settle, naming the 
   assert.equal(rep.organism.isFamilyRepresentative, 'true');
   assert.throws(() => amend(workArea, { report: { assembly_stats: {} } }), /no assembly_stats\.total_sequence_length; pass --organism isHugeGenome=true or false/);
   assert.throws(() => amend(workArea, { record: { isAnnotatedGenome: 'false' } }),
-    /GCA_000001\.1 has annotation source "none"; provider GFF annotation is not supported yet and unannotated genomes are not handled by verify-genome/);
+    /GCA_000001\.1 has annotation source "none"; unannotated genomes are not handled by verify-genome/);
 });
 
 test('an empty familyRepOrganismAbbrev is never taken to mean the organism represents its family', () => {
