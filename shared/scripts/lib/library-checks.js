@@ -1,4 +1,4 @@
-/** Quick checks that ENA runs are DNA sequencing with reads of an expected library strategy. Pure: runs in, messages out. */
+/** Short-read platform, library strategy and depth checks on ENA runs, shared by propose and verify for DNA and RNA types. Pure: runs in, messages out. */
 
 export const MAX_ILLUMINA_READ_LENGTH = 300;
 export const PLATFORM_CLASSES = { longRead: ['OXFORD_NANOPORE', 'PACBIO_SMRT'], mgi: ['BGISEQ', 'DNBSEQ'], ionTorrent: ['ION_TORRENT'] };

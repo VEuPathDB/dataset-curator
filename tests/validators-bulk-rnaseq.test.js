@@ -192,7 +192,7 @@ test('consistency passes checkCurated errors through', async () => {
 });
 
 import { perlParse } from '../shared/scripts/dataset-types/bulk-rnaseq/validators/perl-parse.js';
-import { stf } from '../shared/scripts/dataset-types/bulk-rnaseq/validators/stf.js';
+import { stf } from '../shared/scripts/dataset-types/_validators/stf.js';
 
 const acd = { libDir: '/acd/Load/lib/perl', perl: '/usr/bin/perl', version: 'c0ffee' };
 const parsedAs = (parsed) => () => JSON.stringify(parsed);

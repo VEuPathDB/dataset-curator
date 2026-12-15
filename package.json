@@ -1,6 +1,6 @@
 {
   "name": "@veupathdb/dataset-curator",
-  "version": "6.5.1",
+  "version": "6.6.0",
   "description": "Claude Skills for curating datasets for VEuPathDB resources",
   "private": true,
   "type": "module",
@@ -668,7 +668,7 @@
       "verify-bulk-rnaseq",
       "load-proposals"
     ],
-    "scripts/dataset-types/bulk-rnaseq/validators/stf.js": [
+    "scripts/dataset-types/_validators/stf.js": [
       "verify-bulk-rnaseq",
       "load-proposals"
     ],
