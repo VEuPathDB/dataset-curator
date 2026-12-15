@@ -12,4 +12,4 @@ function targetedCaptureWarning(runs) {
 }
 
 /** Run order matters: the report lists findings in this order. */
-export const validators = [sraLibraryValidator('dnaseq', { extra: targetedCaptureWarning }), sraConsistencyValidator(dnaseq), stf];
+export const validators = [sraLibraryValidator('dnaseq', { extra: targetedCaptureWarning, warnStrategy: (r) => r.library_strategy !== 'Targeted-Capture' }), sraConsistencyValidator(dnaseq), stf];

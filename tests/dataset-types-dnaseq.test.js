@@ -179,3 +179,16 @@ test('the shipped ticket config labels dnaseq tickets "dnaseq"', () => {
   const cfg = JSON.parse(readFileSync(new URL('../shared/resources/curator.config.json', import.meta.url), 'utf-8'));
   assert.equal(cfg.ticket.github.typeLabels.dnaseq, 'dnaseq');
 });
+
+test('dnaseq curatedWarnings name a sample under the depth floor, unless depth is off', (t) => {
+  const dir = staged(t);
+  assert.deepEqual(dnaseq.curatedWarnings(dir), []);
+  const sra = join(dir, 'inputs', 'PRJNA000010_sra_metadata.json');
+  const meta = JSON.parse(readFileSync(sra, 'utf-8'));
+  meta.runs.find((r) => r.run_accession === 'SRR13').base_count = '90000000';
+  writeFileSync(sra, JSON.stringify(meta));
+  const [warning, ...rest] = dnaseq.curatedWarnings(dir);
+  assert.deepEqual(rest, []);
+  assert.match(warning, /has 90 Mb in SRR13; at least 100 Mb are needed$/);
+  assert.deepEqual(dnaseq.curatedWarnings(dir, { depth: false }), []);
+});

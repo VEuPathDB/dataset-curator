@@ -4,7 +4,7 @@ import { readDatasetClassOnRef } from '../../lib/dataset-classes.js';
 const NAME = 'consistency';
 const finding = (severity, message) => ({ validator: NAME, severity, message });
 
-/** The type's checkCurated, then (verify only: load re-checks entries as it renders) each entry's rules, then its curated warnings. */
+/** The type's checkCurated, then (verify only: load re-checks entries as it renders) each entry's rules, then its curated warnings but depth (library errors on it). */
 export function sraConsistencyValidator(typeModule) {
   return {
     name: NAME,
@@ -30,7 +30,7 @@ export function sraConsistencyValidator(typeModule) {
           }
         }
       }
-      found.push(...(typeModule.curatedWarnings?.(proposalDir) ?? []).map((m) => finding('warning', m)));
+      found.push(...(typeModule.curatedWarnings?.(proposalDir, { depth: false }) ?? []).map((m) => finding('warning', m)));
       return found;
     }
   };

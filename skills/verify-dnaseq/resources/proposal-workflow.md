@@ -106,7 +106,7 @@ A proposal carries *proposed* organism abbreviations. Two rules:
   against `origin/rebuild<RR>` and the genome proposals pending on
   `origin/master`, and the proposal is refused or warned.
 - **Phase 2 settles.** Each abbreviation is settled against the rebuild
-  branch; on any conflict a person decides. For RNA-seq and DNA-seq that is
+  branch; on any conflict a person decides. For RNA-seq, DNA-seq and ChIP-seq that is
   at preprocessing (`prepare-delivery.js --settle`), and load follows the
   recorded settlement. Genome assemblies are settled at load (`--settle`).
 
@@ -136,7 +136,7 @@ Genomes load before the datasets linked to them.
    presenter into the first organism's project file and a dataset entry into
    each organism's own file, commits, pushes, opens a PR against
    `rebuild<RR>`, and sets the ticket's Status to `Loading in progress`. For
-   RNA-seq and DNA-seq it settles organisms as the delivery record says and
+   RNA-seq, DNA-seq and ChIP-seq it settles organisms as the delivery record says and
    refuses a missing record, a record for another rebuild branch or earlier
    proposal, or drift. A functional annotation update renders no presenter:
    its load edits files instead, adding a history row for the build to the
@@ -201,7 +201,7 @@ earlier run with no open PR is refused with the command to delete it.
   | `Proposed` | `merge-proposal.js`, or the person merging, by hand | Merged, awaiting verification (also an open update PR of a merged proposal) |
   | `Preprocessing` | `start-verification.js` (optional), which also assigns the issue to you | Someone is verifying and preprocessing it |
   | `Needs revision` | `request-revision.js`, or by hand | Sent back to the curator with a reason |
-  | `Ready to load` | `mark-ready.js`, after verification (and, for types with validators, a current report; for RNA-seq and DNA-seq, the current delivery) | Verified; the only status load accepts |
+  | `Ready to load` | `mark-ready.js`, after verification (and, for types with validators, a current report; for RNA-seq, DNA-seq and ChIP-seq, the current delivery) | Verified; the only status load accepts |
   | `Loading in progress` | `load-proposal.js` | Load PR open |
   | `Post Load QA` | `mark-loaded.js`, after the load PR merges | Loaded; the data loaders check it |
   | `Final QA` | the data loaders, by hand | Final check |

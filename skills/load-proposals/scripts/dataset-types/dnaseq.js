@@ -7,7 +7,7 @@ import {
 } from './_common.js';
 import { DATASET_TYPE_META } from './meta.js';
 import { DEFAULT_SOURCE, bioprojectLinks, methodologyFrom } from './_sra-samples.js';
-import { sraExperimentType, runsOf, usedRuns, organismOf } from './_sra-experiment.js';
+import { sraExperimentType, runsOf, usedRuns, organismOf, depthWarnings } from './_sra-experiment.js';
 import { libraryProblems } from '../lib/library-checks.js';
 
 export const datasetClasses = ['dnaseqExperiment'];
@@ -101,3 +101,6 @@ export function entryProblems(proposalDir, manifest, entry, classDef) {
 }
 
 export const corpus = { root: 'common/dnaSeq/sampleDetailsForEda', layout: 'per-organism' };
+
+/** Phase 1: what write-proposal prints for the curator once the records agree. depth: false leaves depth to the library validator. */
+export const curatedWarnings = (proposalDir, { depth = true } = {}) => (depth ? depthWarnings(proposalDir, 'dnaseq') : []);

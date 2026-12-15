@@ -38,12 +38,13 @@ export function platformFindings(runs, { pipeline, longReadHint = '', warningTex
   });
 }
 
-/** Per sample (sample -> its run ids): runs missing from the metadata, runs without base_count, or total bases under the floor. */
+/** Per sample (sample -> its run ids): no runs, runs missing from the metadata, runs without base_count, or total bases under the floor. */
 export function depthProblems(runs, samples, { minSampleBases }) {
   const byRun = new Map(runs.map((r) => [r.run_accession, r]));
   const mb = (bases) => Math.floor(bases / 1e6);
   return [...samples].flatMap(([sample, set]) => {
     const ids = [...set];
+    if (!ids.length) return [`${sample}: no runs`];
     const absent = ids.filter((id) => !byRun.has(id));
     if (absent.length) return [`${sample}: ${absent.join(', ')} not in the SRA metadata`];
     const uncounted = ids.filter((id) => !/^\d+$/.test(String(byRun.get(id).base_count ?? '')));
@@ -56,9 +57,9 @@ export function depthProblems(runs, samples, { minSampleBases }) {
 /**
  * { errors, projectErrors, runErrors, warnings }: errors (project then run) are hard stops.
  * used, a set of run accessions, limits the per-run checks and depth to the runs a proposal keeps.
- * Depth is checked only when minSampleBases is given.
+ * Depth is checked only when minSampleBases is given. warnStrategy(run) false skips a run's strategy warning, for a caller that reports it.
  */
-export function libraryProblems(runs, { used, strategies = ['WGS'], minSampleBases, pipeline = 'our short-read pipelines', longReadHint, warningText } = {}) {
+export function libraryProblems(runs, { used, strategies = ['WGS'], warnStrategy = () => true, minSampleBases, pipeline = 'our short-read pipelines', longReadHint, warningText } = {}) {
   if (!runs.length) return problems(['No runs: the BioProject has no reads in SRA'], [], []);
   const projectErrors = runs.some((r) => r.library_source === 'GENOMIC') ? [] : ['No GENOMIC runs: the BioProject has no DNA sequencing'];
   const kept = used ? runs.filter((r) => used.has(r.run_accession)) : runs;
@@ -72,7 +73,7 @@ export function libraryProblems(runs, { used, strategies = ['WGS'], minSampleBas
   }
   for (const r of kept) {
     const id = r.run_accession;
-    if (!strategies.includes(r.library_strategy)) warnings.push(`${id}: library_strategy is ${r.library_strategy || 'missing'}, not ${strategies.join(' or ')}`);
+    if (!strategies.includes(r.library_strategy) && warnStrategy(r)) warnings.push(`${id}: library_strategy is ${r.library_strategy || 'missing'}, not ${strategies.join(' or ')}`);
     if (RNA_SELECTIONS.has(r.library_selection)) warnings.push(`${id}: library_selection ${r.library_selection} is an RNA selection`);
     const reads = count(r.read_count);
     const mates = (r.library_layout || '').toUpperCase() === 'PAIRED' ? 2 : 1;

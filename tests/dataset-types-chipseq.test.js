@@ -169,13 +169,40 @@ test('warnings: an unused input, a ChIP without its input, a strategy the experi
   assert.deepEqual(chipseq.curatedWarnings(mnase), ['SRR21, SRR22, SRR23, SRR24, SRR25: library_strategy ChIP-Seq, but experimentType mnase expects MNase-Seq']);
 });
 
-test('a WGS run is never a strategy mismatch', (t) => {
+test('an input\'s WGS run is not a strategy mismatch', (t) => {
   const dir = staged(t, { dataset: { props: { experimentType: 'mnase' } } });
   const sra = join(dir, 'inputs', 'PRJNA000011_sra_metadata.json');
   const meta = JSON.parse(readFileSync(sra, 'utf-8'));
   meta.runs[0].library_strategy = 'WGS';
   writeFileSync(sra, JSON.stringify(meta));
   assert.deepEqual(chipseq.curatedWarnings(dir), ['SRR22, SRR23, SRR24, SRR25: library_strategy ChIP-Seq, but experimentType mnase expects MNase-Seq']);
+});
+
+const setStrategy = (dir, id, strategy) => {
+  const sra = join(dir, 'inputs', 'PRJNA000011_sra_metadata.json');
+  const meta = JSON.parse(readFileSync(sra, 'utf-8'));
+  meta.runs.find((r) => r.run_accession === id).library_strategy = strategy;
+  writeFileSync(sra, JSON.stringify(meta));
+};
+
+test('a ChIP sample\'s WGS run is a strategy mismatch; an input\'s is not', (t) => {
+  const chip = staged(t, { dataset: HISTONE });
+  setStrategy(chip, 'SRR22', 'WGS');
+  assert.deepEqual(chipseq.curatedWarnings(chip), ['SRR22: library_strategy WGS, but experimentType histonemod expects ChIP-Seq']);
+  const input = staged(t, { dataset: HISTONE });
+  setStrategy(input, 'SRR21', 'WGS');
+  assert.deepEqual(chipseq.curatedWarnings(input), []);
+});
+
+test('chipseq curatedWarnings name a sample under the depth floor, unless depth is off', (t) => {
+  const dir = staged(t, { dataset: HISTONE });
+  const sra = join(dir, 'inputs', 'PRJNA000011_sra_metadata.json');
+  const meta = JSON.parse(readFileSync(sra, 'utf-8'));
+  for (const r of meta.runs.filter((x) => ['SRR24', 'SRR25'].includes(x.run_accession))) r.base_count = '20000000';
+  writeFileSync(sra, JSON.stringify(meta));
+  const depth = 'BF_K125ac_ChIP has 40 Mb in SRR24, SRR25; at least 50 Mb are needed';
+  assert.deepEqual(chipseq.curatedWarnings(dir), [depth]);
+  assert.deepEqual(chipseq.curatedWarnings(dir, { depth: false }), []);
 });
 
 test('a ChIP without its input calls no peaks only where peaks are called at all', (t) => {

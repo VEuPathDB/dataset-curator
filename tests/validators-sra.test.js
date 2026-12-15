@@ -58,12 +58,6 @@ test('sra library: a missing snapshot is the one error', async (t) => {
   ]);
 });
 
-test('sra library: extra findings are appended as returned', async (t) => {
-  const extra = (runs) => [{ validator: 'library', severity: 'warning', message: `${runs.length} runs` }];
-  const findings = await runCheck('chipseq', stageSraProposal(t, 'chipseq'), { extra });
-  assert.deepEqual(findings.at(-1), { validator: 'library', severity: 'warning', message: '5 runs' });
-});
-
 test('sra library: a chipseq sample under the 50 Mb floor is a depth error', async (t) => {
   const dir = stageSraProposal(t, 'chipseq');
   editSra(dir, (runs) => { run(runs, 'SRR24').base_count = '20000000'; run(runs, 'SRR25').base_count = '20000000'; });
@@ -104,6 +98,35 @@ const editJson = (path, edit) => {
   edit(json);
   writeFileSync(path, JSON.stringify(json, null, 2));
 };
+
+test('dnaseq verify: a Targeted-Capture run gets only the grouped strategy warning', async (t) => {
+  const dir = stageSraProposal(t, 'dnaseq');
+  editSra(dir, (runs) => { run(runs, 'SRR11').library_strategy = 'Targeted-Capture'; });
+  const [library] = await validatorsFor('dnaseq');
+  const warnings = ofSeverity(await library.run({ proposalDir: dir, manifest: loadManifest(dir) }), 'warning');
+  assert.deepEqual(warnings.filter((m) => /Targeted-Capture/.test(m)), [
+    'SRR11: Targeted-Capture libraries; host reads may dominate, and ngs-samples-nextflow may drop samples under its on-target fraction'
+  ]);
+});
+
+test('chipseq verify: an off-list strategy is warned once, by consistency', async (t) => {
+  const dir = stageSraProposal(t, 'chipseq', { dataset: { props: { experimentType: 'histonemod' } } });
+  editSra(dir, (runs) => { run(runs, 'SRR22').library_strategy = 'OTHER'; });
+  const findings = [];
+  for (const v of await validatorsFor('chipseq')) if (v.name !== 'stf') findings.push(...await v.run({ proposalDir: dir, manifest: loadManifest(dir), git }));
+  assert.deepEqual(ofSeverity(findings, 'warning').filter((m) => /library_strategy/.test(m)), [
+    'SRR22: library_strategy OTHER, but experimentType histonemod expects ChIP-Seq'
+  ]);
+});
+
+test('sra consistency: depth is not repeated as a warning', async (t) => {
+  const dir = stageSraProposal(t, 'chipseq');
+  editSra(dir, (runs) => { run(runs, 'SRR24').base_count = '20000000'; run(runs, 'SRR25').base_count = '20000000'; });
+  assert.deepEqual(ofSeverity(await checkConsistency('chipseq', dir), 'warning'), []);
+  const dna = stageSraProposal(t, 'dnaseq');
+  editSra(dna, (runs) => { run(runs, 'SRR13').base_count = '90000000'; });
+  assert.deepEqual(ofSeverity(await checkConsistency('dnaseq', dna), 'warning'), []);
+});
 
 test('sra consistency: the staged fixtures, old and converted shapes, have no errors', async (t) => {
   for (const type of ['dnaseq', 'chipseq']) {
