@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { sraLibraryValidator } from '../shared/scripts/dataset-types/_validators/sra-library.js';
 import { loadManifest } from '../shared/scripts/dataset-types/_common.js';
-import { stageSraProposal } from './helpers.js';
+import { validatorsFor, hasValidators } from '../shared/scripts/dataset-types/validators.js';
+import { stageSraProposal, convertToDatasetsJson, fixtures } from './helpers.js';
 
 const sraPath = (dir) => join(dir, 'inputs', `${loadManifest(dir).accession}_sra_metadata.json`);
 const editSra = (dir, edit) => {
@@ -59,4 +60,85 @@ test('sra library: extra findings are appended as returned', async (t) => {
   const extra = (runs) => [{ validator: 'library', severity: 'warning', message: `${runs.length} runs` }];
   const findings = await runCheck('chipseq', stageSraProposal(t, 'chipseq'), { extra });
   assert.deepEqual(findings.at(-1), { validator: 'library', severity: 'warning', message: '5 runs' });
+});
+
+test('sra library: a chipseq sample under the 50 Mb floor is a depth error', async (t) => {
+  const dir = stageSraProposal(t, 'chipseq');
+  editSra(dir, (runs) => { run(runs, 'SRR24').base_count = '20000000'; run(runs, 'SRR25').base_count = '20000000'; });
+  assert.ok(errors(await runCheck('chipseq', dir)).includes('BF_K125ac_ChIP has 40 Mb in SRR24, SRR25; at least 50 Mb are needed'));
+});
+
+test('sra library: a snapshot with runs, none of them curated, names each missing run and not "No runs"', async (t) => {
+  const dir = stageSraProposal(t, 'dnaseq');
+  editSra(dir, (runs) => { for (const r of runs) r.run_accession = `ERR${r.run_accession}`; });
+  const found = errors(await runCheck('dnaseq', dir));
+  assert.ok(found.length > 0);
+  assert.ok(found.every((m) => /not in the SRA metadata/.test(m)), found.join('\n'));
+});
+
+test('sra validators: dnaseq and chipseq run library, consistency, stf', async () => {
+  for (const type of ['dnaseq', 'chipseq']) {
+    assert.deepEqual((await validatorsFor(type)).map((v) => v.name), ['library', 'consistency', 'stf'], type);
+    assert.equal(hasValidators(type), true, type);
+  }
+});
+
+test('dnaseq library: Targeted-Capture runs are one warning', async (t) => {
+  const dir = stageSraProposal(t, 'dnaseq');
+  editSra(dir, (runs) => { for (const r of runs) r.library_strategy = 'Targeted-Capture'; });
+  const [library] = await validatorsFor('dnaseq');
+  const findings = (await library.run({ proposalDir: dir, manifest: loadManifest(dir) })).filter((f) => /Targeted-Capture libraries/.test(f.message));
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].severity, 'warning');
+  assert.match(findings[0].message, /^SRR1\d(, SRR1\d)*( and \d+ more)?: Targeted-Capture libraries; host reads may dominate, and ngs-samples-nextflow may drop samples under its on-target fraction$/);
+});
+
+const git = { fileExistsOnRef: () => true, showFile: () => readFileSync(join(fixtures, 'classes.xml'), 'utf-8') };
+const consistencyOf = async (type) => (await validatorsFor(type)).find((v) => v.name === 'consistency');
+const checkConsistency = async (type, dir, ctx = { git }) => (await consistencyOf(type)).run({ proposalDir: dir, manifest: loadManifest(dir), ...ctx });
+const ofSeverity = (findings, severity) => findings.filter((f) => f.severity === severity).map((f) => f.message);
+const editJson = (path, edit) => {
+  const json = JSON.parse(readFileSync(path, 'utf-8'));
+  edit(json);
+  writeFileSync(path, JSON.stringify(json, null, 2));
+};
+
+test('sra consistency: the staged fixtures, old and converted shapes, have no errors', async (t) => {
+  for (const type of ['dnaseq', 'chipseq']) {
+    const dir = stageSraProposal(t, type);
+    assert.deepEqual(ofSeverity(await checkConsistency(type, dir), 'error'), [], `${type} staged`);
+    convertToDatasetsJson(dir);
+    assert.deepEqual(ofSeverity(await checkConsistency(type, dir), 'error'), [], `${type} converted`);
+  }
+});
+
+test('sra consistency: a samplesheet input that disagrees with the annotations is an error', async (t) => {
+  const dir = stageSraProposal(t, 'chipseq');
+  const sheet = join(dir, 'curated', 'tfakST1', 'samplesheet.csv');
+  const lines = readFileSync(sheet, 'utf-8').split('\n');
+  writeFileSync(sheet, lines.map((l) => (l.startsWith('BF_H3_ChIP,') ? l.replace('BF_H3_Input', 'BF_K125ac_Input') : l)).join('\n'));
+  const found = await checkConsistency('chipseq', dir);
+  assert.ok(ofSeverity(found, 'error').some((m) => /has input/.test(m)), JSON.stringify(found));
+  assert.ok(found.every((f) => f.validator === 'consistency'));
+});
+
+test('sra consistency: curatedWarnings are warnings', async (t) => {
+  const dir = stageSraProposal(t, 'chipseq', { edit: (a) => { delete a.samples.find((s) => s.sampleId === 'BF_H3_ChIP').input; } });
+  const found = await checkConsistency('chipseq', dir);
+  assert.deepEqual(ofSeverity(found, 'error'), []);
+  assert.ok(ofSeverity(found, 'warning').includes('input BF_H3_Input is not the input of any ChIP sample'));
+});
+
+test('sra consistency: mixed layouts in the used runs are one error, not a throw', async (t) => {
+  const dir = stageSraProposal(t, 'chipseq');
+  editSra(dir, (runs) => { for (const r of runs) r.library_layout = r.run_accession === 'SRR21' ? 'SINGLE' : 'PAIRED'; });
+  const found = ofSeverity(await checkConsistency('chipseq', dir), 'error');
+  assert.equal(found.filter((m) => /mix library layouts/.test(m)).length, 1, found.join('\n'));
+});
+
+test('sra consistency: entry rules run only with git in the context', async (t) => {
+  const dir = stageSraProposal(t, 'dnaseq');
+  editJson(join(dir, 'curated', 'dataset.json'), (d) => { d.props.ploidy = '2'; });
+  assert.deepEqual(ofSeverity(await checkConsistency('dnaseq', dir, {}), 'error'), []);
+  assert.ok(ofSeverity(await checkConsistency('dnaseq', dir), 'error').includes('props.ploidy must be $$ploidy$$'));
 });

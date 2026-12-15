@@ -276,6 +276,7 @@ must be preserved when adding `sharedFiles` entries.
 | `functional-update/commands.js` | `runFetch`, `inferColumns`, `writeColumns`, `runConvert` (behind `functional-update.js`) |
 | `functional-update/delivery.js` | `preprocessedFiles`: the converted file for the entry's location |
 | `functional-update/validators/` | `converted` (preprocess) and `updateRecord` (content) |
+| `dataset-types/_validators/` | Validators shared by several types (`stf`, `sraLibraryValidator`, `sraConsistencyValidator`); the `_` prefix marks a directory that is not a dataset type |
 | `lib/library-checks.js` | `libraryProblems(runs, { used, strategies })`: project and per-run hard stops and warnings that ENA runs are DNA sequencing with reads and the type's expected `strategies`; `used` limits the per-run checks to the runs a proposal keeps |
 | `lib/released-organisms.js` | Released-site Genome Info and Stats query and the taxon or curator-pick match, with chromosome count |
 | `lib/organism-constants.js` | Checks and inserts the organism-file constants a type needs at load (DNA-seq `ploidy`) |

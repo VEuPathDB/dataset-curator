@@ -11,7 +11,7 @@ import { organismRuleOf } from '../shared/scripts/lib/manifest.js';
 const fixtures = new URL('./fixtures/', import.meta.url).pathname;
 const src = join(fixtures, 'proposals', 'PRJNA000010');
 const classDef = sraClassDef('dnaseq');
-const staged = (t) => stageSraProposal(t, 'dnaseq');
+const staged = (t, opts) => stageSraProposal(t, 'dnaseq', opts);
 
 test('dnaseq dataset name follows the classes.xml datasetLoader pattern', (t) => {
   const m = loadManifest(src);

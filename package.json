@@ -672,6 +672,18 @@
       "verify-bulk-rnaseq",
       "load-proposals"
     ],
+    "scripts/dataset-types/_validators/sra-library.js": [
+      "load-proposals"
+    ],
+    "scripts/dataset-types/_validators/sra-consistency.js": [
+      "load-proposals"
+    ],
+    "scripts/dataset-types/dnaseq/validators/index.js": [
+      "load-proposals"
+    ],
+    "scripts/dataset-types/chipseq/validators/index.js": [
+      "load-proposals"
+    ],
     "scripts/dataset-types/genome-assembly/validators/index.js": [
       "load-proposals",
       "verify-genome"

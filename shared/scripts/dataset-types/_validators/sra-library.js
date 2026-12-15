@@ -19,9 +19,11 @@ export function sraLibraryValidator(type, { extra = () => [] } = {}) {
       const samples = new Map((readCuratedJson(proposalDir, annotationsFile(manifest)).samples ?? []).map((s) => [s.sampleId, new Set(s.runs ?? [])]));
       const used = new Set([...samples.values()].flatMap((set) => [...set]));
       const runs = (metadata.runs ?? []).filter((r) => used.has(r.run_accession));
-      const { errors, warnings } = libraryProblems(runs, { used, strategies: meta.libraryStrategies, pipeline: meta.library.pipeline });
+      const { projectErrors, runErrors, warnings } = libraryProblems(runs, { used, strategies: meta.libraryStrategies, pipeline: meta.library.pipeline });
+      // With no curated run in a non-empty snapshot, "No runs" misleads; depth names each missing run.
+      const project = !runs.length && metadata.runs?.length ? [] : projectErrors;
       return [
-        ...errors.map((m) => finding('error', m)),
+        ...[...project, ...runErrors].map((m) => finding('error', m)),
         ...warnings.map((m) => finding('warning', m)),
         ...depthProblems(runs, samples, meta.library).map((m) => finding('error', m)),
         ...extra(runs)

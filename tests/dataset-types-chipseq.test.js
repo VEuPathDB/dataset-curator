@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import * as chipseq from '../shared/scripts/dataset-types/chipseq.js';
 import { DATASET_TYPES, stageSraProposal, sraClassDef } from './helpers.js';
 import { organismRuleOf } from '../shared/scripts/lib/manifest.js';
-import { validationWorkspaceFor } from '../shared/scripts/dataset-types/validators.js';
+import { validationWorkspaceFor, hasValidators } from '../shared/scripts/dataset-types/validators.js';
 import { expandPattern } from '../shared/scripts/lib/dataset-classes.js';
 import { loadManifest, renderDatasets, PREVIEW_BUILD } from '../shared/scripts/dataset-types/_common.js';
 
@@ -217,6 +217,7 @@ test('chipseq is registered, labelled "chipseq", with its own validation workspa
   const cfg = JSON.parse(readFileSync(new URL('../shared/resources/curator.config.json', import.meta.url), 'utf-8'));
   assert.equal(cfg.ticket.github.typeLabels.chipseq, 'chipseq');
   assert.equal(validationWorkspaceFor('chipseq'), 'chipseq-validation');
+  assert.equal(hasValidators('chipseq'), true);
 });
 
 const editRuns = (dir, edit) => {

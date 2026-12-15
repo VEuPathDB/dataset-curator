@@ -16,10 +16,11 @@ export const DATASET_TYPE_META = {
     hasValidators: true,
     library: { pipeline: 'bulk-rnaseq-nextflow', longReadHint: '; long reads belong in long-read-rnaseq-nextflow' }
   },
-  dnaseq: { validationWorkspace: 'dnaseq-validation', libraryStrategies: ['WGS'], library: { pipeline: 'dnaseq-nextflow', minSampleBases: 100_000_000 } },
+  dnaseq: { validationWorkspace: 'dnaseq-validation', hasValidators: true, libraryStrategies: ['WGS'], library: { pipeline: 'dnaseq-nextflow', minSampleBases: 100_000_000 } },
   /** Submitters often label input libraries WGS. */
   chipseq: {
     validationWorkspace: 'chipseq-validation',
+    hasValidators: true,
     libraryStrategies: [...new Set(Object.values(CHIPSEQ_STRATEGY_OF)), 'WGS'],
     library: { pipeline: 'bowtie-mapping-nextflow', minSampleBases: 50_000_000 }
   },
