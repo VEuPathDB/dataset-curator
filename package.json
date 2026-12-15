@@ -1,6 +1,6 @@
 {
   "name": "@veupathdb/dataset-curator",
-  "version": "6.4.0",
+  "version": "6.5.0",
   "description": "Claude Skills for curating datasets for VEuPathDB resources",
   "private": true,
   "type": "module",
@@ -680,6 +680,10 @@
       "verify-genome"
     ],
     "scripts/dataset-types/genome-assembly/validators/records.js": [
+      "load-proposals",
+      "verify-genome"
+    ],
+    "scripts/dataset-types/genome-assembly/validators/annotation-source.js": [
       "load-proposals",
       "verify-genome"
     ],

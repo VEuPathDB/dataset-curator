@@ -55,6 +55,23 @@ export function goValues(group, key) {
   return { values, bad };
 }
 
+const ONTOLOGY_GO = /^GO:(\d{1,7})$/;
+
+/**
+ * A feature's GFF3 `Ontology_term` GO values, which carry no reference, evidence or aspect: evidence is IEA (as NCBI
+ * gives annotation-pipeline terms) and the aspect is left empty, as functional-update does. Other ontologies are skipped.
+ */
+export function ontologyTermValues(group) {
+  const values = [];
+  const bad = [];
+  for (const value of attrValues(group, 'Ontology_term')) {
+    const m = value.match(ONTOLOGY_GO);
+    if (m) values.push({ goId: `GO:${m[1].padStart(7, '0')}`, reference: '', evidence: 'IEA' });
+    else if (/^GO:/i.test(value)) bad.push(value);
+  }
+  return { values, bad };
+}
+
 export const isEc = (value) => EC.test(value);
 
 export function parseDbxref(value) {

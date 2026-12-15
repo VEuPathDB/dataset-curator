@@ -23,6 +23,8 @@ import { PipelineError } from './workdir.js';
 
 const USAGE = [
   'Usage: node genome-pipeline.js fetch <assemblyAccession> --workDir <dir>',
+  '       node genome-pipeline.js fetch <assemblyAccession> --workDir <dir> --providerGff <local file> --providerSource <where it came from>',
+  '             --providerName <annotation provider> --providerVersion <annotation version> [--providerProtein <local file>] [--providerChecksums <MD5SUMS>]',
   '       node genome-pipeline.js survey --workDir <dir> --apiCommonData <ApiCommonData checkout>',
   '       node genome-pipeline.js build --workDir <dir> --apiCommonData <ApiCommonData checkout>',
   '       node genome-pipeline.js finalize --workDir <dir> --apiCommonData <ApiCommonData checkout> [--preprocessGFF3 <script>]',
@@ -33,7 +35,7 @@ const USAGE = [
 ].join('\n');
 
 const ACCEPTED = {
-  fetch: ['workDir'],
+  fetch: ['workDir', 'providerGff', 'providerSource', 'providerName', 'providerVersion', 'providerProtein', 'providerChecksums'],
   survey: ['workDir', 'apiCommonData'],
   build: ['workDir', 'apiCommonData'],
   finalize: ['workDir', 'apiCommonData', 'preprocessGFF3'],
@@ -79,7 +81,9 @@ async function main() {
   const { values, positionals } = parseArgs({
     options: {
       workDir: { type: 'string' }, apiCommonData: { type: 'string' }, preprocessGFF3: { type: 'string' },
-      taxonId: { type: 'string' }, undo: { type: 'boolean' }, ...RETIRED
+      taxonId: { type: 'string' }, undo: { type: 'boolean' },
+      providerGff: { type: 'string' }, providerSource: { type: 'string' }, providerName: { type: 'string' }, providerVersion: { type: 'string' }, providerProtein: { type: 'string' }, providerChecksums: { type: 'string' },
+      ...RETIRED
     },
     allowPositionals: true
   });
@@ -92,9 +96,15 @@ async function main() {
 
   if (command === 'fetch') {
     if (rest.length !== 1) fail(`fetch takes one assembly accession.\n${USAGE}`);
-    const record = await runFetch({ workDir, accession: rest[0] });
-    print([`Fetched ${record.assembly} into ${join(workDir, 'fetch')}`,
-      ...Object.entries(record.files).map(([role, f]) => (f ? `  ${role}: ${f.name} (sha256 ${f.sha256.slice(0, 12)})` : `  ${role}: none on NCBI`))]);
+    const { providerGff, providerSource, providerName, providerVersion, providerProtein, providerChecksums } = values;
+    if (providerGff && !providerSource) fail(`fetch --providerGff needs --providerSource: where the file came from (host:path or a URL).\n${USAGE}`);
+    const given = { gff: providerGff, source: providerSource, name: providerName, version: providerVersion, protein: providerProtein, checksums: providerChecksums };
+    const provider = Object.values(given).some(Boolean) ? given : null;
+    const record = await runFetch({ workDir, accession: rest[0], provider });
+    const from = (f) => (f.origin === 'provider' ? `provider, from ${f.source}` : 'NCBI');
+    print([`Fetched ${record.assembly} into ${join(workDir, 'fetch')}${record.annotationSource === 'provider' ? ' (provider annotation)' : ''}`,
+      ...Object.entries(record.files).map(([role, f]) => (f ? `  ${role}: ${f.name} (${from(f)}; sha256 ${f.sha256.slice(0, 12)})` : `  ${role}: none on NCBI`)),
+      ...(record.ncbiGffIgnored ? [`warning: NCBI also has a GFF (${record.ncbiGffIgnored}); the provider's annotation replaces it`] : [])]);
   } else if (command === 'survey') {
     const survey = await runSurvey({ workDir, apiCommonData });
     print([...survey.findings.map(formatFinding), `Suggested recipe: ${JSON.stringify(survey.suggestedRecipe)}`, `Wrote ${join(workDir, 'survey.json')}`]);

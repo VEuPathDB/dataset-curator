@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { PipelineError, readJson, sha256, sha256File, workPaths, writeJsonAtomic } from '../workdir.js';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { PipelineError, readJson, readText, sha256, sha256File, workPaths, writeJsonAtomic } from '../workdir.js';
 
 export const NCBI_FTP = 'https://ftp.ncbi.nlm.nih.gov/genomes/all';
 const ACCESSION = /^(GC[AF])_(\d{3})(\d{3})(\d{3})\.\d+$/;
@@ -44,18 +45,110 @@ async function assemblyDir(accession, dirUrl, fetchBytes) {
 
 const isGzip = (body) => body.length >= 2 && body[0] === 0x1f && body[1] === 0x8b;
 
-/** Downloads into fetch/; a re-run keeps local files and the first record, adds roles it lacks, and refuses drift. */
-export async function runFetch({ workDir, accession, fetchBytes = defaultFetchBytes, now = () => new Date().toISOString() }) {
+const REMOTE = /^[^/]*:/;
+const SOURCE_FORM = /^(?:https?:\/\/\S+|(?:[\w.-]+:)?\/\S*)$/;
+
+const FRESH = 'start a fresh --workDir for another annotation';
+
+function md5Of(path) {
+  return createHash('md5').update(readFileSync(path)).digest('hex');
+}
+
+/** `{ <file name>: md5 }` from an md5sum-style file; paths keep only their base name. */
+export function readChecksums(path) {
+  if (!existsSync(path)) throw new PipelineError('fetch', path, 'is missing', 'pass the MD5SUMS file that came with the provider files');
+  const sums = {};
+  for (const line of readText(path).split(/\r?\n/)) {
+    const m = line.match(/^([0-9a-f]{32})\s+\*?(.+)$/i);
+    if (m) sums[basename(m[2].trim())] = m[1].toLowerCase();
+  }
+  return sums;
+}
+
+/** Puts a local provider file into fetch/ (or adopts one already there) and records where it came from. */
+function placeProviderFile({ role, path, source, fetchDir, checksums, previous, reserved }) {
+  if (REMOTE.test(path)) {
+    throw new PipelineError('fetch', path, 'is a remote path; fetch reads local files only', `copy it here with rsync (rsync -av ${path} ${fetchDir}/), then pass --providerGff ${join(fetchDir, basename(path.replace(REMOTE, '')))}`);
+  }
+  const from = resolve(path);
+  if (!existsSync(from)) throw new PipelineError('fetch', from, 'is missing', 'check the path, or copy the provider file here first');
+  const name = basename(from);
+  if (!SAFE_NAME.test(name)) throw new PipelineError('fetch', from, `has an unusable file name "${name}"`, 'rename it; names are limited to letters, digits, _, . and -');
+  if (reserved.has(name)) throw new PipelineError('fetch', from, `has the name of an NCBI file (${name})`, 'rename the provider file');
+  const local = join(fetchDir, name);
+  const digest = sha256File(from);
+  if (checksums) {
+    const expected = checksums[name];
+    if (!expected) throw new PipelineError('fetch', name, 'is not listed in the checksums file', 'pass the checksums file that lists it, or leave --providerChecksums out');
+    const actual = md5Of(from);
+    if (actual !== expected) throw new PipelineError('fetch', from, `md5 ${actual} differs from the checksums file's ${expected}`, 'copy the provider file again');
+  }
+  const recorded = previous?.files?.[role];
+  if (recorded && (recorded.origin !== 'provider' || recorded.sha256 !== digest || recorded.name !== name)) {
+    throw new PipelineError('fetch', name, `differs from the ${role} fetch.json recorded (${recorded.origin ?? 'ncbi'} ${recorded.name}, sha256 ${recorded.sha256})`, FRESH);
+  }
+  if (resolve(dirname(from)) !== resolve(fetchDir)) {
+    if (existsSync(local) && sha256File(local) !== digest) throw new PipelineError('fetch', local, 'already exists with other content', `delete ${local} and run fetch again`);
+    if (!existsSync(local)) {
+      copyFileSync(from, `${local}.part`);
+      renameSync(`${local}.part`, local);
+    }
+  }
+  const md5 = checksums ? md5Of(from) : recorded?.md5;
+  return { name, origin: 'provider', source: source ?? recorded?.source ?? from, url: null, sha256: digest, ...(md5 ? { md5 } : {}) };
+}
+
+async function ncbiGffListed(fetchBytes, dirUrl, assembly) {
+  const listing = await download(fetchBytes, `${dirUrl}${assembly}/`);
+  return listing ? listing.toString('utf-8').includes(`${assembly}${FILES.gff}`) : false;
+}
+
+/**
+ * Downloads into fetch/; a re-run keeps local files and the first record, adds roles it lacks, and refuses drift.
+ * With `provider.gff` the annotation is the provider's: NCBI gives the sequence and report, and fetch.json records the
+ * provider file's source and sha256 (annotationSource "provider").
+ */
+export async function runFetch({ workDir, accession, provider = null, fetchBytes = defaultFetchBytes, now = () => new Date().toISOString() }) {
   const p = workPaths(workDir);
   const previous = existsSync(p.fetchJson) ? readJson(p.fetchJson, 'fetch', 'delete fetch/fetch.json and run fetch again') : null;
   if (previous && previous.accession !== accession) {
     throw new PipelineError('fetch', p.fetchJson, `holds ${previous.accession}, not ${accession}`, 'use a fresh --workDir for another assembly');
   }
+  const source = provider?.gff ? 'provider' : 'genbank';
+  if (!provider?.gff && provider && Object.values(provider).some(Boolean)) {
+    throw new PipelineError('fetch', '--providerGff', 'is required with the other --provider options', 'pass --providerGff <the provider GFF>');
+  }
+  if (provider?.gff && !SOURCE_FORM.test(provider.source ?? '')) {
+    throw new PipelineError('fetch', '--providerSource', `must be host:/absolute/path, /absolute/path or an http(s) URL, not "${provider.source ?? ''}"`, 'pass where the data loader copied the file from');
+  }
+  if (provider?.gff && !(provider.name && provider.version)) {
+    throw new PipelineError('fetch', '--providerGff', 'needs --providerName and --providerVersion', 'pass the annotation provider and version the proposal records (or the data loader gives)');
+  }
+  if (previous && annotationSourceOf(previous) !== source) {
+    throw new PipelineError('fetch', p.fetchJson, `holds ${annotationSourceOf(previous)} annotation, not ${source}`, FRESH);
+  }
   const dirUrl = assemblyDirUrl(accession);
   const assembly = await assemblyDir(accession, dirUrl, fetchBytes);
   mkdirSync(p.fetchDir, { recursive: true });
   const files = {};
+  const extra = {};
+  if (provider?.gff) {
+    const checksums = provider.checksums ? readChecksums(provider.checksums) : null;
+    const reserved = new Set(Object.values(FILES).map((suffix) => `${assembly}${suffix}`));
+    const place = (role, path, sourceText) => placeProviderFile({ role, path, source: sourceText, fetchDir: p.fetchDir, checksums, previous, reserved });
+    files.gff = place('gff', provider.gff, provider.source);
+    if (provider.protein) files.protein = place('protein', provider.protein, null);
+    extra.annotation = { source: 'provider', provider: provider.name, version: provider.version };
+    if (previous && (previous.annotation.provider !== provider.name || previous.annotation.version !== provider.version)) {
+      throw new PipelineError('fetch', p.fetchJson, `records provider ${previous.annotation.provider} ${previous.annotation.version}, not ${provider.name} ${provider.version}`, FRESH);
+    }
+    if (await ncbiGffListed(fetchBytes, dirUrl, assembly)) extra.ncbiGffIgnored = `${dirUrl}${assembly}/${assembly}${FILES.gff}`;
+  }
   for (const [role, suffix] of Object.entries(FILES)) {
+    if (files[role] !== undefined || (role === 'gff' && provider?.gff)) continue;
+    if (previous?.files?.[role]?.origin === 'provider') {
+      throw new PipelineError('fetch', previous.files[role].name, `is the provider's ${role} in fetch.json, and this run names none`, `pass --provider${role === 'protein' ? 'Protein' : 'Gff'} ${previous.files[role].name} again`);
+    }
     const name = `${assembly}${suffix}`;
     const url = `${dirUrl}${assembly}/${name}`;
     const local = join(p.fetchDir, name);
@@ -78,7 +171,11 @@ export async function runFetch({ workDir, accession, fetchBytes = defaultFetchBy
     } else if (sha256File(local) !== digest) throw new PipelineError('fetch', local, 'differs from NCBI\'s copy', `delete ${local} and run fetch again`);
     files[role] = { name, url, sha256: digest };
   }
-  const record = previous ? { ...previous, files: { ...files, ...previous.files } } : { accession, assembly, fetchedAt: now(), files };
+  const ordered = Object.fromEntries(Object.keys(FILES).map((role) => [role, files[role]]));
+  const providerFiles = Object.fromEntries(Object.entries(files).filter(([, f]) => f?.origin === 'provider'));
+  const record = previous
+    ? { ...previous, files: { ...ordered, ...previous.files, ...providerFiles } }
+    : { accession, assembly, fetchedAt: now(), ...extra, files: ordered };
   writeJsonAtomic(p.fetchJson, record);
   return record;
 }
@@ -91,6 +188,9 @@ function recordProblems(record) {
     ...Object.keys(FILES).filter((role) => !isValid(role, record?.files?.[role])).map((role) => `files.${role} name and sha256`)
   ];
 }
+
+/** `provider` when fetch took the annotation from the provider, else `genbank` (records before provider support). */
+export const annotationSourceOf = (record) => record?.annotation?.source ?? 'genbank';
 
 export const PROTEIN_UNKNOWN = 'fetch.json predates the protein file, so none was looked for; next: run fetch again to look for a protein file';
 

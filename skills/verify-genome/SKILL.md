@@ -1,6 +1,6 @@
 ---
 name: verify-genome
-description: Data loading team - verify a merged annotated genome assembly proposal before it loads. Claims it, preprocesses its NCBI annotation in the proposal's work area (genome-pipeline.js fetch, survey, build, finalize; runs the trial ISF load in a sandbox container of the template image; functional; report), asks about ID changes before and after the trial, amends the proposal with its dataset entries and organism props by pull request (amend-proposal, publish-proposal, merge-proposal), runs validate-proposal (pipeline records, functional IDs, the amendment against the build, pipeline findings, entry shape, organism record), prepares the manual delivery from the work area with prepare-delivery, reviews it with the user, then mark-ready or request-revision
+description: Data loading team - verify a merged annotated genome assembly proposal before it loads. Claims it, preprocesses its NCBI or provider-GFF annotation in the proposal's work area (genome-pipeline.js fetch, survey, build, finalize; runs the trial ISF load in a sandbox container of the template image; functional; report), asks about ID changes before and after the trial, amends the proposal with its dataset entries and organism props by pull request (amend-proposal, publish-proposal, merge-proposal), runs validate-proposal (pipeline records, functional IDs, the amendment against the build, pipeline findings, entry shape, organism record), prepares the manual delivery from the work area with prepare-delivery, reviews it with the user, then mark-ready or request-revision
 ---
 
 # Verify an Annotated Genome Proposal
@@ -10,9 +10,9 @@ step. This page adds what is specific to annotated genomes: preprocessing,
 which makes the files a genome loads, and the amendment, which writes what
 preprocessing settled into the proposal.
 
-Only GenBank-annotated genomes are supported for now. Provider GFF annotation
-comes later, and unannotated genomes are not handled by verify-genome:
-amend-proposal refuses both.
+The annotation is GenBank's or RefSeq's (manifest `annotation.source`
+`genbank`), or the provider's own GFF (`provider`). Unannotated genomes are not
+handled by verify-genome: amend-proposal refuses them.
 
 ## Workspace
 
@@ -79,6 +79,44 @@ Also ask the data loader for the ApiCommonData checkout (`<ApiCommonData>`).
 node scripts/genome/genome-pipeline.js fetch <ACCESSION> --workDir <work>
 node scripts/genome/genome-pipeline.js survey --workDir <work> --apiCommonData <ApiCommonData>
 ```
+
+**No annotation on NCBI.** If fetch fails with `has no annotation GFF`, ask the
+user whether the annotation is available elsewhere (the submitters' GFF on
+dataStaging, a paper supplement or repository, a newer GCF_/GCA_ version)
+before suggesting request-revision. A provider GFF goes through the provider
+fetch below; the proposal must then say `annotation.source` `provider` before
+amend (validation refuses a mismatch), which may take a proposal revision.
+
+**Provider GFF.** When the annotation is the provider's, fetch takes the GFF
+from a local file; it never contacts a remote host. Ask the user for:
+
+- the local path (the user copies the file with rsync, for example
+  `rsync -av <staging.host>:<staging.root>/<PROPOSAL>/genome.gff <work>/fetch/`;
+  show the command, never run it), and where it was copied from
+  (`--providerSource`: `host:/absolute/path`, `/absolute/path` or an http(s)
+  URL). Offer `<staging.host>:<staging.root>/<PROPOSAL>/<manifest.staging path>`
+  as the default source; the user may give any other.
+- the annotation provider and version (`--providerName`, `--providerVersion`):
+  the manifest's `annotation.provider` and `annotation.version` when it has
+  them; else look for them in the proposal ticket's comments and offer what
+  you find; else ask. Never derive them from GenBank or the assembly
+  submitter. The functional source and version are the same.
+- optionally the provider's protein FASTA (`--providerProtein`) and an
+  md5sum-style checksums file (`--providerChecksums`).
+
+```bash
+node scripts/genome/genome-pipeline.js fetch <ACCESSION> --workDir <work> \
+  --providerGff <work>/fetch/genome.gff --providerSource <host:/path/genome.gff> \
+  --providerName <provider> --providerVersion <version>
+```
+
+NCBI still gives the FASTA and assembly report. `fetch.json` records the
+provider file's source and sha256 and an `annotation` block; functional names
+its datasets after the provider, reads products from the mRNA when the CDS has
+none, and turns `Ontology_term` GO terms into GAF rows with evidence `IEA` and
+no aspect (`goAspectMissing` warning). The `annotationSource` validator refuses a
+work area whose annotation (source, provider, version, or a staged file's
+sha256) is not the proposal's.
 
 survey writes `<work>/survey.json` with its findings and a `suggestedRecipe`;
 it does not write `recipe.json`. Show the user every finding, then copy
@@ -251,6 +289,8 @@ the ticket comment.
 
 ## Review with the user
 
+- For a provider GFF: the provider, version and source `fetch.json` records,
+  the functional dataset names, and `goAspectMissing`.
 - Build warnings and findings (`[build]`).
 - Trial QA findings and profile (`[trial]`). The trial runs checks ported
   from ApiCommonData's `postLoadIsfQA`: a null or duplicate `source_id`, or an
@@ -272,8 +312,9 @@ prepare-delivery copies each entry's files from the work area into `final/`:
 the partition's `genome.fasta` (and `chromosomeMap.txt` for a chromosome
 primary), `genome.gff` and `transcriptInfoAndIds`, and each functional file.
 `fromProvider/` takes the NCBI files from `fetch/` (GFF, FASTA, assembly
-report, and the protein FASTA when fetched). The primary sequence entry's
-`workspace/` takes the genome-wide pipeline files (`fetch.json`, `recipe.json`,
+report, and the protein FASTA when fetched). The primary features entry's
+`workspace/` (the primary sequence entry's when the primary partition loads no
+features) takes the genome-wide pipeline files (`fetch.json`, `recipe.json`,
 `normalized.gff3`, `build.json`, `genome-build.json`, `trial.json`, and
 `survey.json` when present; the ids and partitions files under their own names
 when `recipe.json` sets them), the genome report (`genome-report.json` and
