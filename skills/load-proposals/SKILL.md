@@ -54,7 +54,7 @@ to `load/<PROPOSAL>`, `sync-contacts/*` and `clean-proposals/*`.
 ## Required Information
 
 - The **rebuild branch** `rebuild<RR>` (ask; never guess it from a `Build NN` milestone or the checked-out branch). Pass it as `--rebuild-branch rebuild<RR>` on every `load-proposal.js` and `check-organisms.js` call; it is required.
-- The **validation workspace root** `<root>` (ask the data loader; never guess). Load re-runs the content validators in `<root>/<type>-validation/loads/rebuild<RR>/` (each dataset type maps to its own directory: bulk RNA-seq uses `rnaseq-validation/loads/rebuild<RR>/`; genome assembly uses `annotated-genome-validation/loads/rebuild<RR>/`, running only the validators that read the proposal), worktrees of each repo at `rebuild<RR>` (repos marked `followsRebuild`) or their pinned ref, shared by every load in the rebuild, and refuses on any error. Add `--refresh` when a tool fix lands mid-build. Run one validation at a time per dataset type: the base clones in `repos/` are shared.
+- The **validation workspace root** `<root>` (ask the data loader; never guess). Load re-runs the content validators in `<root>/<type>-validation/loads/rebuild<RR>/` (each dataset type maps to its own directory: bulk RNA-seq uses `rnaseq-validation/loads/rebuild<RR>/`, DNA-seq `dnaseq-validation/loads/rebuild<RR>/`, ChIP-seq `chipseq-validation/loads/rebuild<RR>/`; like bulk RNA-seq, DNA-seq and ChIP-seq loads need `--workspace` and study-wrangler there; genome assembly uses `annotated-genome-validation/loads/rebuild<RR>/`, running only the validators that read the proposal), worktrees of each repo at `rebuild<RR>` (repos marked `followsRebuild`) or their pinned ref, shared by every load in the rebuild, and refuses on any error. Add `--refresh` when a tool fix lands mid-build. Run one validation at a time per dataset type: the base clones in `repos/` are shared.
 - Optionally a **release** `<NN>` to narrow the listing, or a single **proposal id**.
 
 ## Workflow
@@ -147,11 +147,9 @@ expected proposals were merged to `master` or already removed by
 
 Verification is not part of loading. Bulk RNA-seq proposals are verified with
 the `verify-bulk-rnaseq` skill, which leaves a verification report and the
-delivery record on the ticket and moves it to `Ready to load`. Genome assembly proposals are verified with the `verify-genome` skill the same way, and functional annotation updates with `verify-functional-update`. DNA-seq proposals have no verify skill yet: check them by hand (the dry run in Step 3 is the automated part): presenter text reads sensibly, the reads are reachable, and the organism abbreviation is right. A DNA-seq proposal also needs
-`node scripts/prepare-delivery.js --workspace <root> --against origin/rebuild<RR> <PROPOSAL>` first.
-Then
+delivery record on the ticket and moves it to `Ready to load`. DNA-seq and ChIP-seq proposals are verified with `verify-dnaseq` and `verify-chipseq`, genome assembly proposals with `verify-genome`, and functional annotation updates with `verify-functional-update`, the same way. Each ends with
 `node scripts/mark-ready.js --workspace <root> <PROPOSAL> "<what was checked>"`
-(RNA-seq, DNA-seq and genome assemblies with dataset entries read the delivery record, so `--workspace` is required) or
+(RNA-seq, DNA-seq, ChIP-seq and genome assemblies with dataset entries read the delivery record, so `--workspace` is required) or
 `node scripts/request-revision.js [--workspace <root>] <PROPOSAL> "<reason>"` (genome assemblies on master require `--workspace`).
 Both remove a genome assembly's sandbox container (only on the machine that ran its trial; elsewhere they say `sandbox <container> is on host <host>; run trial --undo on <host>, or drop it there with sandbox.js drop`). `node scripts/sandbox.js --workspace <root> --type genome-assembly list [--all-users]` lists sandbox containers and marks orphans; run its `drop <PROPOSAL>` only for a proposal id the data loader names (`--all-users` only on their explicit say-so).
 
@@ -224,10 +222,10 @@ the Step 3 dry run as well as the load, with
 3. Re-run with their value:
 
    ```bash
-   node scripts/load-proposal.js --rebuild-branch rebuild<RR> [--dry-run] --ploidy <abbrev>=<N> <PROPOSAL>
+   node scripts/load-proposal.js --rebuild-branch rebuild<RR> --workspace <root> [--dry-run] --ploidy <abbrev>=<N> <PROPOSAL>
    ```
 
-   DNA-seq has no content validators yet, so `--workspace` is not needed.
+   DNA-seq runs content validators at load, so keep `--workspace <root>`.
    The load inserts the constant after the organism file's last top-level
    `<constant>`. Pass the same `--ploidy` to the dry run and the load. A
    resumed load (its branch already holds the load commit) ignores `--ploidy`;

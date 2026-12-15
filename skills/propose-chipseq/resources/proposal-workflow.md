@@ -117,12 +117,12 @@ Genomes load before the datasets linked to them.
 1. `rebuild<RR>` is cut from `master` once, when a database rebuild starts,
    and kept across builds. It does not need to contain any proposal.
 2. Verification: a person checks each merged proposal with its type's
-   `verify-*` skill (`verify-bulk-rnaseq`, `verify-genome`,
-   `verify-functional-update`),
+   `verify-*` skill (`verify-bulk-rnaseq`, `verify-dnaseq`, `verify-chipseq`,
+   `verify-genome`, `verify-functional-update`),
    optionally claiming it first with `start-verification.js`. For a type with
    validators, `validate-proposal.js` runs them with the validation workspace
    the data loader names and posts a report on the ticket; `mark-ready.js`
-   refuses without a current, non-failing one. For RNA-seq and DNA-seq,
+   refuses without a current, non-failing one. For RNA-seq, DNA-seq and ChIP-seq,
    `prepare-delivery.js` then prepares the delivery (step 5) and `mark-ready.js`
    also refuses without the current delivery. The outcome is `mark-ready.js`
    (`Ready to load`) or `request-revision.js` (`Needs revision`, back to the

@@ -15,13 +15,19 @@ export function sraConsistencyValidator(typeModule) {
       if (curated.length) return curated.map((m) => finding('error', m));
       const found = [];
       if (git) {
+        let entries = [];
         try {
-          for (const entry of datasetsOf(proposalDir, manifest)) {
-            const classDef = readDatasetClassOnRef(git, 'origin/master', entry.datasetClass);
-            found.push(...typeModule.entryProblems(proposalDir, manifest, entry, classDef).map((m) => finding('error', m)));
-          }
+          entries = datasetsOf(proposalDir, manifest);
         } catch (e) {
           found.push(finding('error', e.message));
+        }
+        for (const entry of entries) {
+          try {
+            const classDef = readDatasetClassOnRef(git, 'origin/master', entry.datasetClass);
+            found.push(...typeModule.entryProblems(proposalDir, manifest, entry, classDef).map((m) => finding('error', m)));
+          } catch (e) {
+            found.push(finding('error', e.message));
+          }
         }
       }
       found.push(...(typeModule.curatedWarnings?.(proposalDir) ?? []).map((m) => finding('warning', m)));

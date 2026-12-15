@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { sraLibraryValidator } from '../shared/scripts/dataset-types/_validators/sra-library.js';
+import { sraConsistencyValidator } from '../shared/scripts/dataset-types/_validators/sra-consistency.js';
+import * as dnaseq from '../shared/scripts/dataset-types/dnaseq.js';
 import { loadManifest } from '../shared/scripts/dataset-types/_common.js';
 import { validatorsFor, hasValidators } from '../shared/scripts/dataset-types/validators.js';
 import { stageSraProposal, convertToDatasetsJson, fixtures } from './helpers.js';
@@ -141,4 +143,26 @@ test('sra consistency: entry rules run only with git in the context', async (t) 
   editJson(join(dir, 'curated', 'dataset.json'), (d) => { d.props.ploidy = '2'; });
   assert.deepEqual(ofSeverity(await checkConsistency('dnaseq', dir, {}), 'error'), []);
   assert.ok(ofSeverity(await checkConsistency('dnaseq', dir), 'error').includes('props.ploidy must be $$ploidy$$'));
+});
+
+test('sra consistency: a throw on one entry is its error, and later entries are still checked', async (t) => {
+  const dir = stageSraProposal(t, 'dnaseq');
+  convertToDatasetsJson(dir);
+  editJson(join(dir, 'curated', 'datasets.json'), (d) => { d.datasets.push({ ...d.datasets[0], name: `${d.datasets[0].name}_second` }); });
+  const seen = [];
+  const entryProblems = (proposalDir, manifest, entry) => {
+    seen.push(entry.name);
+    if (seen.length === 1) throw new Error('first entry exploded');
+    return [`${entry.name} checked`];
+  };
+  const validator = sraConsistencyValidator({ ...dnaseq, entryProblems });
+  const found = ofSeverity(await validator.run({ proposalDir: dir, manifest: loadManifest(dir), git }), 'error');
+  assert.equal(seen.length, 2);
+  assert.deepEqual(found, ['first entry exploded', `${seen[1]} checked`]);
+});
+
+test('sra library: extra findings are stamped with the library validator name', async (t) => {
+  const extra = (runs) => [{ severity: 'warning', message: `${runs.length} runs` }];
+  const findings = await runCheck('chipseq', stageSraProposal(t, 'chipseq'), { extra });
+  assert.deepEqual(findings.at(-1), { validator: 'library', severity: 'warning', message: '5 runs' });
 });

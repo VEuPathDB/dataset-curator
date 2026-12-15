@@ -8,7 +8,7 @@ function targetedCaptureWarning(runs) {
   const ids = runs.filter((r) => r.library_strategy === 'Targeted-Capture').map((r) => r.run_accession);
   if (!ids.length) return [];
   const message = `${runList(ids)}: Targeted-Capture libraries; host reads may dominate, and ngs-samples-nextflow may drop samples under its on-target fraction`;
-  return [{ validator: 'library', severity: 'warning', message }];
+  return [{ severity: 'warning', message }];
 }
 
 /** Run order matters: the report lists findings in this order. */

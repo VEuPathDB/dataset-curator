@@ -6,7 +6,7 @@ import { libraryProblems, depthProblems } from '../../lib/library-checks.js';
 const NAME = 'library';
 const finding = (severity, message) => ({ validator: NAME, severity, message });
 
-/** Short-read DNA library and per-curated-sample depth from the SRA snapshot; extra(runs) adds type-specific findings. */
+/** Short-read DNA library and per-curated-sample depth from the SRA snapshot; extra(runs) adds type-specific { severity, message } findings. */
 export function sraLibraryValidator(type, { extra = () => [] } = {}) {
   const meta = DATASET_TYPE_META[type];
   return {
@@ -26,7 +26,7 @@ export function sraLibraryValidator(type, { extra = () => [] } = {}) {
         ...[...project, ...runErrors].map((m) => finding('error', m)),
         ...warnings.map((m) => finding('warning', m)),
         ...depthProblems(runs, samples, meta.library).map((m) => finding('error', m)),
-        ...extra(runs)
+        ...extra(runs).map((f) => finding(f.severity, f.message))
       ];
     }
   };
