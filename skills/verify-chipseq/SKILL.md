@@ -23,6 +23,12 @@ one this type handles (others warn), and each curated sample has at least
 the samplesheet, annotations and STF, the dataset entry's `experimentType`
 and derived props, and study-wrangler STF validation.
 
+The ChIP warnings in the report: an input no ChIP sample uses; a ChIP sample
+without an input (for `histonemod`, no peaks are called for it); a run whose
+strategy doesn't match `experimentType` (only inputs' runs may be `WGS`).
+Per-sample depth is not a warning here: the library validator reports it as
+an error.
+
 Long-read (Nanopore, PacBio) or unknown platforms, depth below the floor and
 consistency errors go back to the curator.
 
@@ -38,9 +44,11 @@ preprocessing work area; preprocess in `workspace/`.
 - Every warning in the report (the text says what can go wrong).
 - SRA runs still resolve (the validators read a proposal-time snapshot).
 - Sample annotations read sensibly.
-- Input pairing: each ChIP sample's input is the control the study meant, and
-  `experimentType` fits the assay (`histonemod` needs inputs;
-  `histonemod_noInput` has none).
+- Input pairing: each ChIP sample's input is the control the study meant.
+- `experimentType` is right for the assay: `histonemod` (histone marks),
+  `tfbinding` (a transcription factor), or `mnase`, `faire`, `dnase` for
+  chromatin accessibility. Peaks are called only for `histonemod`, so a
+  histone study set to anything else loses its peaks.
 - The curator's notes on the ticket.
 - Presenter text: `Proposals/<PROPOSAL>/curated/presenter.json` on
   `origin/master` (display name, summary, description, contacts).
