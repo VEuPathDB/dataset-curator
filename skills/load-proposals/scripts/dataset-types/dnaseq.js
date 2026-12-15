@@ -86,7 +86,7 @@ export function deriveDataset(proposalDir, classDef, overrides = {}) {
   if (overrides.source && overrides.source.type !== 'sra') throw new Error('dnaseq reads from SRA only');
   const runs = runsOf(proposalDir, m);
   const used = usedRuns(proposalDir, m);
-  const { errors } = libraryProblems(runs, { used, strategies: libraryStrategies });
+  const { errors } = libraryProblems(runs, { used, strategies: libraryStrategies, ...DATASET_TYPE_META.dnaseq.library });
   if (errors.length) throw new Error(`Runs of ${m.accession} fail the library checks:\n  - ${errors.join('\n  - ')}`);
   const record = { schemaVersion: DATASET_SCHEMA_VERSION, props: { fromSRA: 'true', ...overrides.props, ploidy: '$$ploidy$$' }, source: DEFAULT_SOURCE };
   assertValidDataset(record, classDef, { runAccessions: runs.map((r) => r.run_accession) }, `dataset for ${m.accession} (set values under "dataset" in --overrides)`);

@@ -544,7 +544,8 @@
     "scripts/lib/library-checks.js": [
       "propose-dnaseq",
       "propose-chipseq",
-      "load-proposals"
+      "load-proposals",
+      "verify-bulk-rnaseq"
     ],
     "scripts/render-proposal.js": [
       "propose-genome-assembly",

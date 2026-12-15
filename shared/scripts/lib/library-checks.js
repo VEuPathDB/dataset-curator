@@ -41,7 +41,7 @@ export function platformFindings(runs, { pipeline, longReadHint = '', warningTex
 /** Per sample (sample -> its run ids): runs missing from the metadata, runs without base_count, or total bases under the floor. */
 export function depthProblems(runs, samples, { minSampleBases }) {
   const byRun = new Map(runs.map((r) => [r.run_accession, r]));
-  const mb = (bases) => Math.round(bases / 1e6);
+  const mb = (bases) => Math.floor(bases / 1e6);
   return [...samples].flatMap(([sample, set]) => {
     const ids = [...set];
     const absent = ids.filter((id) => !byRun.has(id));

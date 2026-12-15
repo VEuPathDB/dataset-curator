@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { libraryProblems, platformClass, depthProblems } from '../shared/scripts/lib/library-checks.js';
+import { libraryProblems, platformClass, depthProblems, platformFindings } from '../shared/scripts/lib/library-checks.js';
 import { DATASET_TYPE_META } from '../shared/scripts/dataset-types/meta.js';
 
 const run = (over) => ({
@@ -58,7 +58,7 @@ test('PRJNA1086165-shaped runs give every warning and no hard stop', () => {
     'SRR28314583: mean read length 1614 bp is implausible for Illumina NovaSeq 6000 (over 300)',
     'SRR28314585: library_selection PolyA is an RNA selection',
     'SRR28314585: mean read length 8590 bp is implausible for Illumina NovaSeq 6000 (over 300)',
-    'SAMN40370510 has 65 Mb in SRR28314583; at least 100 Mb are needed',
+    'SAMN40370510 has 64 Mb in SRR28314583; at least 100 Mb are needed',
     'SAMN40370508 has 42 Mb in SRR28314585; at least 100 Mb are needed'
   ]);
 });
@@ -93,6 +93,39 @@ test('depthProblems totals each sample\'s bases against the floor', () => {
   assert.deepEqual(depthProblems(two('60000000', '50000000'), samples, { minSampleBases: 1e8 }), []);
   assert.deepEqual(depthProblems(two('60000000', ''), samples, { minSampleBases: 1e8 }), ['s1: no base_count for SRR2']);
   assert.deepEqual(depthProblems([run()], samples, { minSampleBases: 1e8 }), ['s1: SRR2 not in the SRA metadata']);
+});
+
+test('platformFindings errors on long-read and missing platforms, adding the long-read hint only to long reads', () => {
+  const findings = platformFindings([
+    run({ instrument_platform: 'PACBIO_SMRT', instrument_model: 'Sequel II' }),
+    run({ run_accession: 'SRR2', instrument_platform: undefined, instrument_model: undefined })
+  ], { pipeline: 'p-nextflow', longReadHint: '; use long-read-nextflow' });
+  assert.deepEqual(findings, [
+    { severity: 'error', message: 'PACBIO_SMRT (SRR1) is not a short-read platform p-nextflow handles; use long-read-nextflow' },
+    { severity: 'error', message: '(missing) (SRR2) is not a short-read platform p-nextflow handles' }
+  ]);
+});
+
+test('platformFindings lists three runs of a group, then how many more', () => {
+  const runs = [1, 2, 3, 4, 5].map((n) => run({ run_accession: `SRR${n}`, instrument_platform: 'LS454', instrument_model: 'GS FLX' }));
+  assert.deepEqual(platformFindings(runs, { pipeline: 'p-nextflow' }).map((f) => f.message), [
+    'LS454 (SRR1, SRR2, SRR3 and 2 more) is not a short-read platform p-nextflow handles'
+  ]);
+});
+
+test('platformFindings warns for Ion Torrent naming the pipeline, unless warningText overrides it', () => {
+  const ion = [run({ instrument_platform: 'ION_TORRENT', instrument_model: 'Ion S5' })];
+  assert.deepEqual(platformFindings(ion, { pipeline: 'p-nextflow' }), [
+    { severity: 'warning', message: 'ION_TORRENT (SRR1): p-nextflow clips only Illumina adapters, so this platform\'s adapters stay in the reads' }
+  ]);
+  assert.deepEqual(platformFindings(ion, { pipeline: 'p-nextflow', warningText: { ionTorrent: 'custom text' } }), [
+    { severity: 'warning', message: 'ION_TORRENT (SRR1): custom text' }
+  ]);
+});
+
+test('depthProblems rounds the total down, so just under the floor never prints as the floor', () => {
+  const samples = new Map([['s1', new Set(['SRR1'])]]);
+  assert.deepEqual(depthProblems([run({ base_count: '99600000' })], samples, { minSampleBases: 1e8 }), ['s1 has 99 Mb in SRR1; at least 100 Mb are needed']);
 });
 
 test('an MGI run is a warning that the pipeline clips only Illumina adapters', () => {
@@ -153,6 +186,12 @@ test('check-library --type chipseq accepts ChIP-Seq without warning', (t) => {
   const r = checkLibrary(t, [run({ library_strategy: 'ChIP-Seq' })], ['--type', 'chipseq']);
   assert.equal(r.status, 0);
   assert.doesNotMatch(r.stderr, /Warning:/);
+});
+
+test('check-library --type chipseq names the ChIP-seq pipeline for a long-read run', (t) => {
+  const r = checkLibrary(t, [run({ instrument_platform: 'PACBIO_SMRT', instrument_model: 'Sequel II' })], ['--type', 'chipseq']);
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /^Error: SRR1: PACBIO_SMRT is not a short-read platform bowtie-mapping-nextflow handles \(drop this run/m);
 });
 
 test('check-library --type rejects an unknown dataset type', (t) => {

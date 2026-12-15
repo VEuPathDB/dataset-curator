@@ -112,6 +112,13 @@ test('dnaseq refuses a ploidy override, a non-SRA source and a library hard stop
   assert.throws(() => dnaseq.deriveDataset(dir, classDef, {}), /SRR13: library_source is TRANSCRIPTOMIC/);
 });
 
+test('dnaseq refuses a long-read run, naming its pipeline', (t) => {
+  const dir = staged(t);
+  const sra = join(dir, 'inputs', 'PRJNA000010_sra_metadata.json');
+  const d = JSON.parse(readFileSync(sra, 'utf-8')); d.runs[2].instrument_platform = 'OXFORD_NANOPORE'; d.runs[2].instrument_model = 'MinION'; writeFileSync(sra, JSON.stringify(d));
+  assert.throws(() => dnaseq.deriveDataset(dir, classDef, {}), /OXFORD_NANOPORE is not a short-read platform dnaseq-nextflow handles/);
+});
+
 test('dnaseq library hard stops apply only to the runs the sample annotations use', (t) => {
   const dir = staged(t);
   const sra = join(dir, 'inputs', 'PRJNA000010_sra_metadata.json');

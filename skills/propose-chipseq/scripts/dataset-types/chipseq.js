@@ -135,7 +135,7 @@ export function deriveDataset(proposalDir, classDef, overrides = {}) {
     throw new Error(`dataset.props.experimentType must be one of ${EXPERIMENT_TYPES.join(', ')}; set it under "dataset": { "props": { ... } } in --overrides`);
   }
   const runs = runsOf(proposalDir, m);
-  const { errors } = libraryProblems(runs, { used: usedRuns(proposalDir, m), strategies: libraryStrategies });
+  const { errors } = libraryProblems(runs, { used: usedRuns(proposalDir, m), strategies: libraryStrategies, ...DATASET_TYPE_META.chipseq.library });
   if (errors.length) throw new Error(`Runs of ${m.accession} fail the library checks:\n  - ${errors.join('\n  - ')}`);
   const record = {
     schemaVersion: DATASET_SCHEMA_VERSION,
