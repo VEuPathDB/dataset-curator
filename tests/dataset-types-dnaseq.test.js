@@ -1,39 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, cpSync, rmSync, writeFileSync } from 'node:fs';
-import { join, basename, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as dnaseq from '../shared/scripts/dataset-types/dnaseq.js';
-import { readDatasetClass, expandPattern, CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
+import { expandPattern } from '../shared/scripts/lib/dataset-classes.js';
 import { loadManifest, renderDatasets, PREVIEW_BUILD } from '../shared/scripts/dataset-types/_common.js';
-import { DATASET_TYPES } from './helpers.js';
+import { DATASET_TYPES, stageSraProposal, sraClassDef } from './helpers.js';
 import { organismRuleOf } from '../shared/scripts/lib/manifest.js';
 
 const fixtures = new URL('./fixtures/', import.meta.url).pathname;
 const src = join(fixtures, 'proposals', 'PRJNA000010');
-const classDef = (() => {
-  const repo = mkdtempSync(join(tmpdir(), 'classes-'));
-  mkdirSync(join(repo, 'Model/lib/xml/datasetClass'), { recursive: true });
-  cpSync(join(fixtures, 'classes.xml'), join(repo, CLASSES_RELATIVE_PATH));
-  return readDatasetClass(repo, 'dnaseqExperiment');
-})();
-
-function staged(t, { overrides = {} } = {}) {
-  const tmp = mkdtempSync(join(tmpdir(), 'dnaseq-'));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
-  const dir = join(tmp, basename(src));
-  cpSync(src, dir, { recursive: true, filter: (p) => !/expected/.test(p) });
-  dnaseq.normalizeCurated(dir, overrides.dataset);
-  const presenter = dnaseq.derivePresenter(dir, { shortDisplayName: 'Tfak WGS', shortAttribution: 'Doe 2025', ...overrides.presenter });
-  writeFileSync(join(dir, 'curated', 'presenter.json'), JSON.stringify(presenter, null, 2) + '\n');
-  writeFileSync(join(dir, 'curated', 'dataset.json'), JSON.stringify(dnaseq.deriveDataset(dir, classDef, overrides.dataset ?? {}), null, 2) + '\n');
-  for (const [f, text] of Object.entries(dnaseq.deriveArtifacts(dir))) {
-    const path = join(dir, 'curated', f);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, text);
-  }
-  return dir;
-}
+const classDef = sraClassDef('dnaseq');
+const staged = (t) => stageSraProposal(t, 'dnaseq');
 
 test('dnaseq dataset name follows the classes.xml datasetLoader pattern', (t) => {
   const m = loadManifest(src);

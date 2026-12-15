@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { deriveArtifacts } from '../shared/scripts/dataset-types/bulk-rnaseq.js';
 import { createToolResolver } from '../shared/scripts/lib/validation-env.js';
 import { openVerifyWorkspace } from '../shared/scripts/lib/validation-workspace.js';
+import { readDatasetClass, CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 
 import { loadDatasetType } from '../shared/scripts/dataset-types/index.js';
 import { DATASET_TYPE_NAMES } from '../shared/scripts/dataset-types/meta.js';
@@ -265,3 +266,40 @@ let realTools;
 export const realValidationTools = (name) => realTools ??= createToolResolver(
   openVerifyWorkspace({ root: VALIDATION_ROOT, datasetType: 'bulk-rnaseq', proposalId: `real-tool-tests-${name}`, refresh: true })
 );
+
+const SRA_STAGING = {
+  dnaseq: { accession: 'PRJNA000010', datasetClass: 'dnaseqExperiment', dataset: {}, presenter: { shortDisplayName: 'Tfak WGS', shortAttribution: 'Doe 2025' } },
+  chipseq: { accession: 'PRJNA000011', datasetClass: 'chipSeqExperiment', dataset: { props: { experimentType: 'histonemod' } }, presenter: { shortDisplayName: 'Tfak histone', shortAttribution: 'Doe 2025' } }
+};
+const sraClassDefs = {};
+export const sraClassDef = (type) => sraClassDefs[type] ??= (() => {
+  const repo = mkdtempSync(join(tmpdir(), 'classes-'));
+  mkdirSync(join(repo, 'Model/lib/xml/datasetClass'), { recursive: true });
+  cpSync(join(fixtures, 'classes.xml'), join(repo, CLASSES_RELATIVE_PATH));
+  return readDatasetClass(repo, SRA_STAGING[type].datasetClass);
+})();
+
+/** A dnaseq or chipseq fixture as write-proposal leaves it; edit changes the source annotations before anything is derived. */
+export function stageSraProposal(t, type, { dataset = SRA_STAGING[type].dataset, presenter = {}, edit } = {}) {
+  const { accession } = SRA_STAGING[type];
+  const datasetType = DATASET_TYPES[type];
+  const tmp = mkdtempSync(join(tmpdir(), `${type}-`));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const dir = join(tmp, accession);
+  cpSync(join(fixtures, 'proposals', accession), dir, { recursive: true, filter: (p) => !/expected/.test(p) });
+  if (edit) {
+    const path = join(dir, 'curated', `${accession}_sample_annotations.json`);
+    const a = JSON.parse(readFileSync(path, 'utf-8'));
+    edit(a);
+    writeFileSync(path, JSON.stringify(a, null, 2));
+  }
+  datasetType.normalizeCurated(dir, dataset);
+  const p = datasetType.derivePresenter(dir, { ...SRA_STAGING[type].presenter, ...presenter });
+  writeFileSync(join(dir, 'curated', 'presenter.json'), JSON.stringify(p, null, 2) + '\n');
+  writeFileSync(join(dir, 'curated', 'dataset.json'), JSON.stringify(datasetType.deriveDataset(dir, sraClassDef(type), dataset), null, 2) + '\n');
+  for (const [f, text] of Object.entries(datasetType.deriveArtifacts(dir))) {
+    mkdirSync(dirname(join(dir, 'curated', f)), { recursive: true });
+    writeFileSync(join(dir, 'curated', f), text);
+  }
+  return dir;
+}

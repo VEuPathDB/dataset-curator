@@ -1,48 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, cpSync, rmSync, writeFileSync } from 'node:fs';
-import { join, basename, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as chipseq from '../shared/scripts/dataset-types/chipseq.js';
-import { DATASET_TYPES } from './helpers.js';
+import { DATASET_TYPES, stageSraProposal, sraClassDef } from './helpers.js';
 import { organismRuleOf } from '../shared/scripts/lib/manifest.js';
 import { validationWorkspaceFor } from '../shared/scripts/dataset-types/validators.js';
-import { readDatasetClass, expandPattern, CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
+import { expandPattern } from '../shared/scripts/lib/dataset-classes.js';
 import { loadManifest, renderDatasets, PREVIEW_BUILD } from '../shared/scripts/dataset-types/_common.js';
 
 const fixtures = new URL('./fixtures/', import.meta.url).pathname;
 const src = join(fixtures, 'proposals', 'PRJNA000011');
-const classDef = (() => {
-  const repo = mkdtempSync(join(tmpdir(), 'classes-'));
-  mkdirSync(join(repo, 'Model/lib/xml/datasetClass'), { recursive: true });
-  cpSync(join(fixtures, 'classes.xml'), join(repo, CLASSES_RELATIVE_PATH));
-  return readDatasetClass(repo, 'chipSeqExperiment');
-})();
+const classDef = sraClassDef('chipseq');
 const HISTONE = { props: { experimentType: 'histonemod' } };
-const annotationsPath = (dir) => join(dir, 'curated', 'PRJNA000011_sample_annotations.json');
-const editAnnotations = (dir, edit) => {
-  const a = JSON.parse(readFileSync(annotationsPath(dir), 'utf-8'));
-  edit(a);
-  writeFileSync(annotationsPath(dir), JSON.stringify(a, null, 2));
-};
-
-/** The fixture as write-proposal leaves it; edit changes the source annotations before anything is derived. */
-function staged(t, { dataset = HISTONE, presenter = {}, edit } = {}) {
-  const tmp = mkdtempSync(join(tmpdir(), 'chipseq-'));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
-  const dir = join(tmp, basename(src));
-  cpSync(src, dir, { recursive: true, filter: (p) => !/expected/.test(p) });
-  if (edit) editAnnotations(dir, edit);
-  chipseq.normalizeCurated(dir, dataset);
-  const p = chipseq.derivePresenter(dir, { shortDisplayName: 'Tfak histone', shortAttribution: 'Doe 2025', ...presenter });
-  writeFileSync(join(dir, 'curated', 'presenter.json'), JSON.stringify(p, null, 2) + '\n');
-  writeFileSync(join(dir, 'curated', 'dataset.json'), JSON.stringify(chipseq.deriveDataset(dir, classDef, dataset), null, 2) + '\n');
-  for (const [f, text] of Object.entries(chipseq.deriveArtifacts(dir))) {
-    mkdirSync(dirname(join(dir, 'curated', f)), { recursive: true });
-    writeFileSync(join(dir, 'curated', f), text);
-  }
-  return dir;
-}
+const staged = (t, opts) => stageSraProposal(t, 'chipseq', opts);
 
 test('chipseq dataset name follows the classes.xml datasetLoader pattern', (t) => {
   const m = loadManifest(src);
