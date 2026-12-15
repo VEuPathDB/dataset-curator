@@ -1,5 +1,5 @@
 import { GENE_TYPES, ISF_RNA_TYPES, TRANSCRIPT_TYPES } from '../feature-types.js';
-import { featureGroups, parentsOf, spanLabel } from '../gff.js';
+import { featureGroups, getAttr, parentsOf, spanLabel } from '../gff.js';
 import { isfTrees } from '../isf-map.js';
 
 const labelOf = (group) => group.id ?? spanLabel(group.lines[0]);
@@ -65,7 +65,8 @@ export function resolveFeatures(graph) {
       else unresolved.push(labelOf(group));
     }
   }
-  const coding = new Set(features.filter((f) => f.kind === 'cds').map((f) => f.transcript));
+  const isPseudoCds = (f) => f.group.lines.some((line) => getAttr(line, 'pseudo') === 'true');
+  const coding = new Set(features.filter((f) => f.kind === 'cds' && !isPseudoCds(f)).map((f) => f.transcript));
   for (const f of features) if (f.kind === 'rna') f.hasCds = coding.has(f.transcript);
   return { features, unresolved, notLoaded, codingTranscripts: [...coding] };
 }

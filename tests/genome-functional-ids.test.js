@@ -42,6 +42,21 @@ test('an ncRNA without a CDS is a transcript of its gene, and a pseudogene is a 
   assert.deepEqual(codingTranscripts, []);
 });
 
+test('a CDS marked pseudo=true does not make its transcript coding, since ISF loads no protein for it', () => {
+  const { features, codingTranscripts } = resolve(
+    gffLine(CM, 'pseudogene', 100, 900, '-', 'ID=PSG2;pseudo=true'),
+    gffLine(CM, 'mRNA', 100, 900, '-', 'ID=PSG2_mRNA;Parent=PSG2'),
+    gffLine(CM, 'CDS', 100, 400, '-', 'ID=cds-PSG2;Parent=PSG2_mRNA;pseudo=true'),
+    gffLine(CM, 'CDS', 600, 900, '-', 'ID=cds-PSG2;Parent=PSG2_mRNA;pseudo=true')
+  );
+  assert.deepEqual(summary(features), [
+    ['gene', 'PSG2', 'PSG2', null],
+    ['rna', 'PSG2_mRNA', 'PSG2', 'PSG2_mRNA', false],
+    ['cds', 'cds-PSG2', 'PSG2', 'PSG2_mRNA']
+  ]);
+  assert.deepEqual(codingTranscripts, []);
+});
+
 test('an RNA or CDS whose Parent chain reaches no gene is unresolved, labelled by ID or span', () => {
   const { features, unresolved, notLoaded } = resolve(
     gffLine(CM, 'gene', 1, 99, '+', 'ID=G1'),
