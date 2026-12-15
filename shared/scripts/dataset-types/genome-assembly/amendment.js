@@ -10,7 +10,6 @@ const ASKED = ['familyNcbiTaxonIds', 'familyNameForFiles', 'orthomclAbbrev'];
 const orthomclNeverDerived = (abbrev) => (abbrev === undefined ? 'orthomclAbbrev is never derived; pass --organism orthomclAbbrev=<4 to 8 lowercase letters>' : null);
 
 export const reportOf = (proposalDir, manifest) => readInputJson(proposalDir, `${manifest.accession}_dataset_report.json`).reports?.[0] ?? {};
-export const assemblyReleaseDate = (report) => report.assembly_info?.release_date ?? '';
 
 /**
  * The constants the entries reference: the genome's source and version from the record; the annotation's version from
@@ -109,7 +108,7 @@ export function preprocessedAmendment({ workArea, proposalDir, manifest, given =
   if (organism.problems.length) throw new Error(`The organism record of ${manifest.accession} cannot be amended:\n  - ${organism.problems.join('\n  - ')}`);
   const constants = constantsFrom(record, report, annotation);
   return {
-    entries: entriesFrom(records, { releaseDate: assemblyReleaseDate(report) }),
+    entries: entriesFrom(records),
     constants: constants.constants,
     organism: organism.organism,
     sources: { ...prefixed('constants', constants.sources), ...prefixed('organism', organism.sources) }

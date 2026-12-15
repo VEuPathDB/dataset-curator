@@ -34,10 +34,10 @@ export function fileSource(file) {
   return { type: 'server', paths: [file.source.replace(/^[\w.-]+:/, '')] };
 }
 
-function sequenceEntry(part, urls, releaseDate) {
+function sequenceEntry(part, urls) {
   const props = {
     ncbiTaxonId: '$$ncbiTaxonId$$', table: 'DoTS::ExternalNASequence', soTerm: part.soTerm, sourceIdRegex: SOURCE_ID_REGEX,
-    ...(part.role === 'primary' ? { releaseDate } : {}),
+    ...(part.role === 'primary' ? { releaseDate: '' } : {}),
     ...(part.role === 'organelle' ? { organelle: part.organelle } : {})
   };
   return { datasetClass: SEQUENCE_CLASS[part.role], name: GENOME_SOURCE, version: GENOME_VERSION, props, source: { type: 'url', urls } };
@@ -61,13 +61,13 @@ function functionalEntry(dataset, source) {
 
 /**
  * The dataset entries a work area's records give: sequences, then features where ISF loads anything, then functional
- * datasets. releaseDate is the primary sequence's: the assembly's release date.
+ * datasets. The primary sequence's releaseDate is left empty, as every loaded organism has it.
  */
-export function entriesFrom(records, { releaseDate = '' } = {}) {
+export function entriesFrom(records) {
   const { files } = records.fetch;
   const partitions = records.genomeBuild.partitions;
   return [
-    ...partitions.map((part) => sequenceEntry(part, [files.fasta.url, files.report.url], releaseDate)),
+    ...partitions.map((part) => sequenceEntry(part, [files.fasta.url, files.report.url])),
     ...partitions.filter((part) => part.featureCount > 0).map((part) => featuresEntry(part, fileSource(files.gff), records.fetch.annotation)),
     ...records.functional.datasets.map((dataset) => functionalEntry(dataset, fileSource(files.gff)))
   ];

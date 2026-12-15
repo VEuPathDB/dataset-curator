@@ -72,7 +72,7 @@ test('preprocessedAmendment derives the constants and organism props, each with 
     isFamilyRepresentative: 'false', familyNcbiTaxonIds: '', familyNameForFiles: '', orthomclAbbrev: 'tfak'
   });
   assert.equal(a.entries.length, 9);
-  assert.equal(a.entries[0].props.releaseDate, '2024-03-05', 'the primary sequence carries the assembly release_date');
+  assert.equal(a.entries[0].props.releaseDate, '', 'the primary sequence leaves releaseDate empty, not the assembly release_date');
   assert.ok(a.entries.slice(1).every((e) => e.props.releaseDate === undefined));
   assert.equal(a.sources['constants.genomeVersion'], 'curated/organism.json genomeVersion');
   assert.equal(a.sources['constants.functAnnotVersion'], 'report annotation_info.release_date');

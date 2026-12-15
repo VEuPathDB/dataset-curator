@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { constantsOf, datasetsOf, readCuratedJson, ORGANISM_RECORD_FILENAME } from '../../_common.js';
 import { annotationOf } from '../../genome-assembly.js';
-import { assemblyReleaseDate, constantsFrom, reportOf } from '../amendment.js';
+import { constantsFrom, reportOf } from '../amendment.js';
 import { entriesFrom } from '../entries.js';
 import { recordsOrNull } from './records.js';
 
@@ -18,7 +18,7 @@ export const matchesBuild = {
     const report = reportOf(proposalDir, manifest);
     const expected = constantsFrom(readCuratedJson(proposalDir, ORGANISM_RECORD_FILENAME), report, annotationOf(proposalDir)).constants;
     const constants = constantsOf(proposalDir);
-    const same = isDeepStrictEqual(datasetsOf(proposalDir, manifest), entriesFrom(found, { releaseDate: assemblyReleaseDate(report) }))
+    const same = isDeepStrictEqual(datasetsOf(proposalDir, manifest), entriesFrom(found))
       && Object.entries(expected).every(([k, v]) => constants[k] === v);
     return same ? [] : [{ validator: NAME, severity: 'error', message: MESSAGE }];
   }
