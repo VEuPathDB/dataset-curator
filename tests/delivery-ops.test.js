@@ -321,16 +321,17 @@ function setupPreprocessedGenome({ staging } = {}) {
   return { ...s, workArea, ticket: stubTicket({ status: 'verifying', existingComments: [formatReportComment(report)] }) };
 }
 const PRIMARY = 'FungiDB/tfakST-1/genome/chromosome_GenBank_fasta/2024-03-05';
+const PIPELINE = 'FungiDB/tfakST-1/genome/chromosome_GenBank_gff3/2024-03-05';
 
-test('prepareDelivery delivers a genome\'s NCBI files to fromProvider and pipeline files to workspace/', async () => {
+test('prepareDelivery delivers a genome\'s NCBI files to fromProvider and pipeline files to the primary features workspace/', async () => {
   const s = setupPreprocessedGenome();
   const { dir, record } = await prepare(s);
   for (const url of Object.values(FETCH_URLS)) assert.ok(existsSync(join(dir, PRIMARY, 'fromProvider', url.split('/').at(-1))), url);
-  assert.ok(existsSync(join(dir, PRIMARY, 'workspace/commands.md')));
-  assert.ok(existsSync(join(dir, PRIMARY, 'workspace/genome-build.json')));
+  assert.ok(existsSync(join(dir, PIPELINE, 'workspace/commands.md')));
+  assert.ok(existsSync(join(dir, PIPELINE, 'workspace/genome-build.json')));
   const listed = record.workspace.map((f) => f.path);
-  assert.ok(listed.includes(join(PRIMARY, 'workspace/commands.md')));
-  assert.ok(listed.includes(join(PRIMARY, 'workspace/genome-build.json')));
+  assert.ok(listed.includes(join(PIPELINE, 'workspace/commands.md')));
+  assert.ok(listed.includes(join(PIPELINE, 'workspace/genome-build.json')));
   assert.equal(record.schemaVersion, 2);
 });
 
@@ -339,7 +340,7 @@ test('prepareDelivery refuses an edited workspace file before pulling staging', 
   mkdirSync(join(s.hosts, 'dataStaging', ACCESSION), { recursive: true });
   writeFileSync(join(s.hosts, 'dataStaging', ACCESSION, 'notes.txt'), 'notes');
   const { dir } = await prepare(s);
-  writeFileSync(join(dir, PRIMARY, 'workspace/ids.tsv'), 'edited\n');
+  writeFileSync(join(dir, PIPELINE, 'workspace/ids.tsv'), 'edited\n');
   await assert.rejects(prepare(s), /ids\.tsv was edited or added by hand/);
   assert.equal(existsSync(`${dir}.staging`), false);
 });

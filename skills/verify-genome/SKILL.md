@@ -312,8 +312,9 @@ prepare-delivery copies each entry's files from the work area into `final/`:
 the partition's `genome.fasta` (and `chromosomeMap.txt` for a chromosome
 primary), `genome.gff` and `transcriptInfoAndIds`, and each functional file.
 `fromProvider/` takes the NCBI files from `fetch/` (GFF, FASTA, assembly
-report, and the protein FASTA when fetched). The primary sequence entry's
-`workspace/` takes the genome-wide pipeline files (`fetch.json`, `recipe.json`,
+report, and the protein FASTA when fetched). The primary features entry's
+`workspace/` (the primary sequence entry's when the primary partition loads no
+features) takes the genome-wide pipeline files (`fetch.json`, `recipe.json`,
 `normalized.gff3`, `build.json`, `genome-build.json`, `trial.json`, and
 `survey.json` when present; the ids and partitions files under their own names
 when `recipe.json` sets them), the genome report (`genome-report.json` and

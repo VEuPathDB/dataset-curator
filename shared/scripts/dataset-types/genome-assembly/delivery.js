@@ -6,6 +6,7 @@ import { BUILD_FILES } from '../../genome/record.js';
 import { workPaths } from '../../genome/workdir.js';
 import { trialPaths } from '../../genome/trial/record.js';
 import { reportPaths } from '../../genome/report/record.js';
+import { loadManifest } from '../_common.js';
 import { commandsText } from './commands.js';
 import { preprocessedProblems, readPreprocessed, RERUN_TRIAL } from './preprocess.js';
 import { isFeaturesClass, isSequenceClass, partitionOf, roleOf } from './entries.js';
@@ -13,18 +14,22 @@ import { isFeaturesClass, isSequenceClass, partitionOf, roleOf } from './entries
 const RECORDS = ['genomeBuild', 'trial', 'functional', 'report'];
 const AMEND_AGAIN = 're-run amend-proposal.js';
 const PRIMARY_SEQUENCE = 'fasta_primary_genome_sequence';
+const PRIMARY_FEATURES = 'NoPreprocess_primary_genome_features';
 const REFETCH = 'run genome-pipeline.js fetch again';
 const REBUILD = 're-run genome-pipeline.js build, finalize and trial, then validate again';
 const matches = (path, digest) => existsSync(path) && sha256File(path) === digest;
 
-/** The NCBI files fetch.json records (the protein file only when fetch found one), each as fetch left it. */
-function providerFiles(fetch, workArea) {
+/**
+ * The files fetch.json records (the protein file only when fetch found one), each as fetch left it; a provider file the
+ * manifest stages under its own name reaches fromProvider through staging instead.
+ */
+function providerFiles(fetch, workArea, staged) {
   const { fetchDir } = workPaths(workArea);
   const files = [];
   const problems = [];
   for (const role of ['gff', 'fasta', 'report', 'protein']) {
     const file = fetch.files[role];
-    if (!file) continue;
+    if (!file || (file.origin === 'provider' && staged.has(file.name))) continue;
     const from = join(fetchDir, file.name);
     if (matches(from, file.sha256)) files.push({ path: file.name, from });
     else problems.push(`fetch/${file.name} does not match fetch/fetch.json; ${REFETCH}`);
@@ -40,7 +45,7 @@ function buildTimeOf(buildJson) {
   }
 }
 
-/** The genome-wide pipeline files for the primary sequence entry's workspace, each as genome-build.json records it. */
+/** The genome-wide pipeline files for the primary annotation's workspace, each as genome-build.json records it. */
 function pipelineFiles(records, workArea, commands) {
   const p = workPaths(workArea);
   const { genomeBuild } = records;
@@ -69,7 +74,15 @@ function pipelineFiles(records, workArea, commands) {
 }
 
 /** The records and the problems shared by every location, read once per delivery into the cache collectPreprocessed hands each call. */
-function checkedRecords(workArea, report, cache) {
+/** prepare-delivery: the provider files fetch placed in the work area, as local copies of what the manifest stages. */
+export function stagedCopies(workArea) {
+  const { fetchJson, fetchDir } = workPaths(workArea);
+  if (!existsSync(fetchJson)) return [];
+  const { files = {} } = JSON.parse(readFileSync(fetchJson, 'utf-8'));
+  return Object.values(files).filter((f) => f?.origin === 'provider').map((f) => ({ path: f.name, from: join(fetchDir, f.name), sha256: f.sha256 }));
+}
+
+function checkedRecords(workArea, report, cache, staged) {
   if (cache.shared) return cache.shared;
   let result;
   try {
@@ -78,7 +91,7 @@ function checkedRecords(workArea, report, cache) {
     const validated = report?.preprocess;
     if (!validated) problems.push('the verification report records no preprocessing; validate again');
     else if (RECORDS.some((k) => validated[k] !== records.sha256[k])) problems.push('the work area changed since validation; validate again');
-    const provider = providerFiles(records.fetch, workArea);
+    const provider = providerFiles(records.fetch, workArea, staged);
     const commands = { path: 'commands.md', text: commandsText(records) };
     const pipeline = pipelineFiles(records, workArea, commands);
     problems.push(...provider.problems, ...pipeline.problems);
@@ -125,19 +138,22 @@ function functionalFiles(location, records, workArea) {
 /**
  * prepare-delivery: one entry location's files from the work area. Sequence and features entries take their
  * partition's final files (and the trial's transcriptInfoAndIds) and the NCBI files for fromProvider; functional entries
- * their functional.json file. Workspaces: the pipeline files on the primary sequence entry, each features entry's build
- * GFF3, commands.md on functional entries. Problems: the work area's preprocessedProblems, a work area changed since the
+ * their functional.json file. Workspaces: the pipeline files on the primary features entry (on the primary sequence entry
+ * when the primary partition loads no features), each features entry's build GFF3, commands.md on functional entries. Problems: the work area's preprocessedProblems, a work area changed since the
  * report validated it, fetch or build inputs changed since, an entry with nothing to deliver.
  */
+const primaryHasFeatures = (records) => records.genomeBuild.partitions.some((p) => p.role === 'primary' && p.featureCount > 0);
+
 export function preprocessedFiles(proposalDir, location, { workArea, report = null, cache = {} }) {
-  const shared = checkedRecords(workArea, report, cache);
+  const shared = checkedRecords(workArea, report, cache, new Set((loadManifest(proposalDir).staging ?? []).map((st) => st.path)));
   const problems = [...shared.problems];
   if (!shared.records) return { files: [], problems, provenance: null };
   const { records } = shared;
   const { datasetClass } = location.entry;
   const genomic = isSequenceClass(datasetClass) || isFeaturesClass(datasetClass);
   const own = genomic ? partitionFiles(location, records, workArea) : functionalFiles(location, records, workArea);
-  const workspace = datasetClass === PRIMARY_SEQUENCE ? shared.primaryWorkspace : genomic ? own.workspace ?? [] : [shared.commands];
+  const pipelineHome = primaryHasFeatures(records) ? PRIMARY_FEATURES : PRIMARY_SEQUENCE;
+  const workspace = genomic ? [...(datasetClass === pipelineHome ? shared.primaryWorkspace : []), ...(own.workspace ?? [])] : [shared.commands];
   return {
     files: own.files ?? [],
     fromProvider: genomic ? shared.fromProvider : [],

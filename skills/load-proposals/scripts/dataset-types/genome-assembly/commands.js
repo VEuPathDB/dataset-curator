@@ -70,7 +70,7 @@ export function commandsText({ fetch, genomeBuild, trial, functional }) {
     'These commands are reconstructed from the pipeline records in the work area, not a log of typed commands.', '',
     `# Genome pipeline commands for ${fetch.accession}`, '',
     `Generator: ${name} ${version}`, '',
-    'Each `workspace/<partition>/genome.gff3` is in that partition\'s own entry workspace; the other `workspace/` files are in the primary sequence entry\'s.', '',
+    'Each `workspace/<partition>/genome.gff3` is in that partition\'s own entry workspace; the other `workspace/` files are in the primary features entry\'s (the primary sequence entry\'s when the primary partition loads no features).', '',
     ...section('fetch', fetchArgs(fetch), fetch.fetchedAt, { writes: [...fetched, ws('fetch.json')], facts: fetchFacts(fetch) }),
     ...section('survey', `${WORK} ${CHECKOUT}`, null, { reads: [`fromProvider/${fetch.files.gff.name}`], writes: [ws('survey.json')] }),
     ...section('build', `${WORK} ${CHECKOUT}`, genomeBuild.builtAt, {
