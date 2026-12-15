@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { libraryProblems } from '../shared/scripts/lib/library-checks.js';
+import { libraryProblems, platformClass, depthProblems } from '../shared/scripts/lib/library-checks.js';
+import { DATASET_TYPE_META } from '../shared/scripts/dataset-types/meta.js';
 
 const run = (over) => ({
   run_accession: 'SRR1', sample_accession: 'SAMN1', library_source: 'GENOMIC', library_strategy: 'WGS',
@@ -40,7 +41,7 @@ test('given the used runs, per-run errors, warnings and depth cover only those r
     run({ run_accession: 'SRR3', sample_accession: 'SAMN2', library_source: 'TRANSCRIPTOMIC', library_strategy: 'RNA-Seq', read_count: '0' })
   ];
   assert.deepEqual(libraryProblems(runs, { used: new Set(['SRR1', 'SRR2']) }), { errors: [], projectErrors: [], runErrors: [], warnings: [] });
-  assert.deepEqual(libraryProblems(runs, { used: new Set(['SRR1']) }).warnings, ['SAMN1: 600000 reads, under 1000000']);
+  assert.deepEqual(libraryProblems(runs, { used: new Set(['SRR1']), minSampleBases: 2e8 }).warnings, ['SAMN1 has 180 Mb in SRR1; at least 200 Mb are needed']);
   assert.equal(libraryProblems(runs).runErrors.length, 2);
 });
 
@@ -49,7 +50,7 @@ test('PRJNA1086165-shaped runs give every warning and no hard stop', () => {
     run({ run_accession: 'SRR28314583', sample_accession: 'SAMN40370510', library_strategy: 'WXS', library_selection: 'PolyA', library_layout: 'SINGLE', read_count: '40230', base_count: '64924939' }),
     run({ run_accession: 'SRR28314585', sample_accession: 'SAMN40370508', library_selection: 'PolyA', library_layout: 'SINGLE', read_count: '4935', base_count: '42393258' })
   ];
-  const { errors, warnings } = libraryProblems(shaped);
+  const { errors, warnings } = libraryProblems(shaped, { minSampleBases: 1e8 });
   assert.deepEqual(errors, []);
   assert.deepEqual(warnings, [
     'SRR28314583: library_strategy is WXS, not WGS',
@@ -57,8 +58,8 @@ test('PRJNA1086165-shaped runs give every warning and no hard stop', () => {
     'SRR28314583: mean read length 1614 bp is implausible for Illumina NovaSeq 6000 (over 300)',
     'SRR28314585: library_selection PolyA is an RNA selection',
     'SRR28314585: mean read length 8590 bp is implausible for Illumina NovaSeq 6000 (over 300)',
-    'SAMN40370510: 40230 reads, under 1000000',
-    'SAMN40370508: 4935 reads, under 1000000'
+    'SAMN40370510 has 65 Mb in SRR28314583; at least 100 Mb are needed',
+    'SAMN40370508 has 42 Mb in SRR28314585; at least 100 Mb are needed'
   ]);
 });
 
@@ -68,10 +69,49 @@ test('RT-PCR and inverse rRNA selections are RNA selections', () => {
   }
 });
 
-test('low depth is a warning only for samples sequenced entirely on Illumina', () => {
-  const nanopore = { instrument_platform: 'OXFORD_NANOPORE', instrument_model: 'MinION', read_count: '40000', base_count: '400000000' };
-  assert.deepEqual(libraryProblems([run(nanopore)]).warnings, []);
-  assert.deepEqual(libraryProblems([run({ read_count: '400000', base_count: '120000000' }), run({ run_accession: 'SRR2', ...nanopore })]).warnings, []);
+test('a long-read run is a per-run error naming the pipeline', () => {
+  const nanopore = run({ instrument_platform: 'OXFORD_NANOPORE', instrument_model: 'MinION', read_count: '40000', base_count: '400000000' });
+  assert.deepEqual(libraryProblems([nanopore], { pipeline: 'dnaseq-nextflow', minSampleBases: 1e8 }).runErrors, [
+    'SRR1: OXFORD_NANOPORE is not a short-read platform dnaseq-nextflow handles'
+  ]);
+});
+
+test('platformClass sorts runs into the classes our pipelines treat differently', () => {
+  assert.equal(platformClass({ instrument_platform: undefined, instrument_model: 'Illumina MiSeq' }), 'illumina');
+  assert.equal(platformClass({ instrument_platform: 'OXFORD_NANOPORE' }), 'longRead');
+  assert.equal(platformClass({ instrument_platform: 'PACBIO_SMRT' }), 'longRead');
+  assert.equal(platformClass({ instrument_platform: 'DNBSEQ' }), 'mgi');
+  assert.equal(platformClass({ instrument_platform: 'ION_TORRENT' }), 'ionTorrent');
+  assert.equal(platformClass({ instrument_platform: 'LS454' }), 'other');
+  assert.equal(platformClass({}), 'other');
+});
+
+test('depthProblems totals each sample\'s bases against the floor', () => {
+  const samples = new Map([['s1', new Set(['SRR1', 'SRR2'])]]);
+  const two = (a, b) => [run({ base_count: a }), run({ run_accession: 'SRR2', base_count: b })];
+  assert.deepEqual(depthProblems(two('40000000', '50000000'), samples, { minSampleBases: 1e8 }), ['s1 has 90 Mb in SRR1, SRR2; at least 100 Mb are needed']);
+  assert.deepEqual(depthProblems(two('60000000', '50000000'), samples, { minSampleBases: 1e8 }), []);
+  assert.deepEqual(depthProblems(two('60000000', ''), samples, { minSampleBases: 1e8 }), ['s1: no base_count for SRR2']);
+  assert.deepEqual(depthProblems([run()], samples, { minSampleBases: 1e8 }), ['s1: SRR2 not in the SRA metadata']);
+});
+
+test('an MGI run is a warning that the pipeline clips only Illumina adapters', () => {
+  const { errors, warnings } = libraryProblems([run({ instrument_platform: 'DNBSEQ', instrument_model: 'DNBSEQ-G400' })]);
+  assert.deepEqual(errors, []);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /DNBSEQ \(SRR1\)/);
+  assert.match(warnings[0], /clips only Illumina adapters/);
+});
+
+test('libraryProblems warns on a sample under the base floor', () => {
+  const runs = [run({ base_count: '40000000' }), run({ run_accession: 'SRR2', base_count: '50000000' })];
+  assert.deepEqual(libraryProblems(runs, { minSampleBases: 1e8 }).warnings, ['SAMN1 has 90 Mb in SRR1, SRR2; at least 100 Mb are needed']);
+  assert.deepEqual(libraryProblems(runs).warnings, []);
+});
+
+test('dnaseq and chipseq carry their base floors', () => {
+  assert.equal(DATASET_TYPE_META.dnaseq.library.minSampleBases, 100_000_000);
+  assert.equal(DATASET_TYPE_META.chipseq.library.minSampleBases, 50_000_000);
 });
 
 test('paired-end read length is per mate', () => {
