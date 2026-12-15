@@ -115,7 +115,7 @@ test('preprocessedAmendment refuses organism props it cannot settle, naming the 
   assert.equal(rep.organism.isFamilyRepresentative, 'true');
   assert.throws(() => amend(workArea, { report: { assembly_stats: {} } }), /no assembly_stats\.total_sequence_length; pass --organism isHugeGenome=true or false/);
   assert.throws(() => amend(workArea, { record: { isAnnotatedGenome: 'false' } }),
-    /GCA_000001\.1 has annotation source "none"; provider GFF annotation is not supported yet and unannotated genomes are not handled by verify-genome/);
+    /GCA_000001\.1 has annotation source "none"; unannotated genomes are not handled by verify-genome/);
 });
 
 test('an empty familyRepOrganismAbbrev is never taken to mean the organism represents its family', () => {
@@ -194,4 +194,15 @@ test('the presenter injector is AnnotatedGenomeWithNonNuclear only when the entr
   const nuclear = amendment.entries.filter((e) => !/organelle/.test(e.datasetClass));
   writeFileSync(join(dir, 'curated', 'datasets.json'), JSON.stringify({ schemaVersion: 2, datasets: nuclear }, null, 2) + '\n');
   assert.equal(INJECTOR.exec(genome.renderPresenter(dir, { build: '02' }))[1], 'AnnotatedGenome');
+});
+
+test('provider features entries carry the provider\'s name and annotation version; GenBank keeps the genome\'s', () => {
+  const records = readPreprocessed(genomeWorkArea());
+  const features = (rs) => entriesFrom(rs).filter((e) => e.datasetClass.startsWith('NoPreprocess_'));
+  for (const e of features(records)) assert.deepEqual([e.name, e.version], ['$$genomeSource$$', '$$genomeVersion$$']);
+  const provider = { ...records, fetch: { ...records.fetch, annotation: { source: 'provider', provider: 'Lab', version: '2026-12-04' } } };
+  const entries = features(provider);
+  assert.ok(entries.length);
+  for (const e of entries) assert.deepEqual([e.name, e.version], ['Lab', '2026-12-04']);
+  assert.equal(entries.find((e) => e.datasetClass === 'NoPreprocess_primary_genome_features').props.source, 'Lab');
 });

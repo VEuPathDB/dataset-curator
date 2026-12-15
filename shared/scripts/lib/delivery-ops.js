@@ -1,5 +1,5 @@
-import { mkdtempSync, rmSync, existsSync, readdirSync, rmdirSync, lstatSync } from 'node:fs';
-import { join, normalize } from 'node:path';
+import { mkdtempSync, rmSync, existsSync, readdirSync, rmdirSync, lstatSync, mkdirSync, copyFileSync } from 'node:fs';
+import { dirname, join, normalize } from 'node:path';
 import { tmpdir } from 'node:os';
 import { sha256File } from './file-hash.js';
 import { proposalRelativePath, projectOf } from './manifest.js';
@@ -53,6 +53,23 @@ function pullStaging({ remote, staging, proposalId, path, listed, dest }) {
     }
   }
   return { host: staging.host, path, files };
+}
+
+/**
+ * The staging files, copied from the work area when it holds every listed one with the sha256 the manifest gives;
+ * returns the staging summary for the record, or null when any must be pulled.
+ */
+export function copyStaging({ copies, staging, proposalId, listed, dest }) {
+  const local = listed.map((s) => copies.find((c) => c.path === normalize(s.path) && s.sha256 && c.sha256 === s.sha256 && existsSync(c.from)));
+  if (!listed.length || local.some((c) => !c)) return null;
+  rmSync(dest, { recursive: true, force: true });
+  for (const [i, { path: rel, sha256 }] of listed.entries()) {
+    mkdirSync(dirname(join(dest, rel)), { recursive: true });
+    copyFileSync(local[i].from, join(dest, rel));
+    const got = sha256File(join(dest, rel));
+    if (got !== sha256) throw new Error(`${rel} has sha256 ${got}, not ${sha256}`);
+  }
+  return { host: staging.host, path: join(staging.root, proposalId), files: listed.map((s) => s.path), copiedFrom: 'work area' };
 }
 
 /**
@@ -125,12 +142,15 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
       const missing = deliveryProblems(locations, files, sources);
       if (missing.length) throw new Error(`${proposalId}: the delivery lacks what its dataset entries load:\n  - ${missing.join('\n  - ')}`);
       const listed = manifest.staging ?? [];
-      const stagingRemote = createRemote(remoteOf(staging.host));
-      const stagingPath = listed.length ? stagingSource({ remote: stagingRemote, staging, proposalId, listed }) : null;
-
       // A cache beside the delivery: a re-run after a failed check pulls only what changed.
       const stagingDir = `${dir}.staging`;
-      const stagingSummary = stagingPath ? pullStaging({ remote: stagingRemote, staging, proposalId, path: stagingPath, listed, dest: stagingDir }) : null;
+      const copies = datasetType.stagedCopies ? datasetType.stagedCopies(workAreaOf(typeDir, proposalId)) : [];
+      let stagingSummary = copyStaging({ copies, staging, proposalId, listed, dest: stagingDir });
+      if (!stagingSummary && listed.length) {
+        const stagingRemote = createRemote(remoteOf(staging.host));
+        const stagingPath = stagingSource({ remote: stagingRemote, staging, proposalId, listed });
+        stagingSummary = pullStaging({ remote: stagingRemote, staging, proposalId, path: stagingPath, listed, dest: stagingDir });
+      }
       const record = {
         schemaVersion: DELIVERY_SCHEMA_VERSION, accession: manifest.accession, proposalId, datasetType: manifest.datasetType, proposalTree, against, againstCommit: git.commitOf(against), build, release,
         settlement: settled.map((o) => ({ proposed: o.proposed, abbrev: o.abbrev })),

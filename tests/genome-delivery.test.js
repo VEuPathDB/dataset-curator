@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as genome from '../shared/scripts/dataset-types/genome-assembly.js';
 import { entryDeliveries, datasetsOf, constantsOf } from '../shared/scripts/dataset-types/_common.js';
 import { parseDatasetClass } from '../shared/scripts/lib/dataset-classes.js';
 import { collectPreprocessed } from '../shared/scripts/lib/preprocessed.js';
+import { copyStaging } from '../shared/scripts/lib/delivery-ops.js';
 import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
 import { fixtures } from './helpers.js';
 import { genomeWorkArea, amendedProposal, editJson, FETCH_URLS, PARTITIONS, PROTEIN_URL, SANDBOX } from './genome-work-area.js';
@@ -127,19 +129,21 @@ test('two organisms of one proposal deliver each partition under their own paths
 });
 
 const PRIMARY = `${G}/chromosome_GenBank_fasta/2024-03-05`;
+const PIPELINE = `${G}/chromosome_GenBank_gff3/2024-03-05`;
 const NCBI_NAMES = Object.values(FETCH_URLS).map((url) => url.split('/').at(-1));
 const RERUN_BUILD = /re-run genome-pipeline\.js build, finalize and trial, then validate again/;
 
-test('the genome hook delivers the NCBI files to fromProvider and the pipeline files to the primary sequence workspace', () => {
+test('the genome hook delivers the NCBI files to fromProvider and the pipeline files to the primary features workspace', () => {
   const d = delivering();
   const { fromProvider, workspace } = collect(d);
   assert.deepEqual(Object.keys(fromProvider).sort(), [...NCBI_NAMES].sort());
   for (const name of NCBI_NAMES) assert.equal(fromProvider[name], realpathSync(join(d.workArea, 'fetch', name)));
-  const primary = Object.keys(workspace).filter((p) => p.startsWith(`${PRIMARY}/workspace/`)).map((p) => p.slice(`${PRIMARY}/workspace/`.length));
+  const primary = Object.keys(workspace).filter((p) => p.startsWith(`${PIPELINE}/workspace/`)).map((p) => p.slice(`${PIPELINE}/workspace/`.length));
   assert.deepEqual(primary.sort(), [
-    'build.json', 'commands.md', 'fetch.json', 'genome-build.json', 'genome-report.json', 'genome-report.md', 'ids.tsv', 'normalized.gff3', 'recipe.json', 'survey.json', 'trial.json'
+    'build.json', 'commands.md', 'fetch.json', 'genome-build.json', 'genome-report.json', 'genome-report.md', 'ids.tsv', 'normalized.gff3',
+    'primary_chromosome/genome.gff3', 'recipe.json', 'survey.json', 'trial.json'
   ]);
-  const at = (rel) => workspace[`${PRIMARY}/workspace/${rel}`];
+  const at = (rel) => workspace[`${PIPELINE}/workspace/${rel}`];
   assert.deepEqual(at('fetch.json'), { from: realpathSync(join(d.workArea, 'fetch/fetch.json')) });
   assert.deepEqual(at('normalized.gff3'), { from: realpathSync(join(d.workArea, 'build/normalized.gff3')) });
   assert.deepEqual(at('build.json'), { from: realpathSync(join(d.workArea, 'build/build.json')) });
@@ -151,7 +155,7 @@ test('delivery workspace includes the genome report', () => {
   const d = delivering();
   const { workspace } = collect(d);
   for (const name of ['genome-report.json', 'genome-report.md']) {
-    assert.deepEqual(workspace[`${PRIMARY}/workspace/${name}`], { from: realpathSync(join(d.workArea, 'report', name)) });
+    assert.deepEqual(workspace[`${PIPELINE}/workspace/${name}`], { from: realpathSync(join(d.workArea, 'report', name)) });
   }
   assert.ok(!Object.keys(workspace).some((p) => p.endsWith('genome-report-summary.md')));
 });
@@ -180,7 +184,7 @@ test('each features entry\'s workspace gets its partition\'s build GFF3, and fun
     'FungiDB/tfakST-1/function/GenBank_product_names/2024-04-01/workspace/commands.md'
   ]);
   const genomeDirs = new Set(Object.keys(workspace).filter((p) => p.startsWith(`${G}/`)).map((p) => p.split('/workspace/')[0]));
-  assert.deepEqual([...genomeDirs].sort(), [`${G}/chromosome_GenBank_gff3/2024-03-05`, PRIMARY, `${G}/contig_GenBank_gff3/2024-03-05`].sort());
+  assert.deepEqual([...genomeDirs].sort(), [PIPELINE, `${G}/contig_GenBank_gff3/2024-03-05`].sort());
 });
 
 test('an NCBI file changed since fetch is refused, naming it', () => {
@@ -207,4 +211,31 @@ test('a build.json from a later build than genome-build.json is refused', () => 
   const d = delivering();
   editJson(join(d.workArea, 'build/build.json'), (r) => ({ ...r, builtAt: '2026-11-06T00:00:00.000Z' }));
   assert.throws(() => collect(d), (e) => e.message.includes('build/build.json\'s builtAt differs from genome-build.json\'s') && RERUN_BUILD.test(e.message));
+});
+
+test('a provider file the manifest stages reaches fromProvider through staging, copied from the work area', () => {
+  const d = delivering();
+  const gffName = FETCH_URLS.gff.split('/').at(-1);
+  let gff;
+  editJson(join(d.workArea, 'fetch/fetch.json'), (f) => {
+    gff = { name: f.files.gff.name, origin: 'provider', source: 'yew:/data/GCA_000001.1/x', url: null, sha256: f.files.gff.sha256 };
+    return { ...f, annotation: { source: 'provider', provider: 'Lab', version: '2026-12-04' }, files: { ...f.files, gff } };
+  });
+  editJson(join(d.dir, 'manifest.json'), (m) => ({ ...m, staging: [{ path: gffName, sha256: gff.sha256 }] }));
+  const fetchSha = createHash('sha256').update(readFileSync(join(d.workArea, 'fetch/fetch.json'))).digest('hex');
+  editJson(join(d.workArea, 'report/genome-report.json'), (r) => ({ ...r, inputs: { ...r.inputs, fetch: { ...r.inputs.fetch, sha256: fetchSha } } }));
+  const { fromProvider } = collect(d, { preprocess: readPreprocessed(d.workArea).sha256 });
+  assert.ok(!Object.hasOwn(fromProvider, gffName));
+  assert.equal(Object.keys(fromProvider).length, NCBI_NAMES.length - 1);
+  const copies = genome.stagedCopies(d.workArea);
+  assert.deepEqual(copies, [{ path: gffName, from: join(d.workArea, 'fetch', gffName), sha256: gff.sha256 }]);
+
+  const staging = { host: 'yew', root: '/data' };
+  const dest = join(d.workArea, '..', 'staged');
+  const listed = [{ path: gffName, sha256: gff.sha256 }];
+  const summary = copyStaging({ copies, staging, proposalId: 'GCA_000001.1', listed, dest });
+  assert.deepEqual(summary, { host: 'yew', path: '/data/GCA_000001.1', files: [gffName], copiedFrom: 'work area' });
+  assert.equal(readFileSync(join(dest, gffName), 'utf-8'), readFileSync(copies[0].from, 'utf-8'));
+  assert.equal(copyStaging({ copies, staging, proposalId: 'GCA_000001.1', listed: [...listed, { path: 'other.txt', sha256: gff.sha256 }], dest }), null);
+  assert.equal(copyStaging({ copies, staging, proposalId: 'GCA_000001.1', listed: [{ path: gffName }], dest }), null);
 });
