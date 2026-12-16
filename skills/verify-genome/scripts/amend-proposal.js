@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * amend-proposal.js - Writes what preprocessing settled into a proposal on its
+ * amend-proposal.js - Writes the type's amendment into a proposal on its
  * proposal/<proposal> branch (start-proposal.js, update mode): the dataset
- * entries, and the organism constants and props in curated/organism.json, from
- * the work area under the validation workspace. Prints each derived value with
- * its source, then the diff against master. Publish with publish-proposal.js.
+ * entries and any curated files it settles. Genome: organism constants and props
+ * from the work area under the validation workspace. DNA-seq: the split into
+ * numbered entries and curated/dataset-samples.json. Prints each derived value
+ * with its source, then the diff against master. Publish with publish-proposal.js.
  *
  * Usage: node amend-proposal.js --workspace <root> [--organism key=value ...] <proposal>
  */

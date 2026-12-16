@@ -1,5 +1,6 @@
 /** Large DNA-seq proposals load as numbered entries <base>_1 … <base>_k, each at most maxSamplesPerDataset samples. */
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { readLocal, datasetsOf } from '../_common.js';
 import { annotationsFile } from '../_sra-experiment.js';
 import { DATASET_TYPE_META } from '../meta.js';
@@ -48,7 +49,7 @@ export function readSplit(proposalDir, { read = readLocal } = {}) {
   return { base, datasets };
 }
 
-function curatedSampleIds(proposalDir, m, { read = readLocal } = {}) {
+export function curatedSampleIds(proposalDir, m, { read = readLocal } = {}) {
   const path = join(proposalDir, 'curated', annotationsFile(m));
   const text = read(path);
   if (text === null) throw new Error(`Required curated file missing: ${path}`);
@@ -61,6 +62,17 @@ export function splitEntryNames(proposalDir, m, { read } = {}) {
   if (!split) return null;
   const plan = planSplit(split.base, curatedSampleIds(proposalDir, m, { read }), MAX);
   return plan ? Object.keys(plan.datasets) : [split.base];
+}
+
+const COPIED = ['datasetClass', 'version', 'props', 'source'];
+
+/** Each entry after the first that does not copy the first's class, version, props and source. */
+export function entryCopyProblems(entries) {
+  const [first, ...rest] = entries;
+  return rest.flatMap((e) => {
+    const fields = COPIED.filter((f) => !isDeepStrictEqual(e[f], first[f]));
+    return fields.length ? [`${e.name} differs from ${first.name} in ${fields.join(', ')}; every split entry copies the first; ${RERUN}`] : [];
+  });
 }
 
 function placementProblems(split, samples) {
@@ -85,8 +97,10 @@ export function splitProblems(proposalDir, manifest) {
   if (!split) return samples.length > MAX ? [`${samples.length} samples exceed ${MAX}: split with amend-proposal.js before validating`] : [];
 
   const recorded = Object.keys(split.datasets);
-  const names = datasetsOf(proposalDir, manifest, { lenient: true }).map((e) => e.name);
+  const entries = datasetsOf(proposalDir, manifest, { lenient: true });
+  const names = entries.map((e) => e.name);
   const problems = [
+    ...entryCopyProblems(entries),
     ...recorded.filter((n) => !names.includes(n)).map((n) => `${SAMPLES_FILENAME} names ${n}, which curated/datasets.json does not hold; ${RERUN}`),
     ...names.filter((n) => !recorded.includes(n)).map((n) => `curated/datasets.json holds ${n}, which ${SAMPLES_FILENAME} does not name; ${RERUN}`),
     ...placementProblems(split, samples)
@@ -104,4 +118,29 @@ export function splitProblems(proposalDir, manifest) {
   if (!misplaced.length) return [];
   const shown = misplaced.slice(0, 5).join('; ') + (misplaced.length > 5 ? `; and ${misplaced.length - 5} more` : '');
   return [`${SAMPLES_FILENAME} does not follow the split rule: ${shown}; ${RERUN}`];
+}
+
+/**
+ * The entries and split record the rule gives for the current curated samples, recomputed from the record's
+ * base (or the one entry's name), so a revised proposal re-splits and an unchanged one is rewritten as it is.
+ */
+export function splitAmendment(proposalDir, m) {
+  const entries = datasetsOf(proposalDir, m);
+  const split = readSplit(proposalDir);
+  if (!entries.length || (!split && entries.length !== 1)) {
+    throw new Error(`curated/datasets.json holds ${entries.map((e) => e.name).join(', ') || 'no entry'}; an unsplit proposal holds one entry`);
+  }
+  const base = split?.base ?? entries[0].name;
+  const chunk = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}_[1-9]\\d*$`);
+  const strays = entries.filter((e) => e.name !== base && !chunk.test(e.name)).map((e) => e.name);
+  if (strays.length) throw new Error(`curated/datasets.json holds ${strays.join(', ')}, neither ${base} nor ${base}_<i>; rename or remove them`);
+  const copyProblems = entryCopyProblems(entries);
+  if (copyProblems.length) throw new Error(copyProblems.join('\n'));
+
+  const plan = planSplit(base, curatedSampleIds(proposalDir, m), MAX);
+  const names = plan ? Object.keys(plan.datasets) : [base];
+  return {
+    entries: names.map((name) => ({ ...entries[0], name })),
+    files: { [SAMPLES_FILENAME]: plan ? JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...plan }, null, 2) + '\n' : null }
+  };
 }

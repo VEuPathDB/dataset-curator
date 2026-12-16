@@ -1,16 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createGit } from '../shared/scripts/lib/git-ops.js';
+import { amendProposal } from '../shared/scripts/lib/amend-ops.js';
 import * as dnaseq from '../shared/scripts/dataset-types/dnaseq.js';
 import { SAMPLES_FILENAME, splitSamples, planSplit, readSplit, splitProblems } from '../shared/scripts/dataset-types/dnaseq/split.js';
 import { loadManifest, datasetsOf, entryTypeErrors, assertValidEntries } from '../shared/scripts/dataset-types/_common.js';
 import { DATASET_TYPE_META } from '../shared/scripts/dataset-types/meta.js';
-import { stageSraProposal, stageDnaseqWithSamples, convertToDatasetsJson, sraClassDef } from './helpers.js';
+import { stageSraProposal, stageDnaseqWithSamples, convertToDatasetsJson, sraClassDef, initRepo } from './helpers.js';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => `s${i + 1}`);
 const sizes = (chunks) => chunks.map((c) => c.length);
 const BASE = 'Doe_isolates_2025';
+const ACCESSION = 'PRJNA000010';
+const git = (repo, ...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf-8' });
 const classOf = () => sraClassDef('dnaseq');
 
 const curatedIds = (dir) => JSON.parse(readFileSync(join(dir, 'curated', 'PRJNA000010_sample_annotations.json'), 'utf-8')).samples.map((s) => s.sampleId);
@@ -130,4 +135,90 @@ test('a split proposal names its presenter and base entry from the record base',
   assert.equal(dnaseq.baseEntryOf(dir, m).name, BASE);
   assert.deepEqual(dnaseq.presenterNames(dir), [`tfakST1_${BASE}_dnaseqExperiment_RSRC`]);
   assert.match(dnaseq.renderPresenter(dir, { build: '02' }), new RegExp(`<datasetPresenter name="tfakST1_${BASE}_dnaseqExperiment_RSRC"`));
+});
+
+test('splitProblems names a chunk entry that does not copy the first', (t) => {
+  const dir = stageSplit(t);
+  const path = join(dir, 'curated', 'datasets.json');
+  const record = JSON.parse(readFileSync(path, 'utf-8'));
+  record.datasets[1] = { ...record.datasets[1], version: '2099-01-01', props: { ...record.datasets[1].props, fromSRA: 'false' } };
+  writeFileSync(path, JSON.stringify(record, null, 2) + '\n');
+  assert.deepEqual(splitProblems(dir, loadManifest(dir)), [
+    `${BASE}_2 differs from ${BASE}_1 in version, props; every split entry copies the first; re-run amend-proposal.js`
+  ]);
+});
+
+test('stageDnaseqWithSamples refuses fewer samples than its fixture holds', (t) => {
+  assert.throws(() => stageDnaseqWithSamples(t, 1), /at least 2 samples/);
+});
+
+/** A dnaseq proposal of n samples merged on master and checked out on its proposal branch. */
+function amendable(t, n) {
+  const { repo, root } = initRepo('dnaseq-amend-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(repo, 'Proposals', ACCESSION);
+  const staged = stageDnaseqWithSamples(t, n);
+  convertToDatasetsJson(staged);
+  cpSync(staged, dir, { recursive: true });
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', `merge ${ACCESSION}`);
+  git(repo, 'push', '-q');
+  git(repo, 'checkout', '-q', '-b', `proposal/${ACCESSION}`);
+  return { repo, dir, amend: () => amendProposal({ git: createGit(repo), repoPath: repo, workspace: undefined, proposalId: ACCESSION }) };
+}
+const entryNames = (dir) => JSON.parse(readFileSync(join(dir, 'curated', 'datasets.json'), 'utf-8')).datasets.map((e) => e.name);
+
+test('amendProposal splits a 123-sample dnaseq proposal by the rule, needing no work area, and a re-run changes nothing', async (t) => {
+  const s = amendable(t, 123);
+  const result = await s.amend();
+  const plan = planSplit(BASE, curatedIds(s.dir), 100);
+  assert.deepEqual(entryNames(s.dir), [`${BASE}_1`, `${BASE}_2`]);
+  assert.deepEqual(result.entries.map((e) => e.name), [`${BASE}_1`, `${BASE}_2`]);
+  assert.deepEqual(JSON.parse(readFileSync(join(s.dir, 'curated', SAMPLES_FILENAME), 'utf-8')), { schemaVersion: 1, ...plan });
+  assert.equal(existsSync(join(s.dir, 'curated', 'organism.json')), false);
+  assert.match(result.diff, /dataset-samples\.json/);
+  assert.deepEqual(splitProblems(s.dir, loadManifest(s.dir)), []);
+
+  git(s.repo, 'add', '-A');
+  git(s.repo, 'commit', '-q', '-m', 'amend');
+  await s.amend();
+  assert.equal(git(s.repo, 'status', '--porcelain'), '');
+});
+
+test('a split proposal that drops to 100 samples re-amends to its one base entry and loses the record', async (t) => {
+  const s = amendable(t, 123);
+  await s.amend();
+  const path = join(s.dir, 'curated', 'PRJNA000010_sample_annotations.json');
+  const a = JSON.parse(readFileSync(path, 'utf-8'));
+  writeFileSync(path, JSON.stringify({ ...a, samples: a.samples.slice(0, 100) }, null, 2));
+  const result = await s.amend();
+  assert.deepEqual(entryNames(s.dir), [BASE]);
+  assert.deepEqual(result.entries.map((e) => e.name), [BASE]);
+  assert.equal(existsSync(join(s.dir, 'curated', SAMPLES_FILENAME)), false);
+});
+
+test('an unsplit proposal of 100 samples amends to itself', async (t) => {
+  const s = amendable(t, 100);
+  await s.amend();
+  assert.equal(git(s.repo, 'status', '--porcelain'), '');
+});
+
+test('amendProposal refuses entries that are neither the base nor its numbered chunks, writing nothing', async (t) => {
+  const s = amendable(t, 123);
+  await s.amend();
+  writeEntries(s.dir, [`${BASE}_1`, 'other']);
+  git(s.repo, 'add', '-A');
+  git(s.repo, 'commit', '-q', '-m', 'hand edit');
+  await assert.rejects(s.amend(), /curated\/datasets\.json holds other, .*Doe_isolates_2025/);
+  assert.equal(git(s.repo, 'status', '--porcelain'), '');
+});
+
+test('amendProposal refuses split entries that disagree rather than pick one', async (t) => {
+  const s = amendable(t, 123);
+  await s.amend();
+  const path = join(s.dir, 'curated', 'datasets.json');
+  const record = JSON.parse(readFileSync(path, 'utf-8'));
+  record.datasets[1].version = '2099-01-01';
+  writeFileSync(path, JSON.stringify(record, null, 2) + '\n');
+  await assert.rejects(s.amend(), new RegExp(`${BASE}_2 differs from ${BASE}_1 in version`));
 });

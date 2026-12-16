@@ -9,7 +9,7 @@ import { DATASET_TYPE_META } from './meta.js';
 import { DEFAULT_SOURCE, bioprojectLinks, methodologyFrom } from './_sra-samples.js';
 import { sraExperimentType, runsOf, usedRuns, organismOf, depthWarnings } from './_sra-experiment.js';
 import { libraryProblems } from '../lib/library-checks.js';
-import { readSplit, splitEntryNames, SAMPLES_FILENAME } from './dnaseq/split.js';
+import { readSplit, splitEntryNames, splitAmendment, SAMPLES_FILENAME } from './dnaseq/split.js';
 
 export const datasetClasses = ['dnaseqExperiment'];
 export const { validationWorkspace, libraryStrategies } = DATASET_TYPE_META.dnaseq;
@@ -40,6 +40,9 @@ export function baseEntryOf(proposalDir, m) {
 /** The entry names the proposal must hold: the split rule's when it has a record, else its one entry's. */
 export const expectedEntryNames = (proposalDir, m, { read } = {}) =>
   splitEntryNames(proposalDir, m, { read }) ?? datasetsOf(proposalDir, m, { read, lenient: true }).slice(0, 1).map((e) => e.name);
+
+/** amend-proposal.js: split a proposal over maxSamplesPerDataset into numbered entries, or rejoin one that shrank. */
+export const preprocessedAmendment = ({ proposalDir, manifest }) => splitAmendment(proposalDir, manifest);
 
 /** No GEO series dates a DNA-seq proposal, so the curator supplies name and version. */
 export const deriveIdentity = () => ({ version: undefined, name: undefined });

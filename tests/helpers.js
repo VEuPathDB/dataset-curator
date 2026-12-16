@@ -315,6 +315,7 @@ export function stageSraProposal(t, type, { dataset = SRA_STAGING[type].dataset,
 
 /** The dnaseq fixture grown to n samples: isolate_A, isolate_B, then isolate_X3 … isolate_X<n>, one run each. */
 export function stageDnaseqWithSamples(t, n, opts = {}) {
+  if (!(n >= 2)) throw new RangeError(`stageDnaseqWithSamples needs at least 2 samples, the fixture's own; got ${n}`);
   const extra = Array.from({ length: n - 2 }, (_, i) => i + 3);
   return stageSraProposal(t, 'dnaseq', {
     ...opts,
