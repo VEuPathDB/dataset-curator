@@ -225,3 +225,35 @@ test('entryProblems: blank props, the peptide regex compiles, hasTimeSeries is t
   assert.match(peptide({ genomeVersion: 'g', fileNameRegex: '(' }).join(), /^props\.fileNameRegex is not a valid regular expression/);
   assert.deepEqual(peptide({ genomeVersion: '', fileNameRegex: '.*' }), ['props.genomeVersion is required by class massSpecPreprocessedNoOrfs']);
 });
+
+test('deriveEntries gives a peptide entry fileNameRegex \\.tab$ unless the curator sets one', (t) => {
+  const dir = staged(t);
+  const given = overrideEntries();
+  delete given[1].props.fileNameRegex;
+  assert.equal(proteomics.deriveEntries(dir, given, classDefs).entries[1].props.fileNameRegex, '\\.tab$');
+  assert.equal(proteomics.deriveEntries(dir, overrideEntries(), classDefs).entries[1].props.fileNameRegex, '.*\\.tab$');
+  assert.equal(proteomics.deriveEntries(dir, overrideEntries(), classDefs).entries[0].props.fileNameRegex, undefined);
+});
+
+test('an organism renamed at settlement still matches its entries, which keep the proposed abbreviation', (t) => {
+  const dir = staged(t);
+  const path = join(dir, 'manifest.json');
+  const m = JSON.parse(readFileSync(path, 'utf-8'));
+  m.organisms[0].organismAbbrev = 'acasNeff2022';
+  writeFileSync(path, JSON.stringify(m));
+  assert.deepEqual(proteomics.checkCurated(dir), []);
+  assert.equal(nameOf(proteomics.renderPresenters(dir, { build: '02' })[0]), 'acasNeff2022_quantitativeMassSpec_Stefely_Encystation_TMT_RSRC');
+});
+
+test('presenterProblems names each entry\'s problem and presenter entries datasets.json lacks', (t) => {
+  const dir = staged(t);
+  assert.deepEqual(proteomics.presenterProblems(src), []);
+  const p = readCurated(dir, 'presenter.json');
+  p.entries[TMT].summary = '';
+  p.entries[`${QUANT}/Other`] = p.entries[PEPTIDES];
+  writeCurated(dir, 'presenter.json', p);
+  assert.deepEqual(proteomics.presenterProblems(dir), [
+    `entry ${TMT}: summary is required and is empty`,
+    `curated/presenter.json names ${QUANT}/Other, which datasets.json does not hold`
+  ]);
+});

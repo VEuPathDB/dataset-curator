@@ -1,8 +1,8 @@
 import {
-  loadManifest, readCuratedJson, presenterPath, parseJson, assertValidPresenter, blankPropErrors, datasetsOf,
+  loadManifest, readCuratedJson, presenterPath, parseJson, validatePresenter, blankPropErrors, datasetsOf,
   escapeXml, injectorProps, requireBuild, presenterBodyXml, PRESENTER_SCHEMA_VERSION
 } from '../_common.js';
-import { SAMPLES_FILENAME, entryKey } from './curated.js';
+import { SAMPLES_FILENAME, entryKey, manifestOrganism } from './curated.js';
 
 export const requiredFields = ['shortDisplayName', 'shortAttribution'];
 const QUANT = 'quantitativeMassSpecProfiles';
@@ -40,7 +40,7 @@ export const datasetNameFor = (datasetClass, organism, name) => classOf(datasetC
 function organismOf(dir, m, entry) {
   const key = entryKey(entry);
   const named = readCuratedJson(dir, SAMPLES_FILENAME).entries?.[key]?.organism;
-  const o = m.organisms.find((x) => x.organismAbbrev === named || x.proposedOrganismAbbrev === named);
+  const o = manifestOrganism(m, named);
   if (!o) throw new Error(`entry ${key}: organism ${named} is not in the manifest of ${m.accession}`);
   return { abbrev: o.organismAbbrev ?? o.proposedOrganismAbbrev, project: o.project };
 }
@@ -76,21 +76,29 @@ export function derivePresenter(dir, overrides = {}) {
   };
 }
 
-/** The flat presenter record for one entry, validated as every other type's presenter is. */
-function entryPresenter(record, key) {
-  const own = record.entries?.[key];
-  if (!own) throw new Error(`curated/presenter.json has no entry ${key}; re-run write-proposal.js`);
-  const p = { schemaVersion: record.schemaVersion, ...record.shared, ...own };
-  assertValidPresenter(p, { requiredFields }, `curated/presenter.json entry ${key}`);
-  return p;
+const flatPresenter = (record, key) => ({ schemaVersion: record.schemaVersion, ...record.shared, ...record.entries[key] });
+
+/** Every entry's merged presenter checked as any type's one presenter is; entries and datasets.json must name the same keys. */
+export function presenterProblems(dir) {
+  const record = parseJson(presenterPath(dir));
+  const keys = datasetsOf(dir, loadManifest(dir), { lenient: true }).map(entryKey);
+  const recorded = Object.keys(record?.entries ?? {});
+  return [
+    ...keys.flatMap((key) => (recorded.includes(key)
+      ? validatePresenter(flatPresenter(record, key), { requiredFields }).map((e) => `entry ${key}: ${e}`)
+      : [`curated/presenter.json has no entry ${key}; re-run write-proposal.js`])),
+    ...recorded.filter((k) => !keys.includes(k)).map((k) => `curated/presenter.json names ${k}, which datasets.json does not hold`)
+  ];
 }
 
 export function renderPresenters(dir, { build } = {}) {
   requireBuild(build);
   const m = loadManifest(dir);
+  const problems = presenterProblems(dir);
+  if (problems.length) throw new Error(`Invalid curated/presenter.json of ${m.accession}:\n  - ${problems.join('\n  - ')}`);
   const record = parseJson(presenterPath(dir));
   return datasetsOf(dir, m).map((e) => {
-    const p = entryPresenter(record, entryKey(e));
+    const p = flatPresenter(record, entryKey(e));
     const { abbrev, project } = organismOf(dir, m, e);
     const c = classOf(e.datasetClass);
     return `  <datasetPresenter name="${escapeXml(datasetNameFor(e.datasetClass, abbrev, e.name))}"

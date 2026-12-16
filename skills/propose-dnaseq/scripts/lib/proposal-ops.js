@@ -273,6 +273,20 @@ function entryIdentityFor(datasetType, stagedDir, manifest, overrides, repoPath)
 }
 
 /** The entries a deriveEntries type's curator chose, each a valid literal identity; its own records are written to curated/. */
+/** Derives and writes curated/presenter.json, checked by the type's presenterProblems or else as one flat presenter. */
+function derivedPresenter(datasetType, staged, overrides, proposalId) {
+  const presenter = datasetType.derivePresenter(staged, overrides);
+  const where = `presenter for ${proposalId} (set missing fields under "presenter" in --overrides; injector props go under "presenter": { "injectorProps": { ... } })`;
+  writeFileSync(presenterPath(staged), JSON.stringify(presenter, null, 2) + '\n');
+  if (typeof datasetType.presenterProblems === 'function') {
+    const errors = datasetType.presenterProblems(staged);
+    if (errors.length) throw new Error(`Invalid ${where}:\n  - ${errors.join('\n  - ')}`);
+  } else {
+    assertValidPresenter(presenter, { requiredFields: datasetType.requiredFields, requiredInjectorProps: datasetType.requiredInjectorProps }, where);
+  }
+  return presenter;
+}
+
 function chosenEntries(datasetType, stagedDir, manifest, entryOverrides, classOf) {
   const classDefs = Object.fromEntries(datasetType.datasetClasses.map((c) => [c, classOf(c)]));
   const { entries, ownRecords = {} } = datasetType.deriveEntries(stagedDir, entryOverrides, classDefs);
@@ -430,8 +444,8 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
     ...(manifestInput.externalIds ?? {})
   };
 
-  const overrideValues = readOverrides(overrides);
   const datasetType = await loadDatasetType(manifestInput.datasetType);
+  const overrideValues = readOverrides(overrides, { nestedPresenter: typeof datasetType.presenterProblems === 'function' });
   if (overrideValues.update !== undefined && !datasetType.deriveUpdate) throw new Error(`${manifestInput.datasetType} proposals take no "update" override`);
   if (overrideValues.annotation !== undefined && !datasetType.deriveAnnotation) {
     throw new Error(`${manifestInput.datasetType} proposals take no "annotation" override; it applies to genome proposals`);
@@ -499,11 +513,12 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
     datasetType.normalizeCurated?.(staged, overrideValues.dataset);
 
     let presenter = null;
+    // A type deriving several entries derives its presenter from them, once datasets.json is written.
+    const writePresenter = () => {
+      presenter = derivedPresenter(datasetType, staged, overrideValues.presenter, proposalId);
+    };
     if (!datasetType.amendsPresenters) {
-      presenter = datasetType.derivePresenter(staged, overrideValues.presenter);
-      assertValidPresenter(presenter, { requiredFields: datasetType.requiredFields, requiredInjectorProps: datasetType.requiredInjectorProps },
-        `presenter for ${proposalId} (set missing fields under "presenter" in --overrides; injector props go under "presenter": { "injectorProps": { ... } })`);
-      writeFileSync(presenterPath(staged), JSON.stringify(presenter, null, 2) + '\n');
+      if (!datasetType.deriveEntries) writePresenter();
     } else if (overrideValues.presenter !== undefined) {
       throw new Error(`${manifestInput.datasetType} proposals have no presenter of their own; drop "presenter" from --overrides`);
     }
@@ -532,6 +547,7 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
       entries = kept.entries;
     }
     writeFileSync(join(staged, 'curated', DATASETS_FILENAME), JSON.stringify({ schemaVersion: DATASETS_SCHEMA_VERSION, datasets: entries }, null, 2) + '\n');
+    if (datasetType.deriveEntries && !datasetType.amendsPresenters) writePresenter();
     assertValidEntries(staged, full, datasetType, { classOf });
     // Own records have no artifacts step to check them; check them once the entry exists.
     if (datasetType.ownRecordFiles?.length) datasetType.assertCuratedAgree(staged);

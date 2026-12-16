@@ -308,6 +308,12 @@ test('readOverrides refuses keys it does not know, at every level', (t) => {
   assert.throws(() => readOverrides(overridesFile(t, { organism: 'Testus fakeus' })), /"organism" must be an object/);
 });
 
+test('readOverrides takes presenter shared and entries only for a type with one presenter per entry', (t) => {
+  const nested = { presenter: { shared: { pubmedIds: [] }, entries: {} } };
+  assert.throws(() => readOverrides(overridesFile(t, nested)), /unknown presenter keys shared, entries/);
+  assert.deepEqual(readOverrides(overridesFile(t, nested), { nestedPresenter: true }), nested);
+});
+
 test('readOverrides leaves the amended organism props to amend-proposal, so Phase 1 refuses them', (t) => {
   assert.throws(() => readOverrides(overridesFile(t, { organism: { orthomclAbbrev: 'x' } })), /unknown organism keys orthomclAbbrev; allowed: species/);
   assert.doesNotThrow(() => readOverrides(overridesFile(t, { organism: { genomeVersion: '2024-01-01' } })));

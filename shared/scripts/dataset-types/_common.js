@@ -57,6 +57,8 @@ export function findInputBySuffix(proposalDir, suffix) {
   return matches.length ? readFileSync(join(dir, matches[0]), 'utf-8') : null;
 }
 
+/** Presenter override keys only a type exporting presenterProblems (one presenter per entry) takes. */
+const NESTED_PRESENTER_KEYS = ['shared', 'entries'];
 export const OVERRIDE_SECTIONS = ['name', 'version', 'presenter', 'dataset', 'organism', 'annotation', 'staging', 'update', 'entries'];
 const DATASET_OVERRIDE_KEYS = ['props', 'source'];
 const UPDATE_OVERRIDE_KEYS = ['datasetClass', 'functionalAnnotationSource', 'newEntry', 'text'];
@@ -81,7 +83,7 @@ const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
  * annotation, staging }; the last two are checked by manifest validation.
  * An unknown key is a typo, not a no-op, so it is refused.
  */
-export function readOverrides(path) {
+export function readOverrides(path, { nestedPresenter = false } = {}) {
   if (!path) return {};
   const o = parseJson(path);
   if (!isObject(o)) throw new Error(`${path} must be a JSON object`);
@@ -94,7 +96,8 @@ export function readOverrides(path) {
     if (unknown.length) throw new Error(`${path}: unknown ${where}keys ${unknown.join(', ')}; allowed: ${allowed.join(', ')}`);
   };
   refuse('', Object.keys(o), OVERRIDE_SECTIONS);
-  for (const [section, allowed] of [['presenter', PRESENTER_OVERRIDE_KEYS], ['dataset', DATASET_OVERRIDE_KEYS], ['organism', ORGANISM_OVERRIDE_KEYS], ['update', UPDATE_OVERRIDE_KEYS]]) {
+  const presenterKeys = nestedPresenter ? [...PRESENTER_OVERRIDE_KEYS, ...NESTED_PRESENTER_KEYS] : PRESENTER_OVERRIDE_KEYS;
+  for (const [section, allowed] of [['presenter', presenterKeys], ['dataset', DATASET_OVERRIDE_KEYS], ['organism', ORGANISM_OVERRIDE_KEYS], ['update', UPDATE_OVERRIDE_KEYS]]) {
     if (o[section] === undefined) continue;
     if (!isObject(o[section])) throw new Error(`${path}: "${section}" must be an object`);
     refuse(`${section} `, Object.keys(o[section]), allowed);

@@ -1,12 +1,15 @@
 import { loadManifest, readCuratedJson, readInputJson, stagedInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
-import { organismsOf } from '../../lib/manifest.js';
 
 export const SAMPLES_FILENAME = 'samples.json';
 export const SAMPLES_SCHEMA_VERSION = 1;
 const OVERRIDE_KEYS = ['datasetClass', 'name', 'version', 'organism', 'props', 'samples'];
 
+const CLASS_PROP_DEFAULTS = { massSpecPreprocessedNoOrfs: { fileNameRegex: '\\.tab$' } };
 const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 export const entryKey = (e) => `${e.datasetClass}/${e.name}`;
+
+/** The manifest organism an entry names, by its settled or its proposed abbreviation (samples.json keeps the proposed one). */
+export const manifestOrganism = (m, named) => m.organisms.find((o) => o.organismAbbrev === named || o.proposedOrganismAbbrev === named);
 
 /** Phase 1: the curator's entries as datasets.json entries, with each entry's organism and samples in samples.json. */
 export function deriveEntries(dir, overrideEntries, classDefs) {
@@ -21,7 +24,7 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
     if (unknown.length) throw new Error(`entries[${i}] has unknown keys ${unknown.join(', ')}; allowed: ${OVERRIDE_KEYS.join(', ')}`);
     const classDef = classDefs[o.datasetClass];
     if (!classDef) throw new Error(`entries[${i}].datasetClass must be one of ${Object.keys(classDefs).join(', ')}`);
-    const record = { schemaVersion: DATASET_SCHEMA_VERSION, props: o.props ?? {}, source };
+    const record = { schemaVersion: DATASET_SCHEMA_VERSION, props: { ...CLASS_PROP_DEFAULTS[o.datasetClass], ...o.props }, source };
     assertValidDataset(record, classDef, {}, `entries[${i}] (${entryKey(o)})`);
     entries.push({ datasetClass: o.datasetClass, name: o.name, version: o.version, props: record.props, source });
     samples[entryKey(o)] = { organism: o.organism, samples: o.samples };
@@ -31,7 +34,6 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
 
 export function checkCurated(dir) {
   const m = loadManifest(dir);
-  const organisms = organismsOf(m);
   const recorded = readCuratedJson(dir, SAMPLES_FILENAME).entries ?? {};
   const errors = [];
   const seen = new Set();
@@ -43,7 +45,7 @@ export function checkCurated(dir) {
     }
     seen.add(key);
     const r = recorded[key];
-    if (r && !organisms.includes(r.organism)) errors.push(`entry ${key}: organism ${r.organism} is not in the manifest`);
+    if (r && !manifestOrganism(m, r.organism)) errors.push(`entry ${key}: organism ${r.organism} is not in the manifest`);
     if (!Array.isArray(r?.samples) || !r.samples.length) {
       errors.push(`entry ${key} has no samples in samples.json`);
       continue;
