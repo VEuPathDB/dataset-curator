@@ -257,3 +257,11 @@ test('presenterProblems names each entry\'s problem and presenter entries datase
     `curated/presenter.json names ${QUANT}/Other, which datasets.json does not hold`
   ]);
 });
+
+test('derivePresenter refuses a typo among the shared presenter keys', () => {
+  assert.throws(() => proteomics.derivePresenter(src, { shared: { methodolgy: 'x' } }), /presenter\.shared has unknown keys methodolgy; allowed: .*methodology/);
+});
+
+test('derivePresenter refuses a typo among an entry\'s presenter keys', () => {
+  assert.throws(() => proteomics.derivePresenter(src, { entries: { [TMT]: { summry: 'x' } } }), new RegExp(`presenter\\.entries\\.${TMT} has unknown keys summry; allowed: displayName`));
+});

@@ -1,6 +1,6 @@
 import {
   loadManifest, readCuratedJson, presenterPath, parseJson, validatePresenter, blankPropErrors, datasetsOf,
-  escapeXml, injectorProps, requireBuild, presenterBodyXml, PRESENTER_SCHEMA_VERSION
+  escapeXml, injectorProps, requireBuild, presenterBodyXml, PRESENTER_SCHEMA_VERSION, PRESENTER_OVERRIDE_KEYS
 } from '../_common.js';
 import { SAMPLES_FILENAME, entryKey, manifestOrganism } from './curated.js';
 
@@ -52,16 +52,23 @@ export const presenterNames = (dir) => {
 
 const emptyEntry = (e) => ({ displayName: e.name.replace(/_/g, ' '), shortDisplayName: '', shortAttribution: '', summary: '', description: '', injectorProps: {} });
 
+function refuseUnknown(where, o, allowed) {
+  const unknown = Object.keys(o ?? {}).filter((k) => !allowed.includes(k));
+  if (unknown.length) throw new Error(`${where} has unknown keys ${unknown.join(', ')}; allowed: ${allowed.join(', ')}`);
+}
+
 /** Phase 1: shared presenter fields once, and each entry's own text and injector props. */
 export function derivePresenter(dir, overrides = {}) {
   const m = loadManifest(dir);
   const { shared = {}, entries = {} } = overrides;
   const bad = Object.keys(shared).filter((k) => ENTRY_FIELDS.includes(k));
   if (bad.length) throw new Error(`presenter.shared may not hold ${bad.join(', ')}; set them per entry under "entries"`);
+  refuseUnknown('presenter.shared', shared, PRESENTER_OVERRIDE_KEYS.filter((k) => !ENTRY_FIELDS.includes(k)));
   const datasets = datasetsOf(dir, m);
   const keys = datasets.map(entryKey);
   const unknown = Object.keys(entries).filter((k) => !keys.includes(k));
   if (unknown.length) throw new Error(`presenter override names ${unknown.join(', ')}, which datasets.json does not hold`);
+  for (const [key, o] of Object.entries(entries)) refuseUnknown(`presenter.entries.${key}`, o, ENTRY_FIELDS);
   return {
     schemaVersion: PRESENTER_SCHEMA_VERSION,
     shared: {
