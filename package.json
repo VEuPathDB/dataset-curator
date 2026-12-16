@@ -1,6 +1,6 @@
 {
   "name": "@veupathdb/dataset-curator",
-  "version": "6.6.0",
+  "version": "6.8.0",
   "description": "Claude Skills for curating datasets for VEuPathDB resources",
   "private": true,
   "type": "module",
@@ -262,7 +262,8 @@
       "propose-dnaseq",
       "propose-chipseq",
       "verify-genome",
-      "propose-functional-update"
+      "propose-functional-update",
+      "verify-dnaseq"
     ],
     "scripts/lib/load-ops.js": [
       "load-proposals",
@@ -300,7 +301,8 @@
       "propose-dnaseq",
       "propose-chipseq",
       "verify-genome",
-      "propose-functional-update"
+      "propose-functional-update",
+      "verify-dnaseq"
     ],
     "scripts/write-proposal.js": [
       "propose-genome-assembly",
@@ -315,7 +317,8 @@
       "propose-dnaseq",
       "propose-chipseq",
       "verify-genome",
-      "propose-functional-update"
+      "propose-functional-update",
+      "verify-dnaseq"
     ],
     "scripts/check-functional-entries.js": [
       "propose-functional-update"
@@ -342,7 +345,8 @@
       "propose-chipseq",
       "load-proposals",
       "verify-genome",
-      "propose-functional-update"
+      "propose-functional-update",
+      "verify-dnaseq"
     ],
     "scripts/lib/merge-ops.js": [
       "propose-genome-assembly",
@@ -351,7 +355,8 @@
       "propose-chipseq",
       "load-proposals",
       "verify-genome",
-      "propose-functional-update"
+      "propose-functional-update",
+      "verify-dnaseq"
     ],
     "scripts/start-verification.js": [
       "load-proposals",
@@ -930,13 +935,16 @@
       "propose-chipseq"
     ],
     "scripts/amend-proposal.js": [
-      "verify-genome"
+      "verify-genome",
+      "verify-dnaseq"
     ],
     "scripts/lib/amend-ops.js": [
-      "verify-genome"
+      "verify-genome",
+      "verify-dnaseq"
     ],
     "scripts/lib/orthomcl-abbrevs.js": [
-      "verify-genome"
+      "verify-genome",
+      "verify-dnaseq"
     ],
     "scripts/genome/assembly-report.js": [
       "verify-genome"
