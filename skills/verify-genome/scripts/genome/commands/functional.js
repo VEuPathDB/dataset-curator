@@ -79,7 +79,7 @@ export function runFunctional({ workDir }) {
     return { ...d, text, sha256: sha256(text) };
   });
   const findings = [
-    finding('functional', 'unresolvedFeature', 'error', unresolved, 'CDS or RNA features whose Parent chain reaches no gene; build and functional disagree, report it'),
+    finding('functional', 'unresolvedFeature', 'error', unresolved, 'CDS, RNA or polypeptide features whose Parent or Derives_from chain reaches no gene; build and functional disagree, report it'),
     finding('functional', 'notLoaded', 'warning', notLoaded.map(({ id, type }) => `${id} (${type})`),
       'features with a type ISF does not load (or a gene with no loaded transcript) get no functional data'),
     ...extracted.findings

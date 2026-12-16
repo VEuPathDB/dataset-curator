@@ -1,26 +1,38 @@
 import { finding } from '../checks.js';
 import { dbxrefDataset } from './dbxref-urls.js';
 import { proteinIdOf } from '../feature-types.js';
-import { attrValues, GO_ASPECTS, goValues, isEc, ontologyTermValues, parseDbxref } from './values.js';
+import { attrValues, GO_ASPECTS, goValues, isEc, ontologyTermValues, parseDbxref, parseGeneDbProduct } from './values.js';
 import { compare, gafLine, productRows, uniqueSorted } from './writers.js';
 
 const ONTOLOGY_TERM = 'Ontology_term';
 const GENE = (f) => f.kind === 'gene';
 const RNA = (f) => f.kind === 'rna';
 const CDS = (f) => f.kind === 'cds';
+const POLYPEPTIDE = (f) => f.kind === 'polypeptide';
 const RNA_WITHOUT_CDS = (f) => RNA(f) && !f.hasCds;
 const anyOf = (...kinds) => (f) => kinds.some((kind) => kind(f));
 export const ID_AT = { gene: (f) => f.gene, transcript: (f) => f.transcript, protein: (f) => proteinIdOf(f.transcript) };
+const NONE = Object.freeze({ values: [], bad: [] });
 
 function plainColumns(feature, key) {
   return { values: attrValues(feature.group, key).map((value) => ({ cols: [value] })), bad: [] };
 }
 
+/** GeneDB-encoded products give their term, the is_preferred one first. */
+function productColumns(feature, key) {
+  const products = attrValues(feature.group, key).map((value) => parseGeneDbProduct(value) ?? { term: value, preferred: false });
+  products.sort((a, b) => Number(b.preferred) - Number(a.preferred));
+  return { values: products.map((p) => ({ cols: [p.term] })), bad: [] };
+}
+
+/** A provider's `Name` is a gene symbol only on the gene feature; on RNAs and CDSs it is usually an ID. */
+const geneNameColumns = (feature, key) => (key === 'Name' && !GENE(feature) ? NONE : plainColumns(feature, key));
+
 function single(found, ctx, spec) {
   return { datasets: [{ name: spec.name(ctx.source), props: {}, rows: uniqueSorted(found.map((o) => [o.id, ...o.cols])) }], findings: [] };
 }
 
-/** is_preferred follows GFF order. */
+/** is_preferred follows the order productColumns gives. */
 function products(found, ctx, spec) {
   const { rows, byTranscript } = productRows(found.map(({ id, cols: [product] }) => [id, product]));
   return {
@@ -29,7 +41,7 @@ function products(found, ctx, spec) {
       finding('functional', 'noProducts', 'error', ctx.codingTranscripts.filter((t) => !byTranscript.has(t)),
         'coding transcripts with no product; productNames needs one for each'),
       finding('functional', 'multipleProducts', 'info', [...byTranscript].filter(([, list]) => list.length > 1).map(([id]) => id),
-        'transcripts with more than one product; the first in GFF order is preferred')
+        'transcripts with more than one product; the is_preferred one, else the first in GFF order, is preferred')
     ]
   };
 }
@@ -124,10 +136,14 @@ function dbxrefDatasets(found, ctx) {
 export const DATASETS = Object.freeze([
   {
     // a provider GFF (MAKER and the like) may put product on the mRNA only; NCBI's mRNA product names the variant, so it is not read there
-    datasetClass: 'productNames', name: (source) => source, keys: ['product'], from: anyOf(CDS, RNA_WITHOUT_CDS), providerFrom: anyOf(CDS, RNA),
-    level: 'transcript', file: 'products.txt', finish: products
+    // a Companion GFF puts product on the polypeptide that Derives_from the transcript
+    datasetClass: 'productNames', name: (source) => source, keys: ['product'], from: anyOf(CDS, RNA_WITHOUT_CDS), providerFrom: anyOf(CDS, RNA, POLYPEPTIDE),
+    level: 'transcript', file: 'products.txt', columns: productColumns, finish: products
   },
-  { datasetClass: 'geneName', name: (source) => source, keys: ['gene'], from: anyOf(GENE, RNA, CDS), level: 'gene', file: 'geneName.txt', finish: geneNames },
+  {
+    datasetClass: 'geneName', name: (source) => source, keys: ['gene'], providerKeys: ['Name'], from: anyOf(GENE, RNA, CDS), level: 'gene', file: 'geneName.txt',
+    columns: geneNameColumns, finish: geneNames
+  },
   { datasetClass: 'comments', name: (source) => `${source}_transcript`, keys: ['Note'], from: anyOf(RNA, CDS), level: 'transcript', file: 'comments.txt' },
   { datasetClass: 'comments', name: (source) => `${source}_gene`, keys: ['Note'], from: GENE, level: 'gene', file: 'comments.txt' },
   { datasetClass: 'aliases', name: () => 'gbProteinId', keys: ['protein_id'], from: CDS, level: 'transcript', file: 'aliases.txt' },
@@ -139,7 +155,7 @@ export const DATASETS = Object.freeze([
   },
   {
     datasetClass: 'GeneOntologyAssociations', name: (source) => source, keys: Object.keys(GO_ASPECTS), providerKeys: [ONTOLOGY_TERM], from: anyOf(RNA, CDS),
-    level: 'transcript', file: 'associations.gas', columns: goColumns, format: gafLine, finish: goAssociations,
+    providerFrom: anyOf(RNA, CDS, POLYPEPTIDE), level: 'transcript', file: 'associations.gas', columns: goColumns, format: gafLine, finish: goAssociations,
     badCheck: { check: 'badGo', message: 'go_* values that are not term|GO id|PMIDs|evidence, or Ontology_term GO values that are not GO:digits; they are skipped' }
   },
   {

@@ -1,5 +1,5 @@
 import { GENE_TYPES, ISF_RNA_TYPES, TRANSCRIPT_TYPES } from '../feature-types.js';
-import { featureGroups, getAttr, parentsOf, spanLabel } from '../gff.js';
+import { featureGroups, getAttr, getValues, parentsOf, spanLabel } from '../gff.js';
 import { isfTrees } from '../isf-map.js';
 
 const labelOf = (group) => group.id ?? spanLabel(group.lines[0]);
@@ -26,7 +26,7 @@ function loadedTrees(groups, graph) {
 }
 
 /**
- * The genes, RNAs and CDSs of one GFF3 with the gene and transcript IDs ISF loads them under. A CDS under several
+ * The genes, RNAs, CDSs and polypeptides of one GFF3 with the gene and transcript IDs ISF loads them under. A CDS under several
  * transcripts appears once for each. Features ISF does not load are returned in notLoaded.
  */
 export function resolveFeatures(graph) {
@@ -62,6 +62,13 @@ export function resolveFeatures(graph) {
       for (const transcript of owners) features.push({ kind: 'cds', group, gene: transcriptGene.get(transcript), transcript });
       if (owners.length) continue;
       if (parents.some((p) => skippedRnas.has(p))) notLoaded.push({ id: labelOf(group), type: group.type });
+      else unresolved.push(labelOf(group));
+    } else if (group.type === 'polypeptide') {
+      const sources = [...new Set(group.lines.flatMap((line) => getValues(line, 'Derives_from')))];
+      const owners = sources.filter((s) => transcriptGene.has(s));
+      for (const transcript of owners) features.push({ kind: 'polypeptide', group, gene: transcriptGene.get(transcript), transcript });
+      if (owners.length) continue;
+      if (sources.some((s) => skippedRnas.has(s))) notLoaded.push({ id: labelOf(group), type: group.type });
       else unresolved.push(labelOf(group));
     }
   }

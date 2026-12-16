@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DBXREF_OVERRIDES, DBXREF_URLS, dbxrefDataset } from '../shared/scripts/genome/functional/dbxref-urls.js';
-import { attrValues, dbxrefDatasetName, goValues, isEc, parseDbxref, parseGo } from '../shared/scripts/genome/functional/values.js';
+import { attrValues, dbxrefDatasetName, goValues, isEc, parseDbxref, parseGeneDbProduct, parseGo } from '../shared/scripts/genome/functional/values.js';
 import { featureGroups, parseGff } from '../shared/scripts/genome/gff.js';
 import { CM, gffLine, gffText } from './genome-helpers.js';
 
@@ -102,4 +102,11 @@ test('the tables are consistent: one EXTERNAL_ID_HERE per URL, one level/view/UR
     assert.ok(!Object.hasOwn(DBXREF_OVERRIDES, prefix), prefix);
     assert.ok(!byName.has(dbxrefDatasetName(prefix)), prefix);
   }
+});
+
+test('parseGeneDbProduct reads the term and is_preferred of a GeneDB product, null for a plain name', () => {
+  assert.deepEqual(parseGeneDbProduct('term=PIR protein;evidence=IEA;with=GeneDB:a|GeneDB:b'), { term: 'PIR protein', preferred: false });
+  assert.deepEqual(parseGeneDbProduct('term=Duffy receptor precursor;evidence=IEA;is_preferred=true'), { term: 'Duffy receptor precursor', preferred: true });
+  assert.equal(parseGeneDbProduct('PIR protein'), null);
+  assert.equal(parseGeneDbProduct('term=;evidence=IEA'), null);
 });
