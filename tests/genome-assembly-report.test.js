@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { classifySequence, findReportRow, parseAssemblyReport, reportTaxonId } from '../shared/scripts/genome/assembly-report.js';
+import { classifySequence, findReportRow, parseAssemblyReport, reportTaxonId, resolveSequenceNames } from '../shared/scripts/genome/assembly-report.js';
 import { ECUN_REPORT } from './genome-helpers.js';
 
 test('parseAssemblyReport reads the NCBI report by header name, CRLF and all', () => {
@@ -34,6 +34,27 @@ test('whitespace-only lines are skipped and repeated accessions are recorded', (
   assert.equal(report.rows.length, 2);
   assert.deepEqual([...report.duplicateAccessions], ['CM1.1']);
   assert.equal(findReportRow(report, 'NC_2.1').row.sequenceName, 'B');
+});
+
+test('resolveSequenceNames maps GFF names to the FASTA accession of their one report row', () => {
+  const header = '# Sequence-Name\tSequence-Role\tAssigned-Molecule-Location/Type\tGenBank-Accn\tRefSeq-Accn';
+  const report = parseAssemblyReport([header,
+    'chr1\tassembled-molecule\tChromosome\tCM1.1\tNC_1.1',
+    'chr2\tassembled-molecule\tChromosome\tCM2.1\tNC_2.1',
+    'dup\tunplaced-scaffold\tna\tJA3.1\tna',
+    'dup\tunplaced-scaffold\tna\tJA4.1\tna',
+    'gone\tunplaced-scaffold\tna\tJA5.1\tna', ''].join('\n'));
+  const fasta = new Set(['CM1.1', 'NC_2.1', 'JA3.1', 'JA4.1', 'CM9.1']);
+  assert.deepEqual(resolveSequenceNames(['chr2', 'chr1', 'dup', 'gone', 'CM9.1', 'other'], fasta, report), [
+    { name: 'chr2', accession: 'NC_2.1' },
+    { name: 'chr1', accession: 'CM1.1' }
+  ]);
+});
+
+test('resolveSequenceNames leaves a GFF ID that is already a FASTA ID alone', () => {
+  const header = '# Sequence-Name\tSequence-Role\tAssigned-Molecule-Location/Type\tGenBank-Accn\tRefSeq-Accn';
+  const report = parseAssemblyReport(`${header}\nCM2.1\tassembled-molecule\tChromosome\tCM1.1\tna\n`);
+  assert.deepEqual(resolveSequenceNames(['CM2.1'], new Set(['CM1.1', 'CM2.1']), report), []);
 });
 
 test('classifySequence ranks by role, location type and accession', () => {

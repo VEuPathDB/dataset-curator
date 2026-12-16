@@ -1,4 +1,4 @@
-import { collisionFinding, collisionFromError, finding, idsTsvFinding, runChecks } from './checks.js';
+import { collisionFinding, collisionFromError, finding, idsTsvFinding, runChecks, sequenceNamesFinding } from './checks.js';
 import { applyIdPolicy } from './ids.js';
 import { planPartitions } from './partitions.js';
 import { runTransforms } from './transforms/index.js';
@@ -24,7 +24,7 @@ export function planBuild({ inputs, idPolicy, idsEntries = [], overrides = [], t
   const renames = policy.sequenceRenames;
   const plan = planPartitions({ sequenceIds: inputs.sequenceIds, report: inputs.report, overrides, renames });
   const fastaIds = new Set(inputs.fastaIds.map((id) => renames.get(id) ?? id));
-  const findings = [...runChecks({
+  const findings = [...(inputs.sequenceNames?.length ? [sequenceNamesFinding(inputs.sequenceNames)] : []), ...runChecks({
     graph: run.graph, isfMap, fastaIds, plan, synthesized: run.created,
     inputIdOf: policy.inputIdOf, inputSequenceIdOf: policy.inputSequenceIdOf, idsEntries
   }), ...run.findings];

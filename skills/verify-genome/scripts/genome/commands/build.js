@@ -168,6 +168,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
     accession: fetched.record.accession,
     apiCommonData: { ...checkout, isfMap: isfMapRecord },
     inputs: inputsOf(fetched.record),
+    sequenceNames: inputs.sequenceNames,
     recipe: { sha256: sha256(recipeText) },
     idPolicy: { name: recipe.idPolicy, renamed: policy.defaults.length },
     transforms: run.results,

@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAssemblyReport } from '../assembly-report.js';
+import { parseAssemblyReport, resolveSequenceNames } from '../assembly-report.js';
 import { readFastaIndex, readFastaSequences } from '../fasta.js';
-import { parseGff, seqIdsOf } from '../gff.js';
+import { parseGff, renameSequences, seqIdsOf } from '../gff.js';
 import { readIdsTsv } from '../ids.js';
 import { readIsfMap } from '../isf-map.js';
 import { readPartitionsTsv } from '../partitions.js';
@@ -62,8 +62,10 @@ export async function loadInputs(fetched, command) {
       'the input FASTA needs unique sequence IDs; take it up with the assembly provider');
   }
   const report = parseAssemblyReport(readText(fetched.paths.report), fetched.paths.report, command);
+  const sequenceNames = resolveSequenceNames(seqIdsOf(graph), new Set(fastaIds), report);
+  renameSequences(graph, new Map(sequenceNames.map((s) => [s.name, s.accession])));
   const proteins = fetched.paths.protein ? await loadProteins(fetched.paths.protein, command) : null;
-  return { graph, fastaIds, sequenceIds: [...new Set([...fastaIds, ...seqIdsOf(graph)])], report, proteins };
+  return { graph, fastaIds, sequenceIds: [...new Set([...fastaIds, ...seqIdsOf(graph)])], report, proteins, sequenceNames };
 }
 
 async function loadProteins(path, command) {
