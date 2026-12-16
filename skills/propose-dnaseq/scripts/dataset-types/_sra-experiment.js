@@ -32,13 +32,16 @@ const curatedText = (proposalDir, abbrev, file) => readFileSync(join(proposalDir
 /**
  * The shared exports of a single-organism, SRA-only type. extraColumns are its samplesheet columns after fastq_2,
  * each filled from the sample field of that name;
- * stfAnnotations adds type-specific STF columns; extraChecks({ proposalDir, annotations, sheet, versus }) adds agreement errors.
+ * stfAnnotations adds type-specific STF columns; extraChecks({ proposalDir, annotations, sheet, versus }) adds agreement errors;
+ * baseNameOf(proposalDir, manifest) names the presenter's entry.
  */
-export function sraExperimentType({ type, datasetNameFor, extraColumns = [], stfAnnotations = (a) => a, extraChecks = () => [] }) {
+export function sraExperimentType({
+  type, datasetNameFor, extraColumns = [], stfAnnotations = (a) => a, extraChecks = () => [], baseNameOf = (proposalDir, m) => onlyEntry(proposalDir, m).name
+}) {
 
   function presenterNames(proposalDir) {
     const m = loadManifest(proposalDir);
-    return [datasetNameFor(organismOf(m), onlyEntry(proposalDir, m).name)];
+    return [datasetNameFor(organismOf(m), baseNameOf(proposalDir, m))];
   }
 
   /** Phase 1: rewrites the staged annotations in normalized form; SRA only, one organism. */

@@ -3,12 +3,13 @@ import { join } from 'node:path';
 import {
   loadManifest, readInputJson, readPresenter, applyOverrides, blankPropErrors, onlyEntry,
   assertValidDataset, PRESENTER_SCHEMA_VERSION, DATASET_SCHEMA_VERSION, escapeXml, injectorProps,
-  requireBuild, presenterBodyXml
+  requireBuild, presenterBodyXml, datasetsOf
 } from './_common.js';
 import { DATASET_TYPE_META } from './meta.js';
 import { DEFAULT_SOURCE, bioprojectLinks, methodologyFrom } from './_sra-samples.js';
 import { sraExperimentType, runsOf, usedRuns, organismOf, depthWarnings } from './_sra-experiment.js';
 import { libraryProblems } from '../lib/library-checks.js';
+import { readSplit, splitEntryNames, SAMPLES_FILENAME } from './dnaseq/split.js';
 
 export const datasetClasses = ['dnaseqExperiment'];
 export const { validationWorkspace, libraryStrategies } = DATASET_TYPE_META.dnaseq;
@@ -25,7 +26,20 @@ const releasedFile = (m) => `${m.accession}_released_organism.json`;
 
 export const {
   derivedCuratedFiles, presenterNames, normalizeCurated, deriveArtifacts, checkCurated, assertCuratedAgree, renderArtifacts, corpusFiles, stagingProblems
-} = sraExperimentType({ type: 'dnaseq', datasetNameFor });
+} = sraExperimentType({ type: 'dnaseq', datasetNameFor, baseNameOf: (proposalDir, m) => baseEntryOf(proposalDir, m).name });
+
+/** The proposal's one entry; for a split proposal, its first entry named as the unsplit base. */
+export function baseEntryOf(proposalDir, m) {
+  const split = readSplit(proposalDir);
+  if (!split) return onlyEntry(proposalDir, m);
+  const first = datasetsOf(proposalDir, m).find((e) => e.name === `${split.base}_1`);
+  if (!first) throw new Error(`curated/datasets.json has no ${split.base}_1, the first entry curated/${SAMPLES_FILENAME} names; re-run amend-proposal.js`);
+  return { ...first, name: split.base };
+}
+
+/** The entry names the proposal must hold: the split rule's when it has a record, else its one entry's. */
+export const expectedEntryNames = (proposalDir, m, { read } = {}) =>
+  splitEntryNames(proposalDir, m, { read }) ?? datasetsOf(proposalDir, m, { read, lenient: true }).slice(0, 1).map((e) => e.name);
 
 /** No GEO series dates a DNA-seq proposal, so the curator supplies name and version. */
 export const deriveIdentity = () => ({ version: undefined, name: undefined });
@@ -69,7 +83,7 @@ export function derivePresenter(proposalDir, overrides = {}) {
 export function renderPresenter(proposalDir, { build } = {}) {
   requireBuild(build);
   const m = loadManifest(proposalDir);
-  const { name } = onlyEntry(proposalDir, m);
+  const { name } = baseEntryOf(proposalDir, m);
   const p = readPresenter(proposalDir, { requiredFields, requiredInjectorProps });
   return `  <datasetPresenter name="${escapeXml(datasetNameFor(organismOf(m), name))}"
                     projectName="${escapeXml(m.organisms[0].project)}">

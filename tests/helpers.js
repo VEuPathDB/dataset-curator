@@ -279,14 +279,23 @@ export const sraClassDef = (type) => sraClassDefs[type] ??= (() => {
   return readDatasetClass(repo, SRA_STAGING[type].datasetClass);
 })();
 
-/** A dnaseq or chipseq fixture as write-proposal leaves it; edit changes the source annotations before anything is derived. */
-export function stageSraProposal(t, type, { dataset = SRA_STAGING[type].dataset, presenter = {}, edit } = {}) {
+/**
+ * A dnaseq or chipseq fixture as write-proposal leaves it; editRuns changes the SRA runs and edit
+ * the source annotations, before anything is derived.
+ */
+export function stageSraProposal(t, type, { dataset = SRA_STAGING[type].dataset, presenter = {}, edit, editRuns } = {}) {
   const { accession } = SRA_STAGING[type];
   const datasetType = DATASET_TYPES[type];
   const tmp = mkdtempSync(join(tmpdir(), `${type}-`));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const dir = join(tmp, accession);
   cpSync(join(fixtures, 'proposals', accession), dir, { recursive: true, filter: (p) => !/expected/.test(p) });
+  if (editRuns) {
+    const path = join(dir, 'inputs', `${accession}_sra_metadata.json`);
+    const metadata = JSON.parse(readFileSync(path, 'utf-8'));
+    editRuns(metadata.runs);
+    writeFileSync(path, JSON.stringify(metadata, null, 2));
+  }
   if (edit) {
     const path = join(dir, 'curated', `${accession}_sample_annotations.json`);
     const a = JSON.parse(readFileSync(path, 'utf-8'));
@@ -302,4 +311,19 @@ export function stageSraProposal(t, type, { dataset = SRA_STAGING[type].dataset,
     writeFileSync(join(dir, 'curated', f), text);
   }
   return dir;
+}
+
+/** The dnaseq fixture grown to n samples: isolate_A, isolate_B, then isolate_X3 … isolate_X<n>, one run each. */
+export function stageDnaseqWithSamples(t, n, opts = {}) {
+  const extra = Array.from({ length: n - 2 }, (_, i) => i + 3);
+  return stageSraProposal(t, 'dnaseq', {
+    ...opts,
+    editRuns: (runs) => {
+      const model = runs.find((r) => r.run_accession === 'SRR13');
+      for (const i of extra) {
+        runs.push({ ...model, run_accession: `SRR9${i}`, sample_accession: `SAMN9${i}`, experiment_accession: `SRX9${i}`, sample_title: `isolate X${i}` });
+      }
+    },
+    edit: (a) => { for (const i of extra) a.samples.push({ runs: [`SRR9${i}`], factors: { strain: `X${i}`, host: 'soil' } }); }
+  });
 }

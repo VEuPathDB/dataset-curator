@@ -599,6 +599,11 @@
       "load-proposals",
       "verify-dnaseq"
     ],
+    "scripts/dataset-types/dnaseq/split.js": [
+      "propose-dnaseq",
+      "load-proposals",
+      "verify-dnaseq"
+    ],
     "scripts/dataset-types/chipseq.js": [
       "propose-chipseq",
       "load-proposals",

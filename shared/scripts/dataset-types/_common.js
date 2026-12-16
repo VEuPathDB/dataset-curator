@@ -325,7 +325,7 @@ export const isAmendedEntry = (amended, e) => amended.some((a) => a.datasetClass
 /** How a load commit names a proposal's datasets: the one name, or a count. */
 export const entriesLabel = (entries) => (entries.length === 1 ? entries[0].name : `${entries.length} datasets`);
 
-const readLocal = (path) => (existsSync(path) ? readFileSync(path, 'utf-8') : null);
+export const readLocal = (path) => (existsSync(path) ? readFileSync(path, 'utf-8') : null);
 /** A reader for datasetsOf and constantsOf of a proposal as ref has it; paths are repository-relative. */
 export const readerOnRef = (git, ref) => (path) => (git.fileExistsOnRef(ref, path) ? git.showFile(ref, path) : null);
 
@@ -535,11 +535,21 @@ const UNIQUE_DELIVERY = 'delivery directories must be unique: make the names dis
 /**
  * Problems with well-shaped entries: class, count and props; then, for entries with right props, constants,
  * version, placeholders, and per organism a shared datasetName or delivery directory. Messages lead with entryLabel.
+ * Given proposalDir, a type's expectedEntryNames(proposalDir, manifest, { read }) sets the entry names it must hold.
  */
-export function entryTypeErrors(entries, { manifest, datasetType, classOf, constants = {} }) {
+export function entryTypeErrors(entries, { manifest, datasetType, classOf, constants = {}, proposalDir, read = readLocal }) {
   if (typeof classOf !== 'function') throw new TypeError('entryTypeErrors needs classOf(className) → classDef');
   const errors = [];
-  if (datasetType.singleEntry && entries.length !== 1) {
+  let expected;
+  if (proposalDir !== undefined && datasetType.expectedEntryNames) {
+    try { expected = datasetType.expectedEntryNames(proposalDir, manifest, { read }); } catch (err) { errors.push(err.message); }
+  }
+  const names = entries.map((e) => e.name);
+  if (expected?.length > 1 || (expected?.length === 1 && entries.length === 1)) {
+    if (names.join() !== expected.join()) {
+      errors.push(`${manifest.datasetType} entries ${names.join(', ') || 'none'} do not follow the sample split; amend-proposal.js writes ${expected.join(', ')}`);
+    }
+  } else if (datasetType.singleEntry && entries.length !== 1) {
     errors.push(oneEntryMessage(manifest, entries.length));
   }
   const namedBy = new Map();
@@ -584,7 +594,7 @@ export function entryTypeErrors(entries, { manifest, datasetType, classOf, const
  */
 export function assertValidEntries(proposalDir, manifest, datasetType, { classOf, read = readLocal } = {}) {
   const entries = datasetsOf(proposalDir, manifest, { read });
-  const errors = entryTypeErrors(entries, { manifest, datasetType, classOf, constants: constantsOf(proposalDir, { read }) });
+  const errors = entryTypeErrors(entries, { manifest, datasetType, classOf, constants: constantsOf(proposalDir, { read }), proposalDir, read });
   if (errors.length) throw new Error(`Invalid dataset entries of ${manifest.accession}:\n  - ${errors.join('\n  - ')}`);
   return entries;
 }
