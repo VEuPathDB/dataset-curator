@@ -106,7 +106,7 @@ A proposal carries *proposed* organism abbreviations. Two rules:
   against `origin/rebuild<RR>` and the genome proposals pending on
   `origin/master`, and the proposal is refused or warned.
 - **Phase 2 settles.** Each abbreviation is settled against the rebuild
-  branch; on any conflict a person decides. For RNA-seq and DNA-seq that is
+  branch; on any conflict a person decides. For RNA-seq, DNA-seq and ChIP-seq that is
   at preprocessing (`prepare-delivery.js --settle`), and load follows the
   recorded settlement. Genome assemblies are settled at load (`--settle`).
 
@@ -117,12 +117,12 @@ Genomes load before the datasets linked to them.
 1. `rebuild<RR>` is cut from `master` once, when a database rebuild starts,
    and kept across builds. It does not need to contain any proposal.
 2. Verification: a person checks each merged proposal with its type's
-   `verify-*` skill (`verify-bulk-rnaseq`, `verify-genome`,
-   `verify-functional-update`),
+   `verify-*` skill (`verify-bulk-rnaseq`, `verify-dnaseq`, `verify-chipseq`,
+   `verify-genome`, `verify-functional-update`),
    optionally claiming it first with `start-verification.js`. For a type with
    validators, `validate-proposal.js` runs them with the validation workspace
    the data loader names and posts a report on the ticket; `mark-ready.js`
-   refuses without a current, non-failing one. For RNA-seq and DNA-seq,
+   refuses without a current, non-failing one. For RNA-seq, DNA-seq and ChIP-seq,
    `prepare-delivery.js` then prepares the delivery (step 5) and `mark-ready.js`
    also refuses without the current delivery. The outcome is `mark-ready.js`
    (`Ready to load`) or `request-revision.js` (`Needs revision`, back to the
@@ -136,7 +136,7 @@ Genomes load before the datasets linked to them.
    presenter into the first organism's project file and a dataset entry into
    each organism's own file, commits, pushes, opens a PR against
    `rebuild<RR>`, and sets the ticket's Status to `Loading in progress`. For
-   RNA-seq and DNA-seq it settles organisms as the delivery record says and
+   RNA-seq, DNA-seq and ChIP-seq it settles organisms as the delivery record says and
    refuses a missing record, a record for another rebuild branch or earlier
    proposal, or drift. A functional annotation update renders no presenter:
    its load edits files instead, adding a history row for the build to the
@@ -201,7 +201,7 @@ earlier run with no open PR is refused with the command to delete it.
   | `Proposed` | `merge-proposal.js`, or the person merging, by hand | Merged, awaiting verification (also an open update PR of a merged proposal) |
   | `Preprocessing` | `start-verification.js` (optional), which also assigns the issue to you | Someone is verifying and preprocessing it |
   | `Needs revision` | `request-revision.js`, or by hand | Sent back to the curator with a reason |
-  | `Ready to load` | `mark-ready.js`, after verification (and, for types with validators, a current report; for RNA-seq and DNA-seq, the current delivery) | Verified; the only status load accepts |
+  | `Ready to load` | `mark-ready.js`, after verification (and, for types with validators, a current report; for RNA-seq, DNA-seq and ChIP-seq, the current delivery) | Verified; the only status load accepts |
   | `Loading in progress` | `load-proposal.js` | Load PR open |
   | `Post Load QA` | `mark-loaded.js`, after the load PR merges | Loaded; the data loaders check it |
   | `Final QA` | the data loaders, by hand | Final check |

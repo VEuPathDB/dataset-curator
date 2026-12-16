@@ -31,7 +31,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "resources/valid-projects.json": [
       "propose-genome-assembly",
@@ -42,7 +44,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "resources/curator.config.json": [
       "propose-genome-assembly",
@@ -53,7 +57,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "resources/proposal-workflow.md": [
       "propose-genome-assembly",
@@ -64,12 +70,16 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "resources/verify-procedure.md": [
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "resources/editing-large-xml.md": [
       "propose-genome-assembly",
@@ -86,7 +96,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/contacts.js": [
       "propose-genome-assembly",
@@ -97,7 +109,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/dataset-classes.js": [
       "propose-genome-assembly",
@@ -108,7 +122,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/manifest.js": [
       "propose-genome-assembly",
@@ -119,7 +135,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/organism-rules.js": [
       "propose-genome-assembly",
@@ -130,7 +148,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/organisms.js": [
       "propose-genome-assembly",
@@ -141,7 +161,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/project-organisms.js": [
       "propose-genome-assembly",
@@ -152,7 +174,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/check-organisms.js": [
       "load-proposals"
@@ -166,7 +190,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/presenter-file.js": [
       "propose-genome-assembly",
@@ -177,7 +203,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/dataset-file.js": [
       "propose-genome-assembly",
@@ -188,7 +216,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/stf.js": [
       "propose-bulk-rnaseq",
@@ -196,7 +226,9 @@
       "propose-chipseq",
       "load-proposals",
       "sample-annotations-to-stf",
-      "verify-bulk-rnaseq"
+      "verify-bulk-rnaseq",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/artifacts.js": [
       "propose-genome-assembly",
@@ -207,7 +239,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/git-ops.js": [
       "propose-genome-assembly",
@@ -218,7 +252,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/proposal-ops.js": [
       "propose-genome-assembly",
@@ -232,19 +268,25 @@
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/load-edits.js": [
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/organism-constants.js": [
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/build-start-ops.js": [
       "load-proposals"
@@ -315,31 +357,41 @@
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/mark-ready.js": [
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/request-revision.js": [
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/verification-ops.js": [
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/list-proposals.js": [
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/ticket/index.js": [
       "propose-genome-assembly",
@@ -350,7 +402,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/ticket/github.js": [
       "propose-genome-assembly",
@@ -361,7 +415,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/ticket/statuses.js": [
       "propose-genome-assembly",
@@ -372,7 +428,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/_common.js": [
       "propose-genome-assembly",
@@ -383,7 +441,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/meta.js": [
       "propose-genome-assembly",
@@ -394,7 +454,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/index.js": [
       "propose-genome-assembly",
@@ -405,7 +467,9 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/functional-update.js": [
       "load-proposals",
@@ -526,26 +590,34 @@
       "propose-dnaseq",
       "propose-chipseq",
       "load-proposals",
-      "verify-bulk-rnaseq"
+      "verify-bulk-rnaseq",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/dnaseq.js": [
       "propose-dnaseq",
-      "load-proposals"
+      "load-proposals",
+      "verify-dnaseq"
     ],
     "scripts/dataset-types/chipseq.js": [
       "propose-chipseq",
-      "load-proposals"
+      "load-proposals",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/_sra-experiment.js": [
       "propose-dnaseq",
       "propose-chipseq",
-      "load-proposals"
+      "load-proposals",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/library-checks.js": [
       "propose-dnaseq",
       "propose-chipseq",
       "load-proposals",
-      "verify-bulk-rnaseq"
+      "verify-bulk-rnaseq",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/render-proposal.js": [
       "propose-genome-assembly",
@@ -559,37 +631,49 @@
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/validation.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/validation-env.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/validation-workspace.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/validation-ops.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/build-fitness.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/tools/exec.js": [
       "propose-genome-assembly",
@@ -597,31 +681,41 @@
       "load-proposals",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/tools/apicommondata.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/tools/apicommondata-parse.pl": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/tools/study-wrangler.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/tools/study-wrangler-validate.R": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/lazy.js": [
       "propose-genome-assembly",
@@ -632,13 +726,17 @@
       "verify-bulk-rnaseq",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/validators.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/functional-update/validators/index.js": [
       "load-proposals",
@@ -670,7 +768,27 @@
     ],
     "scripts/dataset-types/_validators/stf.js": [
       "verify-bulk-rnaseq",
-      "load-proposals"
+      "load-proposals",
+      "verify-dnaseq",
+      "verify-chipseq"
+    ],
+    "scripts/dataset-types/_validators/sra-library.js": [
+      "load-proposals",
+      "verify-dnaseq",
+      "verify-chipseq"
+    ],
+    "scripts/dataset-types/_validators/sra-consistency.js": [
+      "load-proposals",
+      "verify-dnaseq",
+      "verify-chipseq"
+    ],
+    "scripts/dataset-types/dnaseq/validators/index.js": [
+      "load-proposals",
+      "verify-dnaseq"
+    ],
+    "scripts/dataset-types/chipseq/validators/index.js": [
+      "load-proposals",
+      "verify-chipseq"
     ],
     "scripts/dataset-types/genome-assembly/validators/index.js": [
       "load-proposals",
@@ -733,19 +851,25 @@
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/delivery-ops.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/delivery.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/file-hash.js": [
       "propose-genome-assembly",
@@ -753,19 +877,25 @@
       "load-proposals",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/preprocessed.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/corpus.js": [
       "verify-bulk-rnaseq",
       "load-proposals",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/plugin-version.js": [
       "propose-genome-assembly",
@@ -780,7 +910,9 @@
       "load-proposals",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ],
     "scripts/lib/publications.js": [
       "propose-bulk-rnaseq",
@@ -956,7 +1088,9 @@
       "load-proposals",
       "verify-bulk-rnaseq",
       "verify-genome",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
     ]
   }
 }

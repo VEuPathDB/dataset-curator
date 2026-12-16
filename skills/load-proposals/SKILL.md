@@ -6,7 +6,7 @@ description: Data loading team - at build start sync contacts, merge the rebuild
 # Load Dataset Proposals
 
 Runs on a `rebuild<RR>` branch of VEuPathDatasets (a database rebuild; one rebuild feeds many `Build NN` website releases).
-Proposals are verified before this skill runs (`verify-bulk-rnaseq`, `verify-genome`). For each `Ready to load` proposal whose
+Proposals are verified before this skill runs (`verify-bulk-rnaseq`, `verify-dnaseq`, `verify-chipseq`, `verify-genome`, `verify-functional-update`). For each `Ready to load` proposal whose
 ticket is in a release being loaded (its `Build <NN>` milestone) it renders the presenter and, for dataset types with a
 `classes.xml` class (bulk RNA-seq), the `<dataset>` entry for
 `Datasets/lib/xml/datasets/<Project>/<organismAbbrev>.xml`. One load adds a
@@ -18,9 +18,9 @@ proposal from `origin/master` and commits the rendered XML (plus master's
 `rebuild<RR>`. The proposal never goes onto the rebuild branch. It pushes the
 branch, opens a PR against `rebuild<RR>`, and sets the ticket's Status on the GitHub Project to
 `Loading in progress`. Preprocessing
-(`verify-bulk-rnaseq`, `prepare-delivery.js`) already wrote the loading
+(the `verify-*` skill's `prepare-delivery.js`) already wrote the loading
 artifacts to the validation workspace's `delivery/<PROPOSAL>/` and settled the
-organisms; load only renders XML. For RNA-seq and DNA-seq it settles
+organisms; load only renders XML. For RNA-seq, DNA-seq and ChIP-seq it settles
 organisms as the delivery record says and refuses a record for another rebuild
 branch, an earlier proposal or a settlement that drifted: send it back through
 prepare-delivery and mark-ready.
@@ -54,7 +54,7 @@ to `load/<PROPOSAL>`, `sync-contacts/*` and `clean-proposals/*`.
 ## Required Information
 
 - The **rebuild branch** `rebuild<RR>` (ask; never guess it from a `Build NN` milestone or the checked-out branch). Pass it as `--rebuild-branch rebuild<RR>` on every `load-proposal.js` and `check-organisms.js` call; it is required.
-- The **validation workspace root** `<root>` (ask the data loader; never guess). Load re-runs the content validators in `<root>/<type>-validation/loads/rebuild<RR>/` (each dataset type maps to its own directory: bulk RNA-seq uses `rnaseq-validation/loads/rebuild<RR>/`; genome assembly uses `annotated-genome-validation/loads/rebuild<RR>/`, running only the validators that read the proposal), worktrees of each repo at `rebuild<RR>` (repos marked `followsRebuild`) or their pinned ref, shared by every load in the rebuild, and refuses on any error. Add `--refresh` when a tool fix lands mid-build. Run one validation at a time per dataset type: the base clones in `repos/` are shared.
+- The **validation workspace root** `<root>` (ask the data loader; never guess). Load re-runs the content validators in `<root>/<type>-validation/loads/rebuild<RR>/` (each dataset type maps to its own directory: bulk RNA-seq uses `rnaseq-validation/loads/rebuild<RR>/`, DNA-seq `dnaseq-validation/loads/rebuild<RR>/`, ChIP-seq `chipseq-validation/loads/rebuild<RR>/`; like bulk RNA-seq, DNA-seq and ChIP-seq loads need `--workspace` and study-wrangler there; genome assembly uses `annotated-genome-validation/loads/rebuild<RR>/`, running only the validators that read the proposal), worktrees of each repo at `rebuild<RR>` (repos marked `followsRebuild`) or their pinned ref, shared by every load in the rebuild, and refuses on any error. Add `--refresh` when a tool fix lands mid-build. Run one validation at a time per dataset type: the base clones in `repos/` are shared.
 - Optionally a **release** `<NN>` to narrow the listing, or a single **proposal id**.
 
 ## Workflow
@@ -114,7 +114,7 @@ organism abbreviation would settle. Show the loader every `STOP`.
 
 A stop ending `(a person may decide with --settle ...)` is cleared only by the
 loader choosing an abbreviation in this conversation. **Never pass `--settle`
-on your own judgment.** For RNA-seq and DNA-seq it is settled at preprocessing
+on your own judgment.** For RNA-seq, DNA-seq and ChIP-seq it is settled at preprocessing
 (`prepare-delivery.js --settle`); load refuses `--settle` for them. Genome
 assemblies are still settled at load. The other stops cannot be settled: a taken
 abbreviation, a twin with the same taxon and strain, an abbreviation proposed
@@ -147,11 +147,9 @@ expected proposals were merged to `master` or already removed by
 
 Verification is not part of loading. Bulk RNA-seq proposals are verified with
 the `verify-bulk-rnaseq` skill, which leaves a verification report and the
-delivery record on the ticket and moves it to `Ready to load`. Genome assembly proposals are verified with the `verify-genome` skill the same way, and functional annotation updates with `verify-functional-update`. DNA-seq proposals have no verify skill yet: check them by hand (the dry run in Step 3 is the automated part): presenter text reads sensibly, the reads are reachable, and the organism abbreviation is right. A DNA-seq proposal also needs
-`node scripts/prepare-delivery.js --workspace <root> --against origin/rebuild<RR> <PROPOSAL>` first.
-Then
+delivery record on the ticket and moves it to `Ready to load`. DNA-seq and ChIP-seq proposals are verified with `verify-dnaseq` and `verify-chipseq`, genome assembly proposals with `verify-genome`, and functional annotation updates with `verify-functional-update`, the same way. Each ends with
 `node scripts/mark-ready.js --workspace <root> <PROPOSAL> "<what was checked>"`
-(RNA-seq, DNA-seq and genome assemblies with dataset entries read the delivery record, so `--workspace` is required) or
+(RNA-seq, DNA-seq, ChIP-seq and genome assemblies with dataset entries read the delivery record, so `--workspace` is required) or
 `node scripts/request-revision.js [--workspace <root>] <PROPOSAL> "<reason>"` (genome assemblies on master require `--workspace`).
 Both remove a genome assembly's sandbox container (only on the machine that ran its trial; elsewhere they say `sandbox <container> is on host <host>; run trial --undo on <host>, or drop it there with sandbox.js drop`). `node scripts/sandbox.js --workspace <root> --type genome-assembly list [--all-users]` lists sandbox containers and marks orphans; run its `drop <PROPOSAL>` only for a proposal id the data loader names (`--all-users` only on their explicit say-so).
 
@@ -162,7 +160,7 @@ node scripts/load-proposal.js --rebuild-branch rebuild<RR> --workspace <root> --
 ```
 
 Prints the presenter XML and the dataset entry that would be inserted, and
-and changes nothing. For RNA-seq and DNA-seq with no delivery record it warns and settles afresh. It checks the project's Status
+and changes nothing. For RNA-seq, DNA-seq and ChIP-seq with no delivery record it warns and settles afresh. It checks the project's Status
 field and reads the ticket's build and status, all read-only. It refuses a
 ticket at `Loading in progress` or later; the real load refuses anything not
 at `Ready to load`. Run this for every proposal before loading any, since
@@ -177,7 +175,7 @@ node scripts/load-proposal.js --rebuild-branch rebuild<RR> --workspace <root> <P
 ```
 
 For a genome assembly, a person's choice adds `--settle <proposed>=<abbrev>`
-(repeatable); RNA-seq and DNA-seq refuse it, since the delivery record carries
+(repeatable); RNA-seq, DNA-seq and ChIP-seq refuse it, since the delivery record carries
 the settlement. Settling a genome away from a taken or claimed proposed
 abbreviation is allowed and is noted in the load PR. A resumed genome load
 needs the same `--settle` as the run that committed. Every resume needs the
@@ -201,7 +199,7 @@ the proposal.
 One proposal at a time, `Ready to load` only. It prints the STF corpus step
 for the person to run once the delivery is on the server (RNA-seq:
 `ssh <host> '<root>/common/rnaSeq/sampleDetailsForEda/make-cumulative-links.sh <YYYY-MM>'`;
-DNA-seq: merge `incoming/` by hand for now). For a build sweep, loop over the
+DNA-seq and ChIP-seq: merge `incoming/` by hand for now). For a build sweep, loop over the
 proposal ids (first column) from `list-proposals.js --build <NN> --status ready`; a failure on
 one does not affect the others. After each, the working tree is on
 `load/<PROPOSAL>`. Check out `rebuild<RR>` before the next:
@@ -224,10 +222,10 @@ the Step 3 dry run as well as the load, with
 3. Re-run with their value:
 
    ```bash
-   node scripts/load-proposal.js --rebuild-branch rebuild<RR> [--dry-run] --ploidy <abbrev>=<N> <PROPOSAL>
+   node scripts/load-proposal.js --rebuild-branch rebuild<RR> --workspace <root> [--dry-run] --ploidy <abbrev>=<N> <PROPOSAL>
    ```
 
-   DNA-seq has no content validators yet, so `--workspace` is not needed.
+   DNA-seq runs content validators at load, so keep `--workspace <root>`.
    The load inserts the constant after the organism file's last top-level
    `<constant>`. Pass the same `--ploidy` to the dry run and the load. A
    resumed load (its branch already holds the load commit) ignores `--ploidy`;
@@ -331,7 +329,7 @@ branch's head is this proposal's load commit and the error's last line says so; 
 
 - `scripts/check-organisms.js` - how each proposed organism would settle, per build
 - `scripts/list-proposals.js` - proposals on `origin/master`, filter by build
-- `scripts/prepare-delivery.js` - preprocessing: settle organisms and write the manual delivery to the validation workspace (see `verify-bulk-rnaseq`)
+- `scripts/prepare-delivery.js` - preprocessing: settle organisms and write the manual delivery to the validation workspace (see the `verify-*` skill for the proposal's type)
 - `scripts/start-build.js` - build start: `sync-contacts`, `merge-back`, `clean-proposals`, `reset-load-workspaces`
 - `scripts/load-proposal.js` - load one proposal; `--dry-run` to preview
 - `scripts/render-proposal.js` - render the presenter (default), dataset entry (`--dataset`) or artifacts (`--artifacts <dir>`) for any proposal directory; it previews the *proposed* organism names, which may differ from the settled names in the load PR

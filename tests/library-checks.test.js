@@ -95,6 +95,10 @@ test('depthProblems totals each sample\'s bases against the floor', () => {
   assert.deepEqual(depthProblems([run()], samples, { minSampleBases: 1e8 }), ['s1: SRR2 not in the SRA metadata']);
 });
 
+test('depthProblems names a sample with no runs', () => {
+  assert.deepEqual(depthProblems([run()], new Map([['s1', new Set()]]), { minSampleBases: 1e8 }), ['s1: no runs']);
+});
+
 test('platformFindings errors on long-read and missing platforms, adding the long-read hint only to long reads', () => {
   const findings = platformFindings([
     run({ instrument_platform: 'PACBIO_SMRT', instrument_model: 'Sequel II' }),

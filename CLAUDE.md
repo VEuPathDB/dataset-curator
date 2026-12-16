@@ -36,6 +36,8 @@ dataset-curator/
 │   ├── propose-chipseq/                    # Phase 1: ChIP-seq proposals
 │   ├── propose-functional-update/          # Phase 1: functional annotation updates for a loaded organism
 │   ├── verify-bulk-rnaseq/                 # Verification: validate, then mark ready or send back
+│   ├── verify-dnaseq/                      # Verification: validate, then mark ready or send back
+│   ├── verify-chipseq/                     # Verification: validate, then mark ready or send back
 │   ├── verify-genome/                      # Verification: preprocess, amend, validate and deliver an annotated genome
 │   ├── verify-functional-update/           # Verification: map columns, convert against the released GFF, validate and deliver
 │   ├── load-proposals/                     # Phase 2: render proposals on rebuild branches

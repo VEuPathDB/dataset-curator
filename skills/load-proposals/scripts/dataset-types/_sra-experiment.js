@@ -7,6 +7,8 @@ import {
 } from './_sra-samples.js';
 import { sampleAnnotationsToStf } from '../lib/stf.js';
 import { organismsOf } from '../lib/manifest.js';
+import { depthProblems } from '../lib/library-checks.js';
+import { DATASET_TYPE_META } from './meta.js';
 
 export const annotationsFile = (m) => `${m.accession}_sample_annotations.json`;
 export const sraFile = (m) => `${m.accession}_sra_metadata.json`;
@@ -14,6 +16,14 @@ export const runsOf = (proposalDir, m) => readInputJson(proposalDir, sraFile(m))
 export const organismOf = (m) => organismsOf(m)[0];
 /** The run accessions the curated annotations keep. */
 export const usedRuns = (proposalDir, m) => new Set((readCuratedJson(proposalDir, annotationsFile(m)).samples ?? []).flatMap((s) => s.runs ?? []));
+
+/** Curated sample id -> the set of its run accessions. */
+export const curatedSamples = (proposalDir, m) => new Map((readCuratedJson(proposalDir, annotationsFile(m)).samples ?? []).map((s) => [s.sampleId, new Set(s.runs ?? [])]));
+
+/** Phase 1 warnings (verify errors) for curated samples under the type's depth floor. */
+export function depthWarnings(proposalDir, type, m = loadManifest(proposalDir)) {
+  return depthProblems(runsOf(proposalDir, m), curatedSamples(proposalDir, m), DATASET_TYPE_META[type].library);
+}
 
 const DERIVED_CURATED_FILES = ['samplesheet.csv', 'entity-sample.tsv', 'entity-sample.yaml'];
 const abbrevOf = (m) => m.organisms[0].proposedOrganismAbbrev;
