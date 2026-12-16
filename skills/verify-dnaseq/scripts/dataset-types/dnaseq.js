@@ -30,9 +30,6 @@ export const {
   derivedCuratedFiles, presenterNames, normalizeCurated, deriveArtifacts, checkCurated, assertCuratedAgree, renderArtifacts, corpusFiles, stagingProblems
 } = sraExperimentType({ type: 'dnaseq', datasetNameFor, presenterNameOf, entrySamples });
 
-/** A split proposal's presenter pattern for its base name; it matches every numbered entry in any organism. */
-export const namePatternFor = (name) => `%_${name}_%_dnaseqExperiment_RSRC`;
-
 /** The split presenter's datasetNamePattern for the proposal's organism; null when unsplit. */
 export function ownNamePattern(proposalDir) {
   const split = readSplit(proposalDir);
@@ -68,7 +65,7 @@ export const expectedEntryNames = (proposalDir, m, { read } = {}) =>
   splitEntryNames(proposalDir, m, { read }) ?? datasetsOf(proposalDir, m, { read, lenient: true }).slice(0, 1).map((e) => e.name);
 
 /** amend-proposal.js: split a proposal over maxSamplesPerDataset into numbered entries, or rejoin one that shrank. */
-export const preprocessedAmendment = ({ proposalDir, manifest }) => splitAmendment(proposalDir, manifest);
+export const preprocessedAmendment = ({ proposalDir, manifest, onMaster }) => splitAmendment(proposalDir, manifest, { onMaster });
 
 /** No GEO series dates a DNA-seq proposal, so the curator supplies name and version. */
 export const deriveIdentity = () => ({ version: undefined, name: undefined });

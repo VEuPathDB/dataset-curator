@@ -220,7 +220,8 @@ pending genome proposal introduces is refused: it is not released. Relay every
 `Warning:` line to the curator verbatim.
 
 Write `.curation/tmp/overrides.json` first. It must give a readable `"name"`
-for the experiment, a `"version"` (YYYY-MM-DD, when the data last changed), and
+for the experiment (when revising a split proposal, the `base` in
+`curated/dataset-samples.json`, never a numbered entry), a `"version"` (YYYY-MM-DD, when the data last changed), and
 `shortDisplayName` and `shortAttribution` under `"presenter"`, plus the PubMed
 IDs confirmed in Step 1 as `pubmedIds`. `displayName` is plain text with no HTML tags.
 

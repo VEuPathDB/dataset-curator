@@ -8,7 +8,7 @@ import { DATASET_TYPE_META } from '../meta.js';
 export const SAMPLES_FILENAME = 'dataset-samples.json';
 const SCHEMA_VERSION = 1;
 const MAX = DATASET_TYPE_META.dnaseq.maxSamplesPerDataset;
-const RERUN = 're-run amend-proposal.js';
+const RERUN = 're-run amend-proposal.js (at verify), or request a revision (at load)';
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Balanced chunks in order, earlier chunks taking the extra sample; one chunk when no split is needed. */
@@ -123,8 +123,9 @@ export function splitProblems(proposalDir, manifest) {
 /**
  * The entries and split record the rule gives for the current curated samples, recomputed from the record's
  * base (or the one entry's name), so a revised proposal re-splits and an unchanged one is rewritten as it is.
+ * onMaster ({ dir, read }) reads the proposal on master, whose split base a revision must keep.
  */
-export function splitAmendment(proposalDir, m) {
+export function splitAmendment(proposalDir, m, { onMaster } = {}) {
   const entries = datasetsOf(proposalDir, m);
   const split = readSplit(proposalDir);
   if (!entries.length || (!split && entries.length !== 1)) {
@@ -138,10 +139,22 @@ export function splitAmendment(proposalDir, m) {
   if (copyProblems.length) throw new Error(copyProblems.join('\n'));
 
   const plan = planSplit(base, curatedSampleIds(proposalDir, m), MAX);
+  if (plan && !split) assertNotRenumbered(base, onMaster);
   const names = plan ? Object.keys(plan.datasets) : [base];
   return {
     entries: names.map((name) => ({ ...entries[0], name })),
     files: { [SAMPLES_FILENAME]: plan ? JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...plan }, null, 2) + '\n' : null },
-    ...(plan && { sampleCounts: Object.fromEntries(Object.entries(plan.datasets).map(([name, ids]) => [name, ids.length])) })
+    ...(plan && { splitBase: base, sampleCounts: Object.fromEntries(Object.entries(plan.datasets).map(([name, ids]) => [name, ids.length])) })
   };
+}
+
+/** A revision named as master's <base>_<i> would split into <base>_<i>_1 …; the curator must give the base back. */
+function assertNotRenumbered(name, onMaster) {
+  const prefix = /^(.+)_\d+$/.exec(name)?.[1];
+  if (!prefix || !onMaster) return;
+  let previous;
+  try { previous = readSplit(onMaster.dir, { read: onMaster.read }); } catch { return; }
+  if (previous?.base === prefix) {
+    throw new Error(`curated/datasets.json names ${name}, but ${name} is a numbered entry of the split of ${prefix} on master; re-run write-proposal.js with "name": "${prefix}" in --overrides, then amend again`);
+  }
 }

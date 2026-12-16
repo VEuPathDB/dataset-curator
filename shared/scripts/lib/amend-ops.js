@@ -10,7 +10,7 @@ import { loadDatasetType } from '../dataset-types/index.js';
 import { orthomclAbbrevProblem, readTakenOrthomclAbbrevs } from './orthomcl-abbrevs.js';
 import {
   assertValidEntries, renderDatasets, readCuratedJson, DATASET_FILENAME, DATASETS_FILENAME, DATASETS_SCHEMA_VERSION, ORGANISM_RECORD_FILENAME,
-  LEGACY_IDENTITY
+  LEGACY_IDENTITY, readerOnRef
 } from '../dataset-types/_common.js';
 
 /**
@@ -31,8 +31,9 @@ export async function amendProposal({ git, repoPath, workspace, proposalId, give
   const workArea = datasetType.amendsFromWorkArea ? workAreaFor(workspace, read.datasetType, proposalId) : undefined;
 
   const taken = readTakenOrthomclAbbrevs(git, 'origin/master', { exceptProposal: proposalId });
+  const onMaster = { dir: proposalRelativePath(proposalId), read: readerOnRef(git, 'origin/master') };
   const amendment = datasetType.preprocessedAmendment({
-    workArea, proposalDir: dir, manifest: read, given, orthomclAbbrevProblem: (abbrev, record) => orthomclAbbrevProblem(abbrev, record.organismFullName, taken)
+    workArea, proposalDir: dir, manifest: read, given, onMaster, orthomclAbbrevProblem: (abbrev, record) => orthomclAbbrevProblem(abbrev, record.organismFullName, taken)
   });
   const curated = (name) => `curated/${name}`;
   const files = {
@@ -64,7 +65,7 @@ export async function amendProposal({ git, repoPath, workspace, proposalId, give
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  const proposalPath = proposalRelativePath(proposalId);
+  const proposalPath = onMaster.dir;
   const changed = writeFiles(dir, files);
   if (changed.length) git.add(changed.map((rel) => `${proposalPath}/${rel}`));
   return { dir, sources: {}, ...amendment, organism, diff: git.diff('origin/master', proposalPath) };

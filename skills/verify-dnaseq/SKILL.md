@@ -34,11 +34,13 @@ the user that its pull request merged, then run the delete commands it prints.
 DNA-seq amends need no `--workspace`. amend-proposal writes the numbered
 entries to `curated/datasets.json` and which samples each holds to
 `curated/dataset-samples.json`; an old-shape proposal (`curated/dataset.json`)
-is converted to `datasets.json` on the way. It prints each entry with its
-sample count, then the diff against master: review them with the user before
+is converted to `datasets.json` on the way. It prints `Split of <base>: k
+datasets`, each entry with its sample count, then the diff against master: review them with the user before
 publishing, and merge only when the user says the pull request was reviewed.
 A re-run recomputes the split from the current samples (or rejoins a proposal
-that fell to 100 or fewer); an unchanged proposal gives no diff.
+that fell to 100 or fewer); an unchanged proposal gives no diff. A revision
+whose one entry is named as master's `<base>_<i>` is refused: the curator
+re-runs write-proposal with `"name": "<base>"`.
 
 ## Validate
 

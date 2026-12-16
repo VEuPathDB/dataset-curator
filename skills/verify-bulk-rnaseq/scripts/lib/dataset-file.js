@@ -57,8 +57,8 @@ export function datasetsMatching(git, ref, className, fullName, re) {
   return candidates.filter(({ path, name }) => datasetNameExists(git.showFile(ref, path), className, name));
 }
 
-/** Whether a dataset type's multi-organism presenter claims datasets by datasetNamePattern. */
-export const usesNamePattern = (type) => Boolean(type.namePatternFor && type.datasetNameFor);
+/** Whether a dataset type's presenters can claim datasets by datasetNamePattern: multi-organism (namePatternFor) or its own (ownNamePattern). */
+export const usesNamePattern = (type) => Boolean((type.namePatternFor || type.ownNamePattern) && type.datasetNameFor);
 
 /**
  * Why datasetNamePattern (SQL LIKE) matching would make the proposal's datasets
@@ -73,7 +73,7 @@ export function namePatternClash(git, ref, type, { className, name, organisms, p
     const hit = own.find((d) => likeToRegExp(theirs).test(d));
     if (hit) return `${path} on ${ref} has a presenter with datasetNamePattern "${theirs}", which would also match this proposal's dataset ${hit}`;
   }
-  const ours = pattern ?? (organisms.length > 1 ? type.namePatternFor(name) : null);
+  const ours = pattern ?? (organisms.length > 1 ? type.namePatternFor?.(name) : null);
   if (!ours) return null;
   const found = datasetsMatching(git, ref, className, type.datasetNameFor, likeToRegExp(ours))[0];
   const whose = pattern ? "this proposal's" : "the multi-organism presenter's";

@@ -547,7 +547,7 @@ export function entryTypeErrors(entries, { manifest, datasetType, classOf, const
   const names = entries.map((e) => e.name);
   const sameNames = (a, b) => [...a].sort().join() === [...b].sort().join();
   if (expected && !sameNames(names, expected) && (expected.length > 1 || !names.includes(expected[0]))) {
-    errors.push(`${manifest.datasetType} entries ${names.join(', ') || 'none'} do not match the sample split; re-run amend-proposal.js, which writes ${expected.join(', ')}`);
+    errors.push(`${manifest.datasetType} entries ${names.join(', ') || 'none'} do not match the sample split; re-run amend-proposal.js (at verify), or request a revision (at load); it writes ${expected.join(', ')}`);
   } else if (datasetType.singleEntry && entries.length !== 1 && !(expected?.length > 1)) {
     errors.push(oneEntryMessage(manifest, entries.length));
   }
