@@ -437,9 +437,9 @@ test('dataset identity has one home: no manifest identity, no single datasetClas
   for (const [type, mod] of Object.entries(DATASET_TYPES)) assert.equal(mod.datasetClass, undefined, type);
 });
 
-test('only single-entry types define renderArtifacts or corpus, since both hooks run per organism, not per entry', () => {
+test('only single-entry types define renderArtifacts or corpus: the curator writes one entry, only a split adds more, and the corpus is per organism', () => {
   for (const [type, mod] of Object.entries(DATASET_TYPES)) {
-    if (mod.renderArtifacts || mod.corpus) assert.equal(mod.singleEntry, true, `${type} defines an organism-level delivery hook but allows several entries`);
+    if (mod.renderArtifacts || mod.corpus) assert.equal(mod.singleEntry, true, `${type} defines a delivery hook but lets the curator write several entries`);
   }
 });
 

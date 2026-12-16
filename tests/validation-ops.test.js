@@ -148,9 +148,9 @@ test('a loadEdits type records the build in its report', async () => {
   assert.equal(report.build, '07');
 });
 
-test('a type without validators is refused', async () => {
+test('an empty validator list is refused', async () => {
   const { repo, git } = setupMerged('PRJNA000010');
-  await assert.rejects(validateProposal({ git, ticket: stubTicket(), repoPath: repo, proposalId: 'PRJNA000010' }),
+  await assert.rejects(validateProposal({ git, ticket: stubTicket(), repoPath: repo, proposalId: 'PRJNA000010', validators: [] }),
     /No validators for datasetType "dnaseq"; verify PRJNA000010 by hand/);
 });
 
@@ -167,7 +167,8 @@ test('contentValidation refuses a type with validators when no workspace was giv
   const manifest = JSON.parse(readFileSync(join(proposalDir, 'manifest.json'), 'utf-8'));
   await assert.rejects(contentValidation({})({ proposalDir, manifest }),
     /--workspace is required for bulk-rnaseq: ask the data loader which validation workspace root to use/);
-  assert.deepEqual(await contentValidation({})({ proposalDir, manifest: { ...manifest, datasetType: 'chipseq' } }), []);
+  await assert.rejects(contentValidation({})({ proposalDir, manifest: { ...manifest, datasetType: 'chipseq' } }), /--workspace is required for chipseq/);
+  assert.deepEqual(await contentValidation({})({ proposalDir, manifest: { ...manifest, datasetType: 'no-such-type' } }), []);
 });
 
 const removedAfter = (t, dir) => { t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
@@ -470,17 +471,11 @@ test('requestRevision needs no --workspace for a type without a sandbox', async 
   assert.equal(result.dropError, null);
 });
 
-test('markReady ignores the workspace for a type without validators', async () => {
+test('markReady needs --workspace for dnaseq, which has validators', async () => {
   const { git } = setupMerged('PRJNA000010', 'PRJNA000010', stagedDnaseq());
   const ticket = stubTicket({ status: 'verifying' });
-  const disposal = disposalStub({ refuse: true, failDispose: true });
   const delivery = deliveryStub(git, { tree: git.objectId('origin/master', 'Proposals/PRJNA000010') });
-  const result = await markReady({ git, ticket, proposalId: 'PRJNA000010', workspace: disposal, delivery });
-  assert.equal(result.status, 'ready');
-  assert.deepEqual(disposal.calls, []);
-  assert.equal(result.disposed, null);
-  assert.equal(result.disposeError, null);
-  assert.equal(result.noWorkspaceUnder, null);
+  await assert.rejects(markReady({ git, ticket, proposalId: 'PRJNA000010', delivery }), /--workspace is required for dnaseq/);
 });
 
 test('markReady reads a datasets.json proposal: refuses a stray prop in it, then marks it ready once fixed', async () => {

@@ -62,10 +62,10 @@ export async function buildFitness({ git, manifest, proposalDir, against, build 
         if (!isAmendedEntry(amended, e) && exists) error(`${rel} on ${against} already has a ${entryNamed(e)}`);
       }
     }
-    for (const e of entries.filter((x) => !isAmendedEntry(amended, x))) {
-      const clash = namePatternClash(git, against, datasetType, { className: e.datasetClass, name: e.name, organisms: abbrevs });
-      if (clash) error(clash);
-    }
+    const pattern = await withSettledProposal(proposalDir, manifest, organisms, async (dir) => datasetType.ownNamePattern?.(dir));
+    const clashes = entries.filter((x) => !isAmendedEntry(amended, x))
+      .map((e) => namePatternClash(git, against, datasetType, { className: e.datasetClass, name: e.name, organisms: abbrevs, pattern }));
+    new Set(clashes.filter(Boolean)).forEach(error);
   }
   if (datasetType.loadEdits && build && !targetsMissing) {
     const edits = await withSettledProposal(proposalDir, manifest, organisms, async (dir, m) => datasetType.loadEdits(dir, { manifest: m, build, given: {} }));

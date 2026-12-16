@@ -72,6 +72,15 @@ export function copyStaging({ copies, staging, proposalId, listed, dest }) {
   return { host: staging.host, path: join(staging.root, proposalId), files: listed.map((s) => s.path), copiedFrom: 'work area' };
 }
 
+/** The corpus STF parts: one per entry for a per-dataset corpus, one per organism for a per-organism one. */
+function corpusParts(datasetType, proposalDir, m, locations) {
+  const part = (l, datasetName) => ({ abbrev: l.organism, project: projectOf(m, l.organism), datasetName });
+  if (datasetType.corpus.layout === 'per-dataset') return locations.map((l) => part(l, l.datasetName));
+  const first = new Map();
+  for (const l of locations) if (!first.has(l.organism)) first.set(l.organism, l);
+  return [...first.values()].map((l) => part(l, datasetType.corpusDatasetName?.(proposalDir, l.organism) ?? l.datasetName));
+}
+
 /**
  * Preprocessing: settles the proposal's organisms against `against`, and
  * writes its whole manual delivery (final/, fromProvider/ with the proposal and
@@ -117,16 +126,14 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
     return await withSettledProposal(exported, manifest, settled, async (d, m) => {
       const locations = entryDeliveries(m, entries, { classOf, constants: constantsOf(d), datasetType });
       const finals = locations.map((l) => l.relative);
-      const parts = datasetType.corpus
-        ? locations.map((l) => ({ abbrev: l.organism, project: projectOf(m, l.organism), datasetName: l.datasetName }))
-        : [];
+      const parts = datasetType.corpus ? corpusParts(datasetType, d, m, locations) : [];
       if (parts.length) {
         const clashes = corpusClashes({ remote: createRemote(remoteOf(manualDelivery.host)), manualRoot: manualDelivery.root, corpus: datasetType.corpus, release, datasets: parts });
         if (clashes.length) throw new Error(`${proposalId} clashes with the STF corpus:\n  - ${clashes.join('\n  - ')}`);
       }
       const files = {};
       for (const l of locations) {
-        const rendered = datasetType.renderArtifacts ? datasetType.renderArtifacts(d, l.organism).files : {};
+        const rendered = datasetType.renderArtifacts ? datasetType.renderArtifacts(d, l.organism, l.entry).files : {};
         for (const [name, text] of Object.entries(rendered)) files[join(l.relative, name)] = text;
       }
       for (const p of parts) {

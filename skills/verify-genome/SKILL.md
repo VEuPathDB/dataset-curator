@@ -130,7 +130,8 @@ no aspect (`goAspectMissing` warning). From a Companion (GeneDB-style) GFF it
 reads product and `Ontology_term` from the `polypeptide` that `Derives_from`
 each transcript, decoding `term=…;evidence=…;is_preferred=true` products to
 their term (the preferred one first), and takes gene symbols from the gene's
-`Name`. The `annotationSource` validator refuses a
+`Name`. An ID rename also rewrites `Derives_from` and a `Name` that repeats
+the old ID, so neither keeps a stale ID. The `annotationSource` validator refuses a
 work area whose annotation (source, provider, version, or a staged file's
 sha256) is not the proposal's.
 

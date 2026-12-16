@@ -95,8 +95,9 @@ now, and Phase 2 stops on it.
 ### Library checks again
 
 `write-proposal.js` re-runs the Step 1 hard stops over the runs the sample
-annotations use. A used run with no reads or a non-`GENOMIC` source refuses
-the proposal; a failing run left out of the annotations does not.
+annotations use. A used run with no reads, a non-`GENOMIC` source or a
+long-read or unknown platform refuses the proposal; a failing run left out
+of the annotations does not.
 
 The released-organism file must be for `--organism` and `--project`; one from
 another organism or project is refused, naming the `check-released-organism.js`
@@ -243,6 +244,12 @@ each change.
 `curated/datasets.json`. `name` becomes a directory name for the data loaders
 and part of the dataset name (`<organism>_<name>_dnaseqExperiment_RSRC`), so
 make it readable and never the accession. `version` is when the data last changed (YYYY-MM-DD).
+
+**Revising a split proposal.** A proposal over 100 samples is split at verify
+into `<base>_1` … `<base>_k`, recorded in `curated/dataset-samples.json`. When
+revising one, `"name"` in the overrides is that file's `base`, never a
+numbered entry copied from `curated/datasets.json`: write-proposal writes the
+one unsplit entry, and verify splits it again. A numbered name is refused there.
 
 Omit keys you do not want to override. These values are plain text, not
 pre-escaped XML: write `Doe & Smith`, not `Doe &amp; Smith` - the renderer

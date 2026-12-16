@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { deriveArtifacts } from '../shared/scripts/dataset-types/bulk-rnaseq.js';
 import { createToolResolver } from '../shared/scripts/lib/validation-env.js';
 import { openVerifyWorkspace } from '../shared/scripts/lib/validation-workspace.js';
+import { readDatasetClass, CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 
 import { loadDatasetType } from '../shared/scripts/dataset-types/index.js';
 import { DATASET_TYPE_NAMES } from '../shared/scripts/dataset-types/meta.js';
@@ -265,3 +266,65 @@ let realTools;
 export const realValidationTools = (name) => realTools ??= createToolResolver(
   openVerifyWorkspace({ root: VALIDATION_ROOT, datasetType: 'bulk-rnaseq', proposalId: `real-tool-tests-${name}`, refresh: true })
 );
+
+const SRA_STAGING = {
+  dnaseq: { accession: 'PRJNA000010', datasetClass: 'dnaseqExperiment', dataset: {}, presenter: { shortDisplayName: 'Tfak WGS', shortAttribution: 'Doe 2025' } },
+  chipseq: { accession: 'PRJNA000011', datasetClass: 'chipSeqExperiment', dataset: { props: { experimentType: 'histonemod' } }, presenter: { shortDisplayName: 'Tfak histone', shortAttribution: 'Doe 2025' } }
+};
+const sraClassDefs = {};
+export const sraClassDef = (type) => sraClassDefs[type] ??= (() => {
+  const repo = mkdtempSync(join(tmpdir(), 'classes-'));
+  mkdirSync(join(repo, 'Model/lib/xml/datasetClass'), { recursive: true });
+  cpSync(join(fixtures, 'classes.xml'), join(repo, CLASSES_RELATIVE_PATH));
+  return readDatasetClass(repo, SRA_STAGING[type].datasetClass);
+})();
+
+/**
+ * A dnaseq or chipseq fixture as write-proposal leaves it; editRuns changes the SRA runs and edit
+ * the source annotations, before anything is derived.
+ */
+export function stageSraProposal(t, type, { dataset = SRA_STAGING[type].dataset, presenter = {}, edit, editRuns } = {}) {
+  const { accession } = SRA_STAGING[type];
+  const datasetType = DATASET_TYPES[type];
+  const tmp = mkdtempSync(join(tmpdir(), `${type}-`));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const dir = join(tmp, accession);
+  cpSync(join(fixtures, 'proposals', accession), dir, { recursive: true, filter: (p) => !/expected/.test(p) });
+  if (editRuns) {
+    const path = join(dir, 'inputs', `${accession}_sra_metadata.json`);
+    const metadata = JSON.parse(readFileSync(path, 'utf-8'));
+    editRuns(metadata.runs);
+    writeFileSync(path, JSON.stringify(metadata, null, 2));
+  }
+  if (edit) {
+    const path = join(dir, 'curated', `${accession}_sample_annotations.json`);
+    const a = JSON.parse(readFileSync(path, 'utf-8'));
+    edit(a);
+    writeFileSync(path, JSON.stringify(a, null, 2));
+  }
+  datasetType.normalizeCurated(dir, dataset);
+  const p = datasetType.derivePresenter(dir, { ...SRA_STAGING[type].presenter, ...presenter });
+  writeFileSync(join(dir, 'curated', 'presenter.json'), JSON.stringify(p, null, 2) + '\n');
+  writeFileSync(join(dir, 'curated', 'dataset.json'), JSON.stringify(datasetType.deriveDataset(dir, sraClassDef(type), dataset), null, 2) + '\n');
+  for (const [f, text] of Object.entries(datasetType.deriveArtifacts(dir))) {
+    mkdirSync(dirname(join(dir, 'curated', f)), { recursive: true });
+    writeFileSync(join(dir, 'curated', f), text);
+  }
+  return dir;
+}
+
+/** The dnaseq fixture grown to n samples: isolate_A, isolate_B, then isolate_X3 … isolate_X<n>, one run each. */
+export function stageDnaseqWithSamples(t, n, opts = {}) {
+  if (!(n >= 2)) throw new RangeError(`stageDnaseqWithSamples needs at least 2 samples, the fixture's own; got ${n}`);
+  const extra = Array.from({ length: n - 2 }, (_, i) => i + 3);
+  return stageSraProposal(t, 'dnaseq', {
+    ...opts,
+    editRuns: (runs) => {
+      const model = runs.find((r) => r.run_accession === 'SRR13');
+      for (const i of extra) {
+        runs.push({ ...model, run_accession: `SRR9${i}`, sample_accession: `SAMN9${i}`, experiment_accession: `SRX9${i}`, sample_title: `isolate X${i}` });
+      }
+    },
+    edit: (a) => { for (const i of extra) a.samples.push({ runs: [`SRR9${i}`], factors: { strain: `X${i}`, host: 'soil' } }); }
+  });
+}
