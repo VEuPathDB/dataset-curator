@@ -32,13 +32,18 @@ const curatedText = (proposalDir, abbrev, file) => readFileSync(join(proposalDir
 /**
  * The shared exports of a single-organism, SRA-only type. extraColumns are its samplesheet columns after fastq_2,
  * each filled from the sample field of that name;
- * stfAnnotations adds type-specific STF columns; extraChecks({ proposalDir, annotations, sheet, versus }) adds agreement errors.
+ * stfAnnotations adds type-specific STF columns; extraChecks({ proposalDir, annotations, sheet, versus }) adds agreement errors;
+ * presenterNameOf(proposalDir, manifest) names the presenter; entrySamples(proposalDir, entry) gives the sample ids
+ * an entry loads, or null when it loads them all.
  */
-export function sraExperimentType({ type, datasetNameFor, extraColumns = [], stfAnnotations = (a) => a, extraChecks = () => [] }) {
+export function sraExperimentType({
+  type, datasetNameFor, extraColumns = [], stfAnnotations = (a) => a, extraChecks = () => [],
+  presenterNameOf = (proposalDir, m) => datasetNameFor(organismOf(m), onlyEntry(proposalDir, m).name), entrySamples = () => null
+}) {
 
   function presenterNames(proposalDir) {
     const m = loadManifest(proposalDir);
-    return [datasetNameFor(organismOf(m), onlyEntry(proposalDir, m).name)];
+    return [presenterNameOf(proposalDir, m)];
   }
 
   /** Phase 1: rewrites the staged annotations in normalized form; SRA only, one organism. */
@@ -88,14 +93,21 @@ export function sraExperimentType({ type, datasetNameFor, extraColumns = [], stf
 
   const assertCuratedAgree = assertCuratedAgreeWith(checkCurated);
 
-  /** Phase 2 (and the Phase 1 preview): the curated artifacts laid out for the delivery directory. */
-  function renderArtifacts(proposalDir) {
+  /** Phase 2 (and the Phase 1 preview): the curated artifacts laid out for the entry's delivery directory. */
+  function renderArtifacts(proposalDir, organism, entry) {
     const m = loadManifest(proposalDir);
     assertCuratedAgree(proposalDir);
+    const sheet = curatedText(proposalDir, abbrevOf(m), 'samplesheet.csv');
+    const annotations = readFileSync(join(proposalDir, 'curated', annotationsFile(m)), 'utf-8');
+    const ids = entrySamples(proposalDir, entry);
+    if (!ids) return { files: { 'samplesheet.csv': sheet, 'sampleAnnotations.json': annotations } };
+    const kept = new Set(ids);
+    const [header, ...rows] = sheet.split('\n').filter((l) => l.trim());
+    const parsed = JSON.parse(annotations);
     return {
       files: {
-        'samplesheet.csv': curatedText(proposalDir, abbrevOf(m), 'samplesheet.csv'),
-        'sampleAnnotations.json': readFileSync(join(proposalDir, 'curated', annotationsFile(m)), 'utf-8')
+        'samplesheet.csv': [header, ...rows.filter((r) => kept.has(r.split(',')[0].trim()))].join('\n') + '\n',
+        'sampleAnnotations.json': JSON.stringify({ ...parsed, samples: parsed.samples.filter((s) => kept.has(s.sampleId)) }, null, 2) + '\n'
       }
     };
   }

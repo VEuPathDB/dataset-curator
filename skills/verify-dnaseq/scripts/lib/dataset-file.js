@@ -57,26 +57,27 @@ export function datasetsMatching(git, ref, className, fullName, re) {
   return candidates.filter(({ path, name }) => datasetNameExists(git.showFile(ref, path), className, name));
 }
 
-/** Whether a dataset type's multi-organism presenter claims datasets by datasetNamePattern. */
-export const usesNamePattern = (type) => Boolean(type.namePatternFor && type.datasetNameFor);
+/** Whether a dataset type's presenters can claim datasets by datasetNamePattern: multi-organism (namePatternFor) or its own (ownNamePattern). */
+export const usesNamePattern = (type) => Boolean((type.namePatternFor || type.ownNamePattern) && type.datasetNameFor);
 
 /**
  * Why datasetNamePattern (SQL LIKE) matching would make the proposal's datasets
  * collide on ref, or null: a pattern already there matching one of its datasets
- * or, with several organisms, its own pattern matching a dataset already there.
- * type supplies datasetNameFor(organism, name) and namePatternFor(name).
+ * or its own pattern matching a dataset already there. Its own is the given pattern,
+ * else, with several organisms, namePatternFor(name). type supplies datasetNameFor(organism, name).
  */
-export function namePatternClash(git, ref, type, { className, name, organisms }) {
+export function namePatternClash(git, ref, type, { className, name, organisms, pattern }) {
   if (!usesNamePattern(type)) return null;
   const own = organisms.map((o) => type.datasetNameFor(o, name));
-  for (const { path, pattern } of namePatternsOnRef(git, ref)) {
-    const hit = own.find((d) => likeToRegExp(pattern).test(d));
-    if (hit) return `${path} on ${ref} has a presenter with datasetNamePattern "${pattern}", which would also match this proposal's dataset ${hit}`;
+  for (const { path, pattern: theirs } of namePatternsOnRef(git, ref)) {
+    const hit = own.find((d) => likeToRegExp(theirs).test(d));
+    if (hit) return `${path} on ${ref} has a presenter with datasetNamePattern "${theirs}", which would also match this proposal's dataset ${hit}`;
   }
-  if (organisms.length < 2) return null;
-  const pattern = type.namePatternFor(name);
-  const found = datasetsMatching(git, ref, className, type.datasetNameFor, likeToRegExp(pattern))[0];
-  return found ? `${found.path} on ${ref} already has a ${className} named "${found.name}", which the multi-organism presenter's datasetNamePattern "${pattern}" would also match` : null;
+  const ours = pattern ?? (organisms.length > 1 ? type.namePatternFor?.(name) : null);
+  if (!ours) return null;
+  const found = datasetsMatching(git, ref, className, type.datasetNameFor, likeToRegExp(ours))[0];
+  const whose = pattern ? "this proposal's" : "the multi-organism presenter's";
+  return found ? `${found.path} on ${ref} already has a ${className} named "${found.name}", which ${whose} datasetNamePattern "${ours}" would also match` : null;
 }
 
 /** Inserts before the final closing </datasets>, one blank line either side. */

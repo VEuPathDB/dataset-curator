@@ -12,7 +12,12 @@ ticket is in a release being loaded (its `Build <NN>` milestone) it renders the 
 `Datasets/lib/xml/datasets/<Project>/<organismAbbrev>.xml`. One load adds a
 presenter, plus a `<dataset>` per organism. A proposal aligned
 to several organisms has one presenter, written to the first organism's project
-file, and a `<dataset>` per organism in each organism's own project. It reads the
+file, and a `<dataset>` per organism in each organism's own project. A split
+DNA-seq proposal (verify-dnaseq) loads its k datasets `<base>_1` … `<base>_k`
+under one presenter, `<org>_<base>_(.*)_dnaseqExperiment_RSRC` with a `%`
+`datasetNamePattern`. A new proposal whose dataset name falls under another
+proposal's split pattern is caught at verify and load (build fitness), not at
+write-proposal. It reads the
 proposal from `origin/master` and commits the rendered XML (plus master's
 `allContacts.xml` when it differs) once on `load/<PROPOSAL>`, cut from
 `rebuild<RR>`. The proposal never goes onto the rebuild branch. It pushes the
