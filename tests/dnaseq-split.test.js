@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
@@ -200,6 +201,20 @@ test('amendProposal splits a 123-sample dnaseq proposal by the rule, needing no 
   git(s.repo, 'commit', '-q', '-m', 'amend');
   await s.amend();
   assert.equal(git(s.repo, 'status', '--porcelain'), '');
+});
+
+test('amend-proposal.js prints each split entry with its sample count; an unsplit entry without one', (t) => {
+  const script = fileURLToPath(new URL('../shared/scripts/amend-proposal.js', import.meta.url));
+  const run = (repo) => spawnSync('node', [script, ACCESSION], { cwd: repo, encoding: 'utf-8' });
+  const split = run(amendable(t, 123).repo);
+  assert.equal(split.status, 0, split.stderr);
+  assert.match(split.stdout, new RegExp(`^Dataset: dnaseqExperiment ${BASE}_1 \\S+ \\(62 samples\\)$`, 'm'));
+  assert.match(split.stdout, new RegExp(`^Dataset: dnaseqExperiment ${BASE}_2 \\S+ \\(61 samples\\)$`, 'm'));
+
+  const unsplit = run(amendable(t, 100).repo);
+  assert.equal(unsplit.status, 0, unsplit.stderr);
+  assert.match(unsplit.stdout, new RegExp(`^Dataset: dnaseqExperiment ${BASE} \\S+$`, 'm'));
+  assert.doesNotMatch(unsplit.stdout, /samples\)/);
 });
 
 test('a split proposal that drops to 100 samples re-amends to its one base entry and loses the record', async (t) => {

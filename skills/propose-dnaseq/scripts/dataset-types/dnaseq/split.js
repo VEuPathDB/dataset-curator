@@ -141,6 +141,7 @@ export function splitAmendment(proposalDir, m) {
   const names = plan ? Object.keys(plan.datasets) : [base];
   return {
     entries: names.map((name) => ({ ...entries[0], name })),
-    files: { [SAMPLES_FILENAME]: plan ? JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...plan }, null, 2) + '\n' : null }
+    files: { [SAMPLES_FILENAME]: plan ? JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...plan }, null, 2) + '\n' : null },
+    ...(plan && { sampleCounts: Object.fromEntries(Object.entries(plan.datasets).map(([name, ids]) => [name, ids.length])) })
   };
 }

@@ -4,8 +4,9 @@
  * proposal/<proposal> branch (start-proposal.js, update mode): the dataset
  * entries and any curated files it settles. Genome: organism constants and props
  * from the work area under the validation workspace. DNA-seq: the split into
- * numbered entries and curated/dataset-samples.json. Prints each derived value
- * with its source, then the diff against master. Publish with publish-proposal.js.
+ * numbered entries and curated/dataset-samples.json. Prints each entry (a split
+ * one with its sample count) and each derived value with its source, then the
+ * diff against master. Publish with publish-proposal.js.
  *
  * --workspace is required for types amended from a work area (genome).
  *
@@ -35,7 +36,10 @@ async function main() {
   }
   const config = openWorkspace();
   const result = await amendProposal({ git: createGit(config.repoPath), repoPath: config.repoPath, workspace: values.workspace, proposalId, given });
-  for (const e of result.entries) console.log(`Dataset: ${entryLabel(e)} ${e.version}`);
+  for (const e of result.entries) {
+    const count = result.sampleCounts?.[e.name];
+    console.log(`Dataset: ${entryLabel(e)} ${e.version}${count === undefined ? '' : ` (${count} samples)`}`);
+  }
   for (const [key, source] of Object.entries(result.sources)) {
     const [section, name] = key.split('.');
     console.log(`${key} = ${JSON.stringify(result[section][name])}  (${source})`);
