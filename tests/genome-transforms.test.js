@@ -10,6 +10,7 @@ import { CANONICAL_ORDER, runTransforms, transformProblems } from '../shared/scr
 import { claimIds } from '../shared/scripts/genome/transforms/claim-ids.js';
 import { collapseSplitGenes } from '../shared/scripts/genome/transforms/collapse-split-genes.js';
 import { stripAttributes, stripAttributesProblems } from '../shared/scripts/genome/transforms/strip-attributes.js';
+import { missingAsDot } from '../shared/scripts/genome/transforms/missing-as-dot.js';
 import { gffLine, gffText, TINY_GFF } from './genome-helpers.js';
 
 test('claimIds refuses an ID that exists or was already claimed', () => {
@@ -151,9 +152,9 @@ test('runTransforms attaches the root input ID to a created-ID collision', () =>
 });
 
 test('transformProblems names unknown transforms and bad args', () => {
-  assert.deepEqual(CANONICAL_ORDER, ['dropFeaturesOn', 'collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addExonPerCds', 'addTranslations', 'stripAttributes']);
+  assert.deepEqual(CANONICAL_ORDER, ['missingAsDot', 'dropFeaturesOn', 'collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addExonPerCds', 'addTranslations', 'stripAttributes']);
   assert.deepEqual(transformProblems([{ name: 'addMrnaToGeneCds' }, { name: 'renameEverything' }, { name: 'addExonPerCds', args: { x: 1 } }, { name: 'stripAttributes', args: { type: 'gene' } }]), [
-    'transforms[1]: unknown transform renameEverything; known: dropFeaturesOn, collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addExonPerCds, addTranslations, stripAttributes',
+    'transforms[1]: unknown transform renameEverything; known: missingAsDot, dropFeaturesOn, collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addExonPerCds, addTranslations, stripAttributes',
     'transforms[2] addExonPerCds: takes no args',
     'transforms[3] stripAttributes: args.keys must be a non-empty list of attribute keys'
   ]);
@@ -309,4 +310,18 @@ test('runTransforms passes context and collects findings from every step', () =>
   ]);
   assert.equal(translationOf(r.graph, 'g_mRNA'), null);
   assert.deepEqual(r.findings.map((f) => [f.check, f.sample]), [['unclaimedProtein', ['g_mRNA']]]);
+});
+
+test('missingAsDot rewrites NA to . in source, score and phase only', () => {
+  const line = ['c', 'NA', 'gene', 1, 90, 'NA', '+', 'NA', 'ID=g;Note=NA'].join('\t');
+  const { graph, changes } = missingAsDot(parseGff(gffText(line, gffLine('c', 'CDS', 1, 90, '+', 'ID=x;Parent=g'))));
+  assert.deepEqual(changes, [{ id: 'g', columns: ['source', 'score', 'phase'] }]);
+  assert.equal(serializeGff(graph).split('\n')[1], ['c', '.', 'gene', 1, 90, '.', '+', '.', 'ID=g;Note=NA'].join('\t'));
+});
+
+test('missingAsDot rewrites an NA strand', () => {
+  const gap = ['c', '.', 'gap', 1, 90, '.', 'NA', '.', 'ID=gap1'].join('\t');
+  const { graph, changes } = missingAsDot(parseGff(gffText(gap)));
+  assert.deepEqual(changes, [{ id: 'gap1', columns: ['strand'] }]);
+  assert.equal(features(graph)[0].strand, '.');
 });

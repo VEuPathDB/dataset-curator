@@ -1,6 +1,7 @@
-import { featureGroups, getValues, idOf, indexGraph, parentsOf, seqIdsOf, spanLabel } from './gff.js';
+import { featureGroups, features, getValues, idOf, indexGraph, parentsOf, seqIdsOf, spanLabel } from './gff.js';
 import { levelOf } from './feature-types.js';
 import { ALLOWED_EXTRA_KEYS, isfTrees } from './isf-map.js';
+import { MISSING } from './transforms/missing-as-dot.js';
 
 const SAMPLE = 20;
 export const finding = (group, check, severity, ids, message, fix = null, count = ids.length) =>
@@ -39,12 +40,33 @@ export function runChecks({
   const inputOf = (id) => inputIdOf.get(id) ?? id;
   const rootInputOf = (from) => (from.level === 'sequence' ? inputSequenceIdOf.get(from.id) ?? from.id : inputOf(from.id));
   return [
+    ...columnFindings(graph),
     ...structureFindings(groups, childrenOf),
     ...unhandledFindings(trees, dropped, isfMap),
     ...attributeFindings(trees, isfMap),
     ...idFindings(groups, childrenOf, synthesized, { inputOf, rootInputOf, idsEntries }),
     ...sequenceFindings(graph, fastaIds, plan)
   ];
+}
+
+const SCORE = /^([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|\.)$/;
+const PHASE = /^[012.]$/;
+const STRAND = /^[-+.?]$/;
+const badColumns = (f) => [
+  !SCORE.test(f.score) && `score ${f.score}`,
+  !STRAND.test(f.strand) && `strand ${f.strand}`,
+  !PHASE.test(f.phase) && `phase ${f.phase}`,
+  f.type === 'CDS' && f.phase === '.' && 'CDS phase .'
+].filter(Boolean);
+
+/** Score, strand and phase values BioPerl refuses; ISF dies on them. NA alone is a missing value missingAsDot rewrites. */
+function columnFindings(graph) {
+  const bad = features(graph).map((f) => ({ f, values: badColumns(f) })).filter((b) => b.values.length);
+  if (!bad.length) return [];
+  const onlyMissing = bad.every(({ values }) => values.every((v) => v.endsWith(` ${MISSING}`)));
+  return [finding('columns', 'invalidColumnValue', 'error', bad.map(({ f }) => lineLabel(f)),
+    `score, strand or phase values ISF cannot read: ${tally(bad.flatMap((b) => b.values))}`,
+    onlyMissing ? { transforms: [{ name: 'missingAsDot' }] } : null)];
 }
 
 const contains = (outer, inner) => outer.seqId === inner.seqId && outer.start <= inner.start && inner.end <= outer.end;

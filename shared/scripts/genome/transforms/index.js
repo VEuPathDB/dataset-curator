@@ -5,6 +5,7 @@ import { addMrnaToGeneCds } from './add-mrna-to-gene-cds.js';
 import { addTranslations } from './add-translations.js';
 import { collapseSplitGenes } from './collapse-split-genes.js';
 import { dropFeaturesOn, dropFeaturesOnProblems } from './drop-features-on.js';
+import { missingAsDot } from './missing-as-dot.js';
 import { parentOrphanRnas } from './parent-orphan-rnas.js';
 import { stripAttributes, stripAttributesProblems } from './strip-attributes.js';
 
@@ -15,6 +16,7 @@ const noArgs = (args) => (Object.keys(args).length ? ['takes no args'] : []);
  * a transform throws when only a hand edit of the input GFF can fix the genome.
  */
 export const TRANSFORMS = {
+  missingAsDot: { kind: 'columns', run: missingAsDot, argProblems: noArgs, handFixCodes: [] },
   dropFeaturesOn: { kind: 'structural', run: dropFeaturesOn, argProblems: dropFeaturesOnProblems, handFixCodes: [] },
   collapseSplitGenes: { kind: 'structural', run: collapseSplitGenes, argProblems: noArgs, handFixCodes: ['SPLIT_ACROSS'] },
   addMrnaToGeneCds: { kind: 'structural', run: addMrnaToGeneCds, argProblems: noArgs, handFixCodes: [] },
@@ -25,6 +27,7 @@ export const TRANSFORMS = {
 };
 export const CANONICAL_ORDER = Object.keys(TRANSFORMS);
 export const STRUCTURAL_TRANSFORMS = CANONICAL_ORDER.filter((name) => TRANSFORMS[name].kind === 'structural');
+export const COLUMN_TRANSFORMS = CANONICAL_ORDER.filter((name) => TRANSFORMS[name].kind === 'columns');
 
 export function transformProblems(steps) {
   const firstStrip = steps.findIndex((step) => step?.name === 'stripAttributes');

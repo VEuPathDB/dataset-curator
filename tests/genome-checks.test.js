@@ -260,3 +260,33 @@ test('formatFinding prints one line', () => {
   assert.equal(formatFinding({ severity: 'info', group: 'sequences', check: 'partitionCounts', count: 1, sample: [], message: 'x' }),
     'info sequences/partitionCounts (1): x');
 });
+
+const naLine = (type, score, phase) => ['c', 'NA', type, 1, 90, score, '+', phase, `ID=${type}1`].join('\t');
+
+test('NA in score or phase is an invalidColumnValue error whose fix is missingAsDot', () => {
+  const f = find(small(gffText(naLine('gene', 'NA', 'NA'), naLine('CDS', '0.99', '0'))), 'invalidColumnValue');
+  assert.equal(f.severity, 'error');
+  assert.equal(f.count, 1);
+  assert.match(f.message, /score NA 1, phase NA 1/);
+  assert.deepEqual(f.fix, { transforms: [{ name: 'missingAsDot' }] });
+});
+
+test('a value other than NA, or a CDS without a phase, needs a hand fix', () => {
+  const f = find(small(gffText(naLine('gene', 'high', '.'), naLine('CDS', '.', '.'), naLine('mRNA', 'NA', 'NA'))), 'invalidColumnValue');
+  assert.equal(f.count, 3);
+  assert.equal(f.fix, null);
+  assert.match(f.message, /score high 1/);
+  assert.match(f.message, /CDS phase \. 1/);
+});
+
+test('numbers and dots in score and phase are fine', () => {
+  const ok = gffText(naLine('gene', '-1.5e3', '.'), naLine('CDS', '.', '2'), naLine('mRNA', '.5', '.'));
+  assert.equal(find(small(ok), 'invalidColumnValue'), undefined);
+});
+
+test('NA in strand is an invalidColumnValue error too', () => {
+  const gap = ['c', '.', 'gap', 1, 90, '.', 'NA', '.', 'ID=gap1'].join('\t');
+  const f = find(small(gffText(gap)), 'invalidColumnValue');
+  assert.match(f.message, /strand NA 1/);
+  assert.deepEqual(f.fix, { transforms: [{ name: 'missingAsDot' }] });
+});

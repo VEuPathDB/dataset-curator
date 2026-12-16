@@ -155,3 +155,12 @@ test('survey on a fetch.json that predates the protein file warns to run fetch a
   }]);
   assert.equal(survey.suggestedRecipe.transforms.some((t) => t.name === 'addTranslations'), false);
 });
+
+test('survey suggests missingAsDot first when NA is the only bad score or phase, and its preview clears it', async () => {
+  const naGff = TINY_GFF.split('\n').map((l) => (l.startsWith(`${KZ}\tEMBL\tgene`) ? l.replace(/\t\.\t\+\t\.\t/, '\tNA\t+\tNA\t') : l)).join('\n');
+  const workDir = await fetchedWorkDir({ gff: naGff });
+  const survey = await runSurvey({ workDir, apiCommonData: fakeApiCommonData(), now: FIXED_NOW });
+  assert.equal(survey.findings.find((f) => f.stage === 'raw' && f.check === 'invalidColumnValue').count, 1);
+  assert.equal(survey.findings.some((f) => f.stage === 'suggested' && f.check === 'invalidColumnValue'), false);
+  assert.deepEqual(survey.suggestedRecipe.transforms.slice(0, 2), [{ name: 'missingAsDot' }, { name: 'collapseSplitGenes' }]);
+});

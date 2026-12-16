@@ -3,7 +3,7 @@ import { finding, idsTsvFinding, runChecks, sequenceNamesFinding } from '../chec
 import { DEFAULT_ID_POLICY, readIdsTsv } from '../ids.js';
 import { planPartitions, publicPartition } from '../partitions.js';
 import { planBuild } from '../plan-build.js';
-import { STRUCTURAL_TRANSFORMS } from '../transforms/index.js';
+import { COLUMN_TRANSFORMS, STRUCTURAL_TRANSFORMS } from '../transforms/index.js';
 import { readText, workPaths, writeJsonAtomic } from '../workdir.js';
 import { PROTEIN_UNKNOWN, verifyFetch } from './fetch.js';
 import { inputsOf, loadInputs, loadIsfMap, readPartitionsFile } from './inputs.js';
@@ -26,7 +26,7 @@ export async function runSurvey({ workDir, apiCommonData, now = () => new Date()
     ...(fetched.proteinUnknown ? [finding('proteins', 'proteinFileUnknown', 'warning', [], PROTEIN_UNKNOWN, null, 1)] : []),
     ...runChecks({ graph: inputs.graph, isfMap, fastaIds: new Set(inputs.fastaIds), plan, idsEntries: ids.entries })
   ];
-  const structural = STRUCTURAL_TRANSFORMS
+  const structural = [...COLUMN_TRANSFORMS, ...STRUCTURAL_TRANSFORMS]
     .filter((name) => raw.some((f) => f.fix?.transforms?.some((t) => t.name === name)))
     .map((name) => ({ name }));
   const translations = inputs.proteins ? [{ name: 'addTranslations' }] : [];

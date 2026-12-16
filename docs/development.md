@@ -555,8 +555,14 @@ the final transcripts, so it comes after every structural transform and before
 input ID as NCBI wrote it (the `old` column of `ids.default.tsv`) and apply in
 the ID pass, before the transforms; IDs a transform creates follow from them.
 
+`invalidColumnValue` flags a score, strand or phase BioPerl refuses (and a CDS
+with phase `.`); ISF dies on them. When every bad value is `NA`, a missing
+value some exporters write, survey suggests `missingAsDot` first, which
+rewrites `NA` to `.` in the source, score, strand and phase columns. Any other
+value needs a hand fix of the input GFF.
+
 `dropFeaturesOn` (`args.sequences`: names as the input GFF writes them, before
-the assembly report resolves them to accessions) runs first and removes every
+the assembly report resolves them to accessions) runs before the structural transforms and removes every
 feature and `##sequence-region` line on those sequences; their sequences still
 load from the FASTA. Partitions are planned from the FASTA plus the sequences
 the transformed GFF still uses, so a dropped sequence missing from the FASTA
