@@ -11,7 +11,7 @@
  *   --artifacts dir  writes each organism's loading artifacts under dir, laid out
  *                    like the class's delivery directory, and prints where they go
  */
-import { parseArgs } from 'node:util';
+import { parseArgs, isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { read as readManifest } from './lib/manifest.js';
 import { findRepoRoot } from './lib/config.js';
@@ -47,12 +47,14 @@ async function main() {
       process.stdout.write(renderDatasets(proposalDir, manifest, datasetType, classOf) + '\n');
       return;
     }
-    const deliveries = entryDeliveries(manifest, entries, { classOf, constants: constantsOf(proposalDir), datasetType }).map(({ organism, target, relative }) => {
-      const { files } = datasetType.renderArtifacts(proposalDir, organism);
+    // A split proposal's entries copy the first's source, so one source serves every delivery.
+    const { source } = entries[0];
+    if (entries.some((e) => !isDeepStrictEqual(e.source, source))) throw new Error(`${manifest.accession}'s dataset entries read from different sources, but its artifacts take one`);
+    const deliveries = entryDeliveries(manifest, entries, { classOf, constants: constantsOf(proposalDir), datasetType }).map(({ organism, target, relative, entry }) => {
+      const { files } = datasetType.renderArtifacts(proposalDir, organism, entry);
       return { target, files, localDir: writeArtifacts(resolve(values.artifacts), relative, files) };
     });
-    // Types with renderArtifacts are singleEntry, so entries[0] is the only source.
-    process.stdout.write(handoffNote({ deliveries, source: entries[0].source }) + '\n');
+    process.stdout.write(handoffNote({ deliveries, source }) + '\n');
     return;
   }
   if (values.name) {

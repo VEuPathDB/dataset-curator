@@ -28,7 +28,16 @@ const releasedFile = (m) => `${m.accession}_released_organism.json`;
 
 export const {
   derivedCuratedFiles, presenterNames, normalizeCurated, deriveArtifacts, checkCurated, assertCuratedAgree, renderArtifacts, corpusFiles, stagingProblems
-} = sraExperimentType({ type: 'dnaseq', datasetNameFor, baseNameOf: (proposalDir, m) => baseEntryOf(proposalDir, m).name });
+} = sraExperimentType({ type: 'dnaseq', datasetNameFor, baseNameOf: (proposalDir, m) => baseEntryOf(proposalDir, m).name, entrySamples });
+
+/** A split entry's sample ids from the record; null when the proposal is unsplit. */
+function entrySamples(proposalDir, entry) {
+  const split = readSplit(proposalDir);
+  if (!split) return null;
+  const ids = split.datasets[entry.name];
+  if (!ids) throw new Error(`curated/${SAMPLES_FILENAME} does not name ${entry.name}; re-run amend-proposal.js`);
+  return ids;
+}
 
 /** The proposal's one entry; for a split proposal, its first entry named as the unsplit base. */
 export function baseEntryOf(proposalDir, m) {
@@ -120,6 +129,8 @@ export function entryProblems(proposalDir, manifest, entry, classDef) {
 }
 
 export const corpus = { root: 'common/dnaSeq/sampleDetailsForEda', layout: 'per-organism' };
+/** One corpus per organism per proposal, under the unsplit dataset name, whose datasetIdOf is the corpus dataset_id. */
+export const corpusDatasetName = (proposalDir, organism) => datasetNameFor(organism, baseEntryOf(proposalDir, loadManifest(proposalDir)).name);
 
 /** Phase 1: what write-proposal prints for the curator once the records agree. depth: false leaves depth to the library validator. */
 export const curatedWarnings = (proposalDir, { depth = true } = {}) => (depth ? depthWarnings(proposalDir, 'dnaseq') : []);

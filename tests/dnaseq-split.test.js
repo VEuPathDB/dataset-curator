@@ -1,20 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
 import { amendProposal } from '../shared/scripts/lib/amend-ops.js';
+import { prepareDelivery } from '../shared/scripts/lib/delivery-ops.js';
+import { formatReportComment } from '../shared/scripts/lib/validation.js';
 import * as dnaseq from '../shared/scripts/dataset-types/dnaseq.js';
 import { SAMPLES_FILENAME, splitSamples, planSplit, readSplit, splitProblems } from '../shared/scripts/dataset-types/dnaseq/split.js';
 import { loadManifest, datasetsOf, entryTypeErrors, assertValidEntries } from '../shared/scripts/dataset-types/_common.js';
 import { DATASET_TYPE_META } from '../shared/scripts/dataset-types/meta.js';
-import { stageSraProposal, stageDnaseqWithSamples, convertToDatasetsJson, sraClassDef, initRepo } from './helpers.js';
+import { stageSraProposal, stageDnaseqWithSamples, convertToDatasetsJson, sraClassDef, initRepo, stubTicket, stubGh, validationRoot } from './helpers.js';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => `s${i + 1}`);
 const sizes = (chunks) => chunks.map((c) => c.length);
 const BASE = 'Doe_isolates_2025';
 const ACCESSION = 'PRJNA000010';
+const TICKET = { system: 'github', id: '43', url: 'https://r/issues/43' };
 const git = (repo, ...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf-8' });
 const classOf = () => sraClassDef('dnaseq');
 
@@ -268,4 +272,98 @@ test('entryTypeErrors: split entries in any order pass; a stale record or a bad 
 
   writeRecord(dir, { ...record, schemaVersion: 9 });
   assert.match(check()[0], /^dnaseq sample split: curated\/dataset-samples\.json must have schemaVersion 1/);
+});
+
+const sheetRows = (text) => text.trim().split('\n').slice(1);
+const sheetSamples = (text) => new Set(sheetRows(text).map((l) => l.split(',')[0]));
+const annotated = (text) => JSON.parse(text).samples.map((s) => s.sampleId);
+const entryNamed = (dir, name) => datasetsOf(dir, loadManifest(dir)).find((e) => e.name === name);
+
+test('renderArtifacts gives each split entry only its samples, a sample with two runs whole in one entry', (t) => {
+  const dir = stageSplit(t);
+  const record = readSplit(dir);
+  const curatedSheet = readFileSync(join(dir, 'curated', 'tfakST1', 'samplesheet.csv'), 'utf-8');
+  const [one, two] = [`${BASE}_1`, `${BASE}_2`].map((name) => dnaseq.renderArtifacts(dir, 'tfakST1', entryNamed(dir, name)).files);
+  for (const [files, name] of [[one, `${BASE}_1`], [two, `${BASE}_2`]]) {
+    assert.deepEqual(sheetSamples(files['samplesheet.csv']), new Set(record.datasets[name]));
+    assert.deepEqual(annotated(files['sampleAnnotations.json']), record.datasets[name]);
+    assert.equal(files['samplesheet.csv'].split('\n')[0], curatedSheet.split('\n')[0]);
+  }
+  assert.deepEqual([...sheetRows(one['samplesheet.csv']), ...sheetRows(two['samplesheet.csv'])].sort(), sheetRows(curatedSheet).sort());
+  assert.deepEqual(sheetRows(one['samplesheet.csv']).filter((l) => l.startsWith('isolate_A,')), ['isolate_A,SRR11,', 'isolate_A,SRR12,']);
+  assert.throws(() => dnaseq.renderArtifacts(dir, 'tfakST1', { ...entryNamed(dir, `${BASE}_1`), name: 'other' }), /other/);
+});
+
+test('renderArtifacts for an unsplit proposal is the curated files, as before', (t) => {
+  const dir = stageDnaseqWithSamples(t, 123);
+  convertToDatasetsJson(dir);
+  const { files } = dnaseq.renderArtifacts(dir, 'tfakST1', entryNamed(dir, BASE));
+  assert.deepEqual(files, {
+    'samplesheet.csv': readFileSync(join(dir, 'curated', 'tfakST1', 'samplesheet.csv'), 'utf-8'),
+    'sampleAnnotations.json': readFileSync(join(dir, 'curated', 'PRJNA000010_sample_annotations.json'), 'utf-8')
+  });
+  assert.deepEqual(dnaseq.renderArtifacts(dir, 'tfakST1'), { files });
+});
+
+test('corpusDatasetName is the unsplit dataset name, split or not', (t) => {
+  assert.equal(dnaseq.corpusDatasetName(stageSplit(t), 'tfakST1'), `tfakST1_${BASE}_dnaseqExperiment_RSRC`);
+  const unsplit = stageSraProposal(t, 'dnaseq');
+  assert.equal(dnaseq.corpusDatasetName(unsplit, 'tfakST1'), `tfakST1_${BASE}_dnaseqExperiment_RSRC`);
+});
+
+/** The split proposal merged on master with a ticket and a passing report, and a dnaseq validation root whose hosts are local dirs. */
+function deliverable(t) {
+  const { repo, root: repoRoot } = initRepo('dnaseq-delivery-');
+  const hosts = mkdtempSync(join(tmpdir(), 'hosts-'));
+  const { root } = validationRoot({});
+  t.after(() => [repoRoot, hosts, root].forEach((d) => rmSync(d, { recursive: true, force: true })));
+  git(repo, 'push', '-q', 'origin', 'HEAD:rebuild02');
+  const dir = join(repo, 'Proposals', ACCESSION);
+  cpSync(stageSplit(t), dir, { recursive: true });
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'));
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, ticket: TICKET }, null, 2) + '\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', `merge ${ACCESSION}`);
+  git(repo, 'push', '-q');
+  const g = createGit(repo, { exec: stubGh().exec });
+  g.fetch();
+  mkdirSync(join(hosts, 'manualDelivery', dnaseq.corpus.root), { recursive: true });
+  const typeDir = join(root, DATASET_TYPE_META.dnaseq.validationWorkspace);
+  mkdirSync(typeDir);
+  writeFileSync(join(typeDir, 'env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, build: [], staging: { host: 'local', root: join(hosts, 'dataStaging') }, manualDelivery: { host: 'local', root: join(hosts, 'manualDelivery') } }));
+  const report = { schemaVersion: 1, accession: ACCESSION, datasetType: 'dnaseq', proposalTree: g.objectId('origin/master', `Proposals/${ACCESSION}`), against: null, workspace: '/ws', tools: {}, findings: [], verdict: 'pass' };
+  const ticket = stubTicket({ status: 'verifying', existingComments: [formatReportComment(report)] });
+  return { dir, prepare: () => prepareDelivery({ git: g, ticket, workspace: root, against: 'origin/rebuild02', proposalId: ACCESSION, remoteOf: (host) => (host === 'local' ? { host: null } : { host }) }) };
+}
+
+test('prepareDelivery: each split entry its own samplesheet, one corpus for the proposal under the unsplit name', async (t) => {
+  const s = deliverable(t);
+  const record = readSplit(s.dir);
+  const { dir, record: delivered } = await s.prepare();
+  const paths = delivered.files.map((f) => f.path);
+  const corpusDirs = paths.filter((f) => f.startsWith(dnaseq.corpus.root)).map((f) => dirname(f));
+  assert.deepEqual([...new Set(corpusDirs)], [`${dnaseq.corpus.root}/2026-10/incoming/tfakST1_${BASE}_dnaseqExperiment_RSRC/tfakST1`]);
+  for (const name of Object.keys(record.datasets)) {
+    const [sheet] = paths.filter((f) => f.includes(`/${name}/`) && f.endsWith('final/samplesheet.csv'));
+    assert.ok(sheet, `${name} has a samplesheet`);
+    assert.deepEqual(sheetSamples(readFileSync(join(dir, sheet), 'utf-8')), new Set(record.datasets[name]));
+  }
+});
+
+test('render-proposal --artifacts previews each split entry with its own samples and one source', (t) => {
+  const { repo, root } = initRepo('dnaseq-artifacts-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(repo, 'Proposals', ACCESSION);
+  cpSync(stageSplit(t), dir, { recursive: true });
+  const record = readSplit(dir);
+  const out = join(root, 'preview');
+  const cli = new URL('../shared/scripts/render-proposal.js', import.meta.url).pathname;
+  const r = spawnSync('node', [cli, '--artifacts', out, dir], { encoding: 'utf-8' });
+  assert.equal(r.status, 0, r.stderr);
+  for (const name of Object.keys(record.datasets)) {
+    const [line] = r.stdout.split('\n').filter((l) => l.includes(`/${name}/`));
+    assert.ok(line, `${name} in\n${r.stdout}`);
+    assert.deepEqual(sheetSamples(readFileSync(join(line.split(' → ')[0], 'samplesheet.csv'), 'utf-8')), new Set(record.datasets[name]));
+  }
+  assert.equal(r.stdout.match(/^Reads: /gm).length, 1);
 });

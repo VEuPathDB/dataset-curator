@@ -204,6 +204,14 @@ test('dnaseq consistency: an unsplit proposal over 100 samples is one error aski
   assert.match(found[0], /split with amend-proposal\.js/);
 });
 
+test('dnaseq consistency without git (the load path): an unsplit proposal over 100 samples is the same one error', async (t) => {
+  const dir = stageDnaseqWithSamples(t, 123);
+  convertToDatasetsJson(dir);
+  const found = ofSeverity(await checkConsistency('dnaseq', dir, {}), 'error');
+  assert.equal(found.length, 1, found.join('\n'));
+  assert.match(found[0], /split with amend-proposal\.js/);
+});
+
 test('dnaseq consistency: the amended split has no errors; a sample moved in the record is one error naming it', async (t) => {
   const dir = stageDnaseqWithSamples(t, 123);
   convertToDatasetsJson(dir);
