@@ -1,6 +1,6 @@
 /**
  * Static facts about each dataset type, with no imports, so code that only needs a type's name,
- * validation workspace or library strategies need not load the type module and everything it reaches.
+ * validation workspace, library strategies or library checks need not load the type module and everything it reaches.
  * Each type module re-exports its own entries here as before.
  */
 
@@ -11,10 +11,25 @@ export const CHIPSEQ_STRATEGY_OF = {
 
 export const DATASET_TYPE_META = {
   'genome-assembly': { validationWorkspace: 'annotated-genome-validation', hasValidators: true, sandbox: true },
-  'bulk-rnaseq': { validationWorkspace: 'rnaseq-validation', hasValidators: true },
-  dnaseq: { validationWorkspace: 'dnaseq-validation', libraryStrategies: ['WGS'] },
+  'bulk-rnaseq': {
+    validationWorkspace: 'rnaseq-validation',
+    hasValidators: true,
+    library: { pipeline: 'bulk-rnaseq-nextflow', longReadHint: '; long reads belong in long-read-rnaseq-nextflow' }
+  },
+  dnaseq: {
+    validationWorkspace: 'dnaseq-validation',
+    hasValidators: true,
+    libraryStrategies: ['WGS'],
+    library: { pipeline: 'dnaseq-nextflow', minSampleBases: 100_000_000 },
+    maxSamplesPerDataset: 100
+  },
   /** Submitters often label input libraries WGS. */
-  chipseq: { validationWorkspace: 'chipseq-validation', libraryStrategies: [...new Set(Object.values(CHIPSEQ_STRATEGY_OF)), 'WGS'] },
+  chipseq: {
+    validationWorkspace: 'chipseq-validation',
+    hasValidators: true,
+    libraryStrategies: [...new Set(Object.values(CHIPSEQ_STRATEGY_OF)), 'WGS'],
+    library: { pipeline: 'bowtie-mapping-nextflow', minSampleBases: 50_000_000 }
+  },
   'functional-update': { validationWorkspace: 'functional-update-validation', hasValidators: true }
 };
 

@@ -461,7 +461,7 @@ async function renderAndCheck(git, manifest, proposalDir, presenterPath, repoPat
     const parts = await renderDatasetParts(m, dir, repoPath, { check: true, organismConstants, classOf, amended });
     const edits = datasetType.loadEdits?.(dir, { manifest: m, build, given }) ?? [];
     for (const e of datasetsOf(dir, m).filter((x) => !isAmendedEntry(amended, x))) {
-      const clash = namePatternClash(git, 'HEAD', datasetType, { className: e.datasetClass, name: e.name, organisms: organismsOf(m) });
+      const clash = namePatternClash(git, 'HEAD', datasetType, { className: e.datasetClass, name: e.name, organisms: organismsOf(m), pattern: datasetType.ownNamePattern?.(dir) });
       if (clash) throw new Error(`${clash}. Request a revision so the curator can ${nameAdvice(datasetType)}.`);
     }
     if (!edits.length) return { presenters, presenterFile, edits, ...parts };

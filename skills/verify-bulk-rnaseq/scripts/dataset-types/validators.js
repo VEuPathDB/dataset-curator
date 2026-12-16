@@ -6,7 +6,9 @@ import { loadLazy } from './lazy.js';
 const LOADERS = {
   'bulk-rnaseq': () => import('./bulk-rnaseq/validators/index.js'),
   'genome-assembly': () => import('./genome-assembly/validators/index.js'),
-  'functional-update': () => import('./functional-update/validators/index.js')
+  'functional-update': () => import('./functional-update/validators/index.js'),
+  dnaseq: () => import('./dnaseq/validators/index.js'),
+  chipseq: () => import('./chipseq/validators/index.js')
 };
 
 export { hasValidators } from './meta.js';

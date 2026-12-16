@@ -1,16 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readInputJson, onlyEntry } from '../../_common.js';
+import { DATASET_TYPE_META } from '../../meta.js';
+import { platformFindings, runList } from '../../../lib/library-checks.js';
 
 const NAME = 'libraryType';
 export const MIN_SPOTS = 1_000_000;
 export const MGI_WARNING = 'bulk-rnaseq-nextflow clips only Illumina adapters (Trimmomatic ILLUMINACLIP with All_adaptors-*.fa). MGI adapter read-through stays in the reads, lowering alignment rates and adding soft-clipped or mismatched bases near the 3\' end, worst with short inserts. Confirm the library\'s insert size, or add MGI adapters to the pipeline.';
 export const ION_TORRENT_WARNING = 'Single-end reads of variable length with homopolymer indel errors. The pipeline does not clip Ion Torrent adapters, and indels near splice sites can shift HISAT2 junction calls and lower unique-alignment rates. Expect noisier junctions and counts.';
-const PLATFORM_WARNINGS = { BGISEQ: MGI_WARNING, DNBSEQ: MGI_WARNING, ION_TORRENT: ION_TORRENT_WARNING };
-const LONG_READ = ['OXFORD_NANOPORE', 'PACBIO_SMRT'];
 
 const finding = (severity, message) => ({ validator: NAME, severity, message });
-const runList = (ids) => (ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${ids.length - 3} more` : ids.join(', '));
 
 /** Run ids grouped by the value they have for field, in first-seen order. */
 function byValue(runs, field) {
@@ -38,12 +37,10 @@ const sources = (runs) => {
   ];
 };
 
-const platforms = (runs) => [...byValue(runs, 'instrument_platform')].flatMap(([platform, ids]) => {
-  if (platform === 'ILLUMINA') return [];
-  if (PLATFORM_WARNINGS[platform]) return [finding('warning', `${platform} (${runList(ids)}): ${PLATFORM_WARNINGS[platform]}`)];
-  const hint = LONG_READ.includes(platform) ? '; long reads belong in long-read-rnaseq-nextflow' : '';
-  return [finding('error', `${platform} (${runList(ids)}) is not a short-read platform bulk-rnaseq-nextflow handles${hint}`)];
-});
+const platforms = (runs) => platformFindings(runs, {
+  ...DATASET_TYPE_META['bulk-rnaseq'].library,
+  warningText: { mgi: MGI_WARNING, ionTorrent: ION_TORRENT_WARNING }
+}).map(({ severity, message }) => finding(severity, message));
 
 /** Samplesheet sample -> its runs, across organisms; rows sharing a name are technical replicates. */
 function sampleRuns(proposalDir, manifest) {

@@ -176,6 +176,7 @@ function entriesOn(git, ref, proposalId, manifest) {
 /** How one dataset's multi-organism datasetNamePattern would match the other's datasets, or null. Each side is { name, organisms }. */
 function patternMatchWith(type, ours, theirs) {
   const datasets = ({ organisms, name }) => organisms.map((o) => type.datasetNameFor(o, name));
+  if (!type.namePatternFor) return null;
   if (ours.organisms.length > 1) {
     const pattern = type.namePatternFor(ours.name);
     const hit = datasets(theirs).find((d) => likeToRegExp(pattern).test(d));

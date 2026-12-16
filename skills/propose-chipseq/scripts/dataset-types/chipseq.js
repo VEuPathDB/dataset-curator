@@ -5,7 +5,7 @@ import {
 } from './_common.js';
 import { DATASET_TYPE_META, CHIPSEQ_STRATEGY_OF } from './meta.js';
 import { DEFAULT_SOURCE, bioprojectLinks, methodologyFrom } from './_sra-samples.js';
-import { sraExperimentType, annotationsFile, runsOf, usedRuns, organismOf } from './_sra-experiment.js';
+import { sraExperimentType, annotationsFile, runsOf, usedRuns, organismOf, depthWarnings } from './_sra-experiment.js';
 import { libraryProblems } from '../lib/library-checks.js';
 
 export const datasetClasses = ['chipSeqExperiment'];
@@ -135,7 +135,7 @@ export function deriveDataset(proposalDir, classDef, overrides = {}) {
     throw new Error(`dataset.props.experimentType must be one of ${EXPERIMENT_TYPES.join(', ')}; set it under "dataset": { "props": { ... } } in --overrides`);
   }
   const runs = runsOf(proposalDir, m);
-  const { errors } = libraryProblems(runs, { used: usedRuns(proposalDir, m), strategies: libraryStrategies });
+  const { errors } = libraryProblems(runs, { used: usedRuns(proposalDir, m), strategies: libraryStrategies, ...DATASET_TYPE_META.chipseq.library });
   if (errors.length) throw new Error(`Runs of ${m.accession} fail the library checks:\n  - ${errors.join('\n  - ')}`);
   const record = {
     schemaVersion: DATASET_SCHEMA_VERSION,
@@ -159,8 +159,11 @@ export function entryProblems(proposalDir, manifest, entry, classDef) {
   ];
 }
 
-/** Phase 1: what write-proposal prints for the curator once the records agree. */
-export function curatedWarnings(proposalDir) {
+/**
+ * Phase 1: what write-proposal prints for the curator once the records agree; verify reports them as warnings too.
+ * Only an input's run may be WGS. depth: false leaves depth to the library validator.
+ */
+export function curatedWarnings(proposalDir, { depth = true } = {}) {
   const m = loadManifest(proposalDir);
   const { samples = [] } = readCuratedJson(proposalDir, annotationsFile(m));
   const type = experimentTypeOf(proposalDir, m);
@@ -173,12 +176,14 @@ export function curatedWarnings(proposalDir) {
     for (const s of samples.filter((x) => x.role === 'chip' && !x.input)) warnings.push(`ChIP sample ${s.sampleId} has no input${peaks}`);
   }
   const expected = STRATEGY_OF[type];
+  const inputRuns = new Set(inputs.flatMap((s) => s.runs ?? []));
   const used = usedRuns(proposalDir, m);
   const off = new Map();
   for (const r of runsOf(proposalDir, m)) {
-    if (!used.has(r.run_accession) || r.library_strategy === expected || r.library_strategy === 'WGS') continue;
+    const ok = r.library_strategy === expected || (r.library_strategy === 'WGS' && inputRuns.has(r.run_accession));
+    if (!used.has(r.run_accession) || ok) continue;
     off.set(r.library_strategy, [...(off.get(r.library_strategy) ?? []), r.run_accession]);
   }
   for (const [strategy, ids] of off) warnings.push(`${ids.join(', ')}: library_strategy ${strategy || 'missing'}, but experimentType ${type} expects ${expected}`);
-  return warnings;
+  return depth ? [...warnings, ...depthWarnings(proposalDir, 'chipseq', m)] : warnings;
 }

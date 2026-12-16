@@ -100,10 +100,18 @@ test('amend-proposal.js refuses a malformed command line before touching anythin
   refused([], /Usage: node amend-proposal\.js/);
   refused(['--workspace', '/w'], /Usage: node amend-proposal\.js/);
   refused(['--workspace', '/w', 'A', 'B'], /Usage: node amend-proposal\.js/);
-  refused([ACCESSION], /--workspace is required/);
   refused(['--workspace', '/w', '--organism', 'isCore', ACCESSION], /--organism must be key=value, got "isCore"/);
   refused(['--workspace', '/w', '--organism', '=true', ACCESSION], /--organism must be key=value, got "=true"/);
   refused(['--workspace', '/w', '--organism', 'isCore=true', '--organism', 'isCore=false', ACCESSION], /--organism names isCore twice/);
+});
+
+test('amend-proposal.js without --workspace refuses a genome proposal, naming the flag, and writes nothing', () => {
+  const s = setup();
+  const script = fileURLToPath(new URL('../shared/scripts/amend-proposal.js', import.meta.url));
+  const r = spawnSync('node', [script, ACCESSION], { cwd: s.repo, encoding: 'utf-8' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /No validation workspace given; .* and pass --workspace <root>/);
+  assert.equal(curated(s.repo, 'organism.json').schemaVersion, 1);
 });
 
 test('amendProposal refuses another branch, a type without the hook, and a missing work area, writing nothing', async () => {
