@@ -5,6 +5,7 @@ import { join, basename, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as genome from '../shared/scripts/dataset-types/genome-assembly.js';
 import * as rnaseq from '../shared/scripts/dataset-types/bulk-rnaseq.js';
+import * as proteomics from '../shared/scripts/dataset-types/proteomics.js';
 import { readOverrides, validatePresenter, validateDataset, applyOverrides, DATASET_SCHEMA_VERSION, renderDatasets } from '../shared/scripts/dataset-types/_common.js';
 import { readDatasetClass, CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 import { extractPresenterName } from '../shared/scripts/lib/presenter-file.js';
@@ -425,6 +426,11 @@ test('rnaseq names its presenter and its profile set from its dataset entry', (t
 
 test('readOverrides fails clearly on malformed JSON', (t) => {
   assert.throws(() => readOverrides(overridesFile(t, '{ not json')), /o\.json is not valid JSON:/);
+});
+
+test('derive(MSV000101814) reproduces its committed presenter.json', () => {
+  const committed = readJson(join(proposal('MSV000101814'), 'curated', 'presenter.json'));
+  assert.deepEqual(proteomics.derivePresenter(proposal('MSV000101814'), { entries: committed.entries }), committed);
 });
 
 // --- render (Phase 2) --------------------------------------------------------

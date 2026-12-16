@@ -116,3 +116,112 @@ test('deriveEntries validates each entry against its class', (t) => {
   unknown[0].datasetClass = 'rnaSeq';
   assert.throws(() => proteomics.deriveEntries(dir, unknown, classDefs), /entries\[0\]\.datasetClass must be one of quantitativeMassSpecProfiles, massSpecPreprocessedNoOrfs/);
 });
+
+// --- presenters and dataset entries ------------------------------------------
+
+const PEPTIDES = `${PEPTIDE}/Stefely_Encystation_TMT_peptides`;
+const QUANT_INJECTOR = 'org.apidb.apicommon.model.datasetInjector.QuantitativeProteomicsNonRatio';
+const PEPTIDE_INJECTOR = 'org.apidb.apicommon.model.datasetInjector.ProteinExpressionMassSpec';
+const nameOf = (xml) => xml.match(/<datasetPresenter name="([^"]+)"/)[1];
+const prop = (xml, name) => xml.match(new RegExp(`<prop name="${name}">([^<]*)</prop>`))?.[1];
+
+function keepOnly(dir, keys) {
+  editDatasets(dir, (d) => d.splice(0, d.length, ...d.filter((e) => keys.includes(`${e.datasetClass}/${e.name}`))));
+  editSamples(dir, (e) => { for (const k of Object.keys(e)) if (!keys.includes(k)) delete e[k]; });
+  const p = readCurated(dir, 'presenter.json');
+  for (const k of Object.keys(p.entries)) if (!keys.includes(k)) delete p.entries[k];
+  writeCurated(dir, 'presenter.json', p);
+}
+
+test('datasetNameFor follows each class pattern, so one name in two classes gives two names', () => {
+  assert.equal(proteomics.datasetNameFor(QUANT, 'acasNeff2021', 'X'), 'acasNeff2021_quantitativeMassSpec_X_RSRC');
+  assert.equal(proteomics.datasetNameFor(PEPTIDE, 'acasNeff2021', 'X'), 'acasNeff2021_massSpec_X_RSRC');
+});
+
+test('the fixture renders one presenter per entry, in datasets.json order, with its class injector', () => {
+  const xmls = proteomics.renderPresenters(src, { build: '02' });
+  const names = [
+    'acasNeff2021_quantitativeMassSpec_Stefely_Encystation_TMT_RSRC',
+    'acasNeff2021_quantitativeMassSpec_Stefely_Encystation_LFQ_RSRC',
+    'acasNeff2021_massSpec_Stefely_Encystation_TMT_peptides_RSRC'
+  ];
+  assert.deepEqual(xmls.map(nameOf), names);
+  assert.deepEqual(proteomics.presenterNames(src), names);
+  for (const x of xmls) assert.match(x, /projectName="AmoebaDB"/);
+  assert.match(xmls[0], new RegExp(`className="${QUANT_INJECTOR}"`));
+  assert.match(xmls[2], new RegExp(`className="${PEPTIDE_INJECTOR}"`));
+  assert.equal(prop(xmls[0], 'isLogged'), '1');
+  assert.equal(prop(xmls[1], 'isLogged'), '0');
+  assert.equal(prop(xmls[2], 'hasPTMs'), 'false');
+  assert.equal(prop(xmls[2], 'isLogged'), undefined);
+  assert.match(xmls[1], /<shortDisplayName>Encystation LFQ<\/shortDisplayName>/);
+  assert.match(xmls[1], /<history buildNumber="02"\/>/);
+});
+
+test('a peptide-only and a quant-only proposal each render', (t) => {
+  const peptides = staged(t);
+  keepOnly(peptides, [PEPTIDES]);
+  assert.deepEqual(proteomics.renderPresenters(peptides, { build: '02' }).map(nameOf), ['acasNeff2021_massSpec_Stefely_Encystation_TMT_peptides_RSRC']);
+  const quant = staged(t);
+  keepOnly(quant, [TMT]);
+  assert.deepEqual(proteomics.renderPresenters(quant, { build: '02' }).map(nameOf), ['acasNeff2021_quantitativeMassSpec_Stefely_Encystation_TMT_RSRC']);
+});
+
+test('the same entry name in both classes gives distinct presenter names', (t) => {
+  const dir = staged(t);
+  keepOnly(dir, [TMT, PEPTIDES]);
+  editDatasets(dir, (d) => { d[1].name = 'Stefely_Encystation_TMT'; });
+  const rename = (o) => { o[`${PEPTIDE}/Stefely_Encystation_TMT`] = o[PEPTIDES]; delete o[PEPTIDES]; };
+  editSamples(dir, rename);
+  const p = readCurated(dir, 'presenter.json');
+  rename(p.entries);
+  writeCurated(dir, 'presenter.json', p);
+  const names = proteomics.renderPresenters(dir, { build: '02' }).map(nameOf);
+  assert.equal(new Set(names).size, 2);
+});
+
+test('each presenter names its entry\'s own organism and that organism\'s project', (t) => {
+  const dir = staged(t);
+  const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'));
+  m.organisms.push({ proposedOrganismAbbrev: 'tfakST1', source: 'loaded', project: 'ToxoDB' });
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(m));
+  editSamples(dir, (e) => { e[PEPTIDES].organism = 'tfakST1'; });
+  const xmls = proteomics.renderPresenters(dir, { build: '02' });
+  assert.equal(nameOf(xmls[2]), 'tfakST1_massSpec_Stefely_Encystation_TMT_peptides_RSRC');
+  assert.match(xmls[2], /projectName="ToxoDB"/);
+  assert.match(xmls[0], /projectName="AmoebaDB"/);
+});
+
+test('render refuses an entry without presenter text, or with a required field empty', (t) => {
+  const dir = staged(t);
+  const p = readCurated(dir, 'presenter.json');
+  delete p.entries[PEPTIDES];
+  p.entries[TMT].shortAttribution = '';
+  writeCurated(dir, 'presenter.json', p);
+  assert.throws(() => proteomics.renderPresenters(dir, { build: '02' }), /shortAttribution is required and is empty/);
+  p.entries[TMT].shortAttribution = 'Stefely et al.';
+  writeCurated(dir, 'presenter.json', p);
+  assert.throws(() => proteomics.renderPresenters(dir, { build: '02' }), new RegExp(`presenter.json has no entry ${PEPTIDES}`));
+  assert.throws(() => proteomics.renderPresenters(src, {}), /needs a build/);
+});
+
+test('derivePresenter keys one entry per dataset entry and refuses overrides for unknown entries', () => {
+  const p = proteomics.derivePresenter(src);
+  assert.deepEqual(Object.keys(p.entries), [TMT, `${QUANT}/Stefely_Encystation_LFQ`, PEPTIDES]);
+  assert.deepEqual(p.entries[TMT].injectorProps, {});
+  assert.throws(() => proteomics.derivePresenter(src, { entries: { [`${QUANT}/Nope`]: {} } }), /presenter override names .*Nope, which datasets.json does not hold/);
+  assert.throws(() => proteomics.derivePresenter(src, { shared: { displayName: 'x' } }), /presenter\.shared may not hold displayName/);
+});
+
+test('entryProblems: blank props, the peptide regex compiles, hasTimeSeries is true or false', () => {
+  const m = JSON.parse(readFileSync(join(src, 'manifest.json'), 'utf-8'));
+  const quant = (props) => proteomics.entryProblems(src, m, { datasetClass: QUANT, name: 'n', version: 'v', props }, classDefs[QUANT]);
+  const peptide = (props) => proteomics.entryProblems(src, m, { datasetClass: PEPTIDE, name: 'n', version: 'v', props }, classDefs[PEPTIDE]);
+  assert.deepEqual(quant({ hasTimeSeries: 'true' }), []);
+  assert.deepEqual(quant({ hasTimeSeries: 'false' }), []);
+  assert.deepEqual(quant({ hasTimeSeries: 'yes' }), ['props.hasTimeSeries must be true or false']);
+  assert.deepEqual(quant({ hasTimeSeries: '' }), ['props.hasTimeSeries is required by class quantitativeMassSpecProfiles']);
+  assert.deepEqual(peptide({ genomeVersion: 'g', fileNameRegex: '.*\\.tab$' }), []);
+  assert.match(peptide({ genomeVersion: 'g', fileNameRegex: '(' }).join(), /^props\.fileNameRegex is not a valid regular expression/);
+  assert.deepEqual(peptide({ genomeVersion: '', fileNameRegex: '.*' }), ['props.genomeVersion is required by class massSpecPreprocessedNoOrfs']);
+});

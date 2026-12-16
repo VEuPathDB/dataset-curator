@@ -6,3 +6,4 @@ export const datasetClasses = ['quantitativeMassSpecProfiles', 'massSpecPreproce
 export const { validationWorkspace } = DATASET_TYPE_META.proteomics;
 export const ownRecordFiles = [SAMPLES_FILENAME];
 export const requiredOrganismConstants = { genomeVersion: /^\S+$/ };
+export { datasetNameFor, presenterNames, derivePresenter, renderPresenters, entryProblems, requiredFields } from './proteomics/presenters.js';
