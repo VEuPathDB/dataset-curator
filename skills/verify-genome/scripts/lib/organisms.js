@@ -161,9 +161,14 @@ export function crossCheckOrganisms(m, { index, claims, rebuild, rule, reference
         errors.push(`${p} is not released: genome proposal ${genome.accession} proposes it, and this dataset type needs a released organism`);
         return o;
       }
-      if (rule?.referenceStrain && referenceOf?.(genome) !== 'true') {
-        errors.push(referenceStrainProblem(p, genome.organism.speciesNcbiTaxonId, index));
-        return o;
+      if (rule?.referenceStrain) {
+        const flag = referenceOf?.(genome);
+        if (flag !== 'true') {
+          errors.push(flag === undefined
+            ? `genome proposal ${genome.accession} has no curated organism record yet; cannot confirm ${p} is the reference strain`
+            : referenceStrainProblem(p, genome.organism.speciesNcbiTaxonId, index));
+          return o;
+        }
       }
       warnings.push(`${p} is not loaded: genome proposal ${genome.accession} proposes it, so it is not settled. This dataset loads in the same build as that genome or later.`);
       return { proposedOrganismAbbrev: p, source: { proposal: genome.accession }, project: genome.project };

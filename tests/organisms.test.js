@@ -410,6 +410,8 @@ test('the reference-strain rule reads a pending genome\'s isReferenceStrain', ()
   const passed = refCheck('tgonNEW', { claims, referenceOf: (c) => (c.accession === 'GCA_7.1' ? 'true' : undefined) });
   assert.deepEqual(passed.errors, []);
   assert.match(passed.warnings[0], /^tgonNEW is not loaded: genome proposal GCA_7.1 proposes it/);
+  const unknown = refCheck('tgonNEW', { claims, referenceOf: () => undefined });
+  assert.deepEqual(unknown.errors, ['genome proposal GCA_7.1 has no curated organism record yet; cannot confirm tgonNEW is the reference strain']);
 });
 
 test('a rule without referenceStrain does not check reference strains', () => {

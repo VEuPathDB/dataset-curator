@@ -23,7 +23,7 @@ import { readProjectOrganisms, organismDatasetProps, projectFileRelativePath } f
 export { PROPOSALS_DIR, proposalRelativePath, proposalBranch };
 
 /** A pending genome proposal's isReferenceStrain from its curated organism record, or undefined before it has one. */
-function pendingReferenceStrainFlag(git, ref, accession) {
+export function pendingReferenceStrainFlag(git, ref, accession) {
   try { return JSON.parse(git.showFile(ref, `${proposalRelativePath(accession)}/curated/organism.json`)).isReferenceStrain; }
   catch { return undefined; }
 }

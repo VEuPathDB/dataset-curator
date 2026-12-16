@@ -5,7 +5,7 @@ import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
-import { startProposal, writeProposal, publishProposal, artifactsToWrite } from '../shared/scripts/lib/proposal-ops.js';
+import { startProposal, writeProposal, publishProposal, artifactsToWrite, pendingReferenceStrainFlag } from '../shared/scripts/lib/proposal-ops.js';
 import { readOnRef } from '../shared/scripts/lib/manifest.js';
 import { requestRevision, markReady, startVerification } from '../shared/scripts/lib/verification-ops.js';
 import { sandboxDisposal } from '../shared/scripts/dataset-types/sandboxes.js';
@@ -3080,4 +3080,21 @@ test('an RNA-seq proposal keeps its staging across a re-write that omits it', as
   const staging = [{ path: 'reads/a.fq.gz' }];
   assert.deepEqual((await write({ staging })).manifest.staging, staging);
   assert.deepEqual((await write({})).manifest.staging, staging);
+});
+
+test('pendingReferenceStrainFlag reads isReferenceStrain from a pending genome\'s curated organism record on origin/master', () => {
+  const { repo } = setupRepo();
+  const plantRecord = (accession, isReferenceStrain) => {
+    mkdirSync(join(repo, 'Proposals', accession, 'curated'), { recursive: true });
+    writeFileSync(join(repo, 'Proposals', accession, 'curated', 'organism.json'), JSON.stringify({ isReferenceStrain }) + '\n');
+  };
+  plantRecord('GCA_000007.1', 'true');
+  plantRecord('GCA_000008.1', 'false');
+  plantProposalOnMaster(repo, { ...plantedManifest, accession: 'GCA_000007.1' });
+  plantProposalOnMaster(repo, { ...plantedManifest, accession: 'GCA_000009.1' });
+  execFileSync('git', ['-C', repo, 'fetch', '-q']);
+  const git = createGit(repo);
+  assert.equal(pendingReferenceStrainFlag(git, 'origin/master', 'GCA_000007.1'), 'true');
+  assert.equal(pendingReferenceStrainFlag(git, 'origin/master', 'GCA_000008.1'), 'false');
+  assert.equal(pendingReferenceStrainFlag(git, 'origin/master', 'GCA_000009.1'), undefined);
 });
