@@ -397,3 +397,14 @@ test('a GFF naming its sequences by the report\'s Sequence-Name builds as if it 
   assert.deepEqual(record.findings.filter((f) => f.check === 'sequenceNameResolved').map((f) => [f.severity, f.count, f.sample]),
     [['info', 2, [`chr1=${CM}`, `scaffold2=${KZ}`]]]);
 });
+
+test('dropFeaturesOn on a sequence missing from the FASTA leaves it out of the partitions', async () => {
+  const extra = [`##sequence-region ORPHAN1 1 500`, gffLine('ORPHAN1', 'gene', 10, 90, '+', 'ID=gene-ORPH;gene_biotype=protein_coding'),
+    gffLine('ORPHAN1', 'CDS', 10, 90, '+', 'ID=cds-ORPH;Parent=gene-ORPH;protein_id=ORPH.1')].join('\n');
+  const { workDir, apiCommonData } = await surveyedWorkDir({ gff: TINY_GFF.replace('###\n', `${extra}\n###\n`) });
+  writeRecipe(workDir, { ...TINY_RECIPE, transforms: [{ name: 'dropFeaturesOn', args: { sequences: ['ORPHAN1'] } }, ...TINY_RECIPE.transforms] });
+  const record = await runBuild({ workDir, apiCommonData, now: FIXED_NOW });
+  assert.deepEqual(record.transforms[0], { name: 'dropFeaturesOn', args: { sequences: ['ORPHAN1'] }, changes: 2, sample: ['ORPH', 'ORPH.1'] });
+  assert.equal(read(workDir, 'build/normalized.gff3'), TINY_NORMALIZED);
+  assert.deepEqual(record.partitions.map((p) => p.sequenceCount), [1, 1]);
+});

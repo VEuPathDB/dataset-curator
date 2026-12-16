@@ -75,20 +75,35 @@ function structuralDrops(stages, from, to, metricsOf, explainOf) {
   for (const partition of Object.keys(stages[from])) {
     const after = stages[to][partition] ? metricsOf(stages[to][partition].counts) : {};
     for (const d of lowered(metricsOf(stages[from][partition].counts), after)) {
-      const { cause, bound } = explainOf(d.metric);
+      const { cause, bound } = explainOf(d, partition);
       entries.push({ drop: { partition, ...d, from, to, cause }, flagged: true, explained: bound });
     }
   }
   return entries;
 }
 
-/** Only the part of a drop down to the provider count after the recipe's strips is explained by them. */
-function functionalDrops(stages, transforms, afterStrips, namedOf) {
+const DROP_CAUSE = (count) => `on sequences dropped by recipe (dropFeaturesOn) to ${count}`;
+
+/** The part of a drop down to the provider's own count once the recipe's dropFeaturesOn steps are applied. */
+function dropBound({ metric, before }, partition, afterDrops) {
+  if (!afterDrops) return { cause: null, bound: 0 };
+  const left = afterDrops[partition] ? deliveredMetrics(afterDrops[partition])[metric] ?? 0 : 0;
+  return left < before ? { cause: DROP_CAUSE(left), bound: before - left } : { cause: null, bound: 0 };
+}
+
+/** Only the part of a drop down to the provider count after the recipe's drops, then its strips, is explained by them. */
+function functionalDrops(stages, transforms, afterDrops, afterStrips, namedOf) {
   return lowered(functionalTotals(stages.provider), functionalTotals(stages.delivered)).map(({ metric, before, after }) => {
-    const expected = Math.min(before, afterStrips?.[metric]?.ids ?? before);
+    const droppedTo = Math.min(before, afterDrops?.[metric]?.ids ?? before);
+    const expected = Math.min(droppedTo, afterStrips?.[metric]?.ids ?? droppedTo);
     const explained = before - Math.max(expected, after);
     const unaligned = UNALIGNED_CLASSES.has(metric) && after > 0;
-    const causes = [explained > 0 && stripCause(metric, transforms, expected), namedOf(metric), unaligned && 'ids not comparable between stages'].filter(Boolean);
+    const causes = [
+      droppedTo < before && DROP_CAUSE(droppedTo),
+      expected < droppedTo && after < droppedTo && stripCause(metric, transforms, expected),
+      namedOf(metric),
+      unaligned && 'ids not comparable between stages'
+    ].filter(Boolean);
     return { drop: { partition: null, metric, from: 'provider', to: 'delivered', before, after, cause: causes.join('; ') || null }, flagged: !unaligned, explained };
   });
 }
@@ -105,17 +120,23 @@ function dropFinding({ partition, metric, from, to, before, after, cause }, expl
 /**
  * Counts that fall from one stage to the next; structure per partition, functional ids genome-wide.
  * `transformResults` is build's record of each transform's changes, which bounds what it can explain.
+ * `afterDrops` is the provider stage re-counted after the recipe's dropFeaturesOn steps: structure per partition,
+ * plus `functional` genome-wide; it explains drops only down to those counts.
  */
-export function compareStages({ stages, recipe, afterStrips = null, transformResults = null }) {
+export function compareStages({ stages, recipe, afterStrips = null, afterDrops = null, transformResults = null }) {
   const transforms = recipe?.transforms ?? [];
   const inRecipe = (names) => names.filter((name) => transforms.some((t) => t.name === name));
-  const structural = (metric) => transformCause(inRecipe(Object.keys(LOWERS).filter((name) => LOWERS[name](metric))), transformResults);
+  const structural = (d, partition) => {
+    const byTransforms = transformCause(inRecipe(Object.keys(LOWERS).filter((name) => LOWERS[name](d.metric))), transformResults);
+    const byDrops = dropBound(d, partition, afterDrops?.structure);
+    return { cause: [byDrops.cause, byTransforms.cause].filter(Boolean).join('; ') || null, bound: byDrops.bound + byTransforms.bound };
+  };
   const named = (metric) => transformCause(inRecipe(Object.keys(NAMED_ON_FUNCTIONAL).filter((name) => NAMED_ON_FUNCTIONAL[name].has(metric))), transformResults).cause;
   const unexplained = () => ({ cause: null, bound: 0 });
 
   const entries = [
     ...structuralDrops(stages, 'provider', 'delivered', deliveredMetrics, structural),
-    ...functionalDrops(stages, transforms, afterStrips, named),
+    ...functionalDrops(stages, transforms, afterDrops?.functional ?? null, afterStrips, named),
     ...(stages.trial ? structuralDrops(stages, 'delivered', 'trial', loadedMetrics, unexplained) : [])
   ];
   return {

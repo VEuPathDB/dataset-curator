@@ -4,6 +4,7 @@ import { addExonPerCds } from './add-exon-per-cds.js';
 import { addMrnaToGeneCds } from './add-mrna-to-gene-cds.js';
 import { addTranslations } from './add-translations.js';
 import { collapseSplitGenes } from './collapse-split-genes.js';
+import { dropFeaturesOn, dropFeaturesOnProblems } from './drop-features-on.js';
 import { parentOrphanRnas } from './parent-orphan-rnas.js';
 import { stripAttributes, stripAttributesProblems } from './strip-attributes.js';
 
@@ -14,6 +15,7 @@ const noArgs = (args) => (Object.keys(args).length ? ['takes no args'] : []);
  * a transform throws when only a hand edit of the input GFF can fix the genome.
  */
 export const TRANSFORMS = {
+  dropFeaturesOn: { kind: 'structural', run: dropFeaturesOn, argProblems: dropFeaturesOnProblems, handFixCodes: [] },
   collapseSplitGenes: { kind: 'structural', run: collapseSplitGenes, argProblems: noArgs, handFixCodes: ['SPLIT_ACROSS'] },
   addMrnaToGeneCds: { kind: 'structural', run: addMrnaToGeneCds, argProblems: noArgs, handFixCodes: [] },
   parentOrphanRnas: { kind: 'structural', run: parentOrphanRnas, argProblems: noArgs, handFixCodes: ['ORPHAN_OPPOSITE_STRANDS'] },

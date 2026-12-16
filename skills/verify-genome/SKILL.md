@@ -160,6 +160,13 @@ again. When a protein file was fetched but `recipe.json` has no
 `addTranslations`, build warns that ISF will compute the translations; tell
 the user, who decides whether to add it.
 
+When a provider GFF annotates sequences that do not match the assembly (a
+different contig numbering, contigs missing from the FASTA), and the curator
+agrees to load those sequences unannotated, add
+`{ "name": "dropFeaturesOn", "args": { "sequences": [...] } }` first in
+`recipe.json`, listing them as the GFF names them. Never add it on your own:
+it removes annotation. The genome report shows what it removed as info drops.
+
 **ID prompt 1.** Ask the user: do any sequence, gene, transcript or protein IDs
 need changing before the trial? `ids.default.tsv` appears after the first build
 and shows the default IDs, so the first build is how the user sees them. A

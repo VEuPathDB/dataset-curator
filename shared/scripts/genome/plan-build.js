@@ -1,6 +1,8 @@
 import { collisionFinding, collisionFromError, finding, idsTsvFinding, runChecks, sequenceNamesFinding } from './checks.js';
+import { seqIdsOf } from './gff.js';
 import { applyIdPolicy } from './ids.js';
 import { planPartitions } from './partitions.js';
+import { inputSequenceNames } from './transforms/drop-features-on.js';
 import { runTransforms } from './transforms/index.js';
 
 const failed = (policy, kind, found) => ({ policy, failure: { kind, finding: found } });
@@ -15,14 +17,17 @@ export function planBuild({ inputs, idPolicy, idsEntries = [], overrides = [], t
   if (policy.collisions.length) return failed(policy, 'policyCollision', collisionFinding(policy.collisions, idsEntries));
   let run;
   try {
-    run = runTransforms(policy.graph, transforms, { proteins, inputIdOf: policy.inputIdOf });
+    const inputSequenceNameOf = inputSequenceNames({ sequenceNames: inputs.sequenceNames, inputSequenceIdOf: policy.inputSequenceIdOf });
+    run = runTransforms(policy.graph, transforms, { proteins, inputIdOf: policy.inputIdOf, inputSequenceNameOf });
   } catch (e) {
     if (e.code === 'ID_COLLISION') return failed(policy, 'transformCollision', collisionFromError(e, policy, idsEntries));
     if (e.handFix) return failed(policy, 'handFix', finding('structure', 'previewFailed', 'error', [], e.message, null, 1));
     throw e;
   }
   const renames = policy.sequenceRenames;
-  const plan = planPartitions({ sequenceIds: inputs.sequenceIds, report: inputs.report, overrides, renames });
+  const stillUsed = seqIdsOf(run.graph).map((id) => policy.inputSequenceIdOf.get(id) ?? id);
+  const sequenceIds = [...new Set([...inputs.fastaIds, ...stillUsed])];
+  const plan = planPartitions({ sequenceIds, report: inputs.report, overrides, renames });
   const fastaIds = new Set(inputs.fastaIds.map((id) => renames.get(id) ?? id));
   const findings = [...(inputs.sequenceNames?.length ? [sequenceNamesFinding(inputs.sequenceNames)] : []), ...runChecks({
     graph: run.graph, isfMap, fastaIds, plan, synthesized: run.created,

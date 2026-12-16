@@ -1043,6 +1043,9 @@
     "scripts/genome/transforms/parent-orphan-rnas.js": [
       "verify-genome"
     ],
+    "scripts/genome/transforms/drop-features-on.js": [
+      "verify-genome"
+    ],
     "scripts/genome/transforms/strip-attributes.js": [
       "verify-genome"
     ],
