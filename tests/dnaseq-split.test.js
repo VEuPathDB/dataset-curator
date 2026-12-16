@@ -153,12 +153,12 @@ test('stageDnaseqWithSamples refuses fewer samples than its fixture holds', (t) 
 });
 
 /** A dnaseq proposal of n samples merged on master and checked out on its proposal branch. */
-function amendable(t, n) {
+function amendable(t, n, { oldShape = false } = {}) {
   const { repo, root } = initRepo('dnaseq-amend-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dir = join(repo, 'Proposals', ACCESSION);
   const staged = stageDnaseqWithSamples(t, n);
-  convertToDatasetsJson(staged);
+  if (!oldShape) convertToDatasetsJson(staged);
   cpSync(staged, dir, { recursive: true });
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', `merge ${ACCESSION}`);
@@ -188,6 +188,7 @@ test('amendProposal splits a 123-sample dnaseq proposal by the rule, needing no 
 test('a split proposal that drops to 100 samples re-amends to its one base entry and loses the record', async (t) => {
   const s = amendable(t, 123);
   await s.amend();
+  git(s.repo, 'commit', '-q', '-m', 'amend');
   const path = join(s.dir, 'curated', 'PRJNA000010_sample_annotations.json');
   const a = JSON.parse(readFileSync(path, 'utf-8'));
   writeFileSync(path, JSON.stringify({ ...a, samples: a.samples.slice(0, 100) }, null, 2));
@@ -195,6 +196,7 @@ test('a split proposal that drops to 100 samples re-amends to its one base entry
   assert.deepEqual(entryNames(s.dir), [BASE]);
   assert.deepEqual(result.entries.map((e) => e.name), [BASE]);
   assert.equal(existsSync(join(s.dir, 'curated', SAMPLES_FILENAME)), false);
+  assert.match(git(s.repo, 'status', '--porcelain'), new RegExp(`^D  Proposals/${ACCESSION}/curated/${SAMPLES_FILENAME}$`, 'm'));
 });
 
 test('an unsplit proposal of 100 samples amends to itself', async (t) => {
@@ -221,4 +223,31 @@ test('amendProposal refuses split entries that disagree rather than pick one', a
   record.datasets[1].version = '2099-01-01';
   writeFileSync(path, JSON.stringify(record, null, 2) + '\n');
   await assert.rejects(s.amend(), new RegExp(`${BASE}_2 differs from ${BASE}_1 in version`));
+});
+
+/** The legacy shape: manifest datasetClass, name and version, and curated/dataset.json. */
+const assertMigrated = (s, names) => {
+  assert.deepEqual(entryNames(s.dir), names);
+  assert.equal(existsSync(join(s.dir, 'curated', 'dataset.json')), false);
+  const m = loadManifest(s.dir);
+  for (const k of ['datasetClass', 'name', 'version']) assert.equal(k in m, false, k);
+  assert.equal(assertValidEntries(s.dir, m, dnaseq, { classOf }).length, names.length);
+};
+
+test('an old-shape 123-sample proposal amends to datasets.json split by the rule, dropping dataset.json and the manifest identity', async (t) => {
+  const s = amendable(t, 123, { oldShape: true });
+  assert.equal(existsSync(join(s.dir, 'curated', 'dataset.json')), true);
+  const result = await s.amend();
+  assertMigrated(s, [`${BASE}_1`, `${BASE}_2`]);
+  assert.match(result.diff, /manifest\.json/);
+  const status = git(s.repo, 'status', '--porcelain');
+  assert.match(status, new RegExp(`^D  Proposals/${ACCESSION}/curated/dataset\\.json$`, 'm'));
+  assert.match(status, new RegExp(`^M  Proposals/${ACCESSION}/manifest\\.json$`, 'm'));
+});
+
+test('an old-shape proposal of 100 samples amends to datasets.json with its one entry', async (t) => {
+  const s = amendable(t, 100, { oldShape: true });
+  await s.amend();
+  assertMigrated(s, [BASE]);
+  assert.equal(existsSync(join(s.dir, 'curated', SAMPLES_FILENAME)), false);
 });

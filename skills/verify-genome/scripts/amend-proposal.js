@@ -7,16 +7,17 @@
  * numbered entries and curated/dataset-samples.json. Prints each derived value
  * with its source, then the diff against master. Publish with publish-proposal.js.
  *
- * Usage: node amend-proposal.js --workspace <root> [--organism key=value ...] <proposal>
+ * --workspace is required for types amended from a work area (genome).
+ *
+ * Usage: node amend-proposal.js [--workspace <root>] [--organism key=value ...] <proposal>
  */
 import { parseArgs } from 'node:util';
 import { openWorkspace } from './lib/config.js';
 import { createGit } from './lib/git-ops.js';
 import { amendProposal } from './lib/amend-ops.js';
 import { entryLabel } from './dataset-types/_common.js';
-import { ASK } from './lib/validation-env.js';
 
-const USAGE = 'Usage: node amend-proposal.js --workspace <root> [--organism key=value ...] <proposal>';
+const USAGE = 'Usage: node amend-proposal.js [--workspace <root>] [--organism key=value ...] <proposal>';
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -24,7 +25,6 @@ async function main() {
   });
   const [proposalId] = positionals;
   if (!proposalId || positionals.length !== 1) { console.error(USAGE); process.exit(1); }
-  if (!values.workspace) { console.error(`--workspace is required: ${ASK}.\n${USAGE}`); process.exit(1); }
   const given = {};
   for (const pair of values.organism) {
     const at = pair.indexOf('=');

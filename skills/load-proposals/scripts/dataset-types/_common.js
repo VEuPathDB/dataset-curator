@@ -307,7 +307,7 @@ export function assertValidDataset(d, classDef, opts, where = DATASET_FILENAME) 
 
 export const DATASETS_FILENAME = 'datasets.json';
 export const DATASETS_SCHEMA_VERSION = 2;
-const LEGACY_IDENTITY = ['datasetClass', 'name', 'version'];
+export const LEGACY_IDENTITY = ['datasetClass', 'name', 'version'];
 const ENTRY_KEYS = ['datasetClass', 'name', 'version', 'props', 'source'];
 const CLASS_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 const LITERAL_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
