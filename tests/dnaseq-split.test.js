@@ -251,3 +251,21 @@ test('an old-shape proposal of 100 samples amends to datasets.json with its one 
   assertMigrated(s, [BASE]);
   assert.equal(existsSync(join(s.dir, 'curated', SAMPLES_FILENAME)), false);
 });
+
+test('entryTypeErrors: split entries in any order pass; a stale record or a bad one reads as a split problem', (t) => {
+  const dir = stageSplit(t);
+  const manifest = loadManifest(dir);
+  const check = () => entryTypeErrors(datasetsOf(dir, manifest), { manifest, datasetType: dnaseq, classOf, proposalDir: dir });
+  writeEntries(dir, [`${BASE}_2`, `${BASE}_1`]);
+  assert.deepEqual(check(), []);
+
+  const record = readSplit(dir);
+  const kept = curatedIds(dir).slice(0, 100);
+  const annotations = join(dir, 'curated', 'PRJNA000010_sample_annotations.json');
+  const a = JSON.parse(readFileSync(annotations, 'utf-8'));
+  writeFileSync(annotations, JSON.stringify({ ...a, samples: a.samples.filter((s) => kept.includes(s.sampleId)) }, null, 2));
+  assert.deepEqual(check(), [`dnaseq entries ${BASE}_2, ${BASE}_1 do not match the sample split; re-run amend-proposal.js, which writes ${BASE}`]);
+
+  writeRecord(dir, { ...record, schemaVersion: 9 });
+  assert.match(check()[0], /^dnaseq sample split: curated\/dataset-samples\.json must have schemaVersion 1/);
+});

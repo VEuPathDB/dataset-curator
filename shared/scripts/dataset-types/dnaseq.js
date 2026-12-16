@@ -11,6 +11,8 @@ import { sraExperimentType, runsOf, usedRuns, organismOf, depthWarnings } from '
 import { libraryProblems } from '../lib/library-checks.js';
 import { readSplit, splitEntryNames, splitAmendment, SAMPLES_FILENAME } from './dnaseq/split.js';
 
+export { splitProblems } from './dnaseq/split.js';
+
 export const datasetClasses = ['dnaseqExperiment'];
 export const { validationWorkspace, libraryStrategies } = DATASET_TYPE_META.dnaseq;
 export const singleEntry = true;

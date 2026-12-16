@@ -542,14 +542,13 @@ export function entryTypeErrors(entries, { manifest, datasetType, classOf, const
   const errors = [];
   let expected;
   if (proposalDir !== undefined && datasetType.expectedEntryNames) {
-    try { expected = datasetType.expectedEntryNames(proposalDir, manifest, { read }); } catch (err) { errors.push(err.message); }
+    try { expected = datasetType.expectedEntryNames(proposalDir, manifest, { read }); } catch (err) { errors.push(`${manifest.datasetType} sample split: ${err.message}`); }
   }
   const names = entries.map((e) => e.name);
-  if (expected?.length > 1 || (expected?.length === 1 && entries.length === 1)) {
-    if (names.join() !== expected.join()) {
-      errors.push(`${manifest.datasetType} entries ${names.join(', ') || 'none'} do not follow the sample split; amend-proposal.js writes ${expected.join(', ')}`);
-    }
-  } else if (datasetType.singleEntry && entries.length !== 1) {
+  const sameNames = (a, b) => [...a].sort().join() === [...b].sort().join();
+  if (expected && !sameNames(names, expected) && (expected.length > 1 || !names.includes(expected[0]))) {
+    errors.push(`${manifest.datasetType} entries ${names.join(', ') || 'none'} do not match the sample split; re-run amend-proposal.js, which writes ${expected.join(', ')}`);
+  } else if (datasetType.singleEntry && entries.length !== 1 && !(expected?.length > 1)) {
     errors.push(oneEntryMessage(manifest, entries.length));
   }
   const namedBy = new Map();

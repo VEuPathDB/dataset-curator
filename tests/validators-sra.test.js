@@ -7,7 +7,7 @@ import { sraConsistencyValidator } from '../shared/scripts/dataset-types/_valida
 import * as dnaseq from '../shared/scripts/dataset-types/dnaseq.js';
 import { loadManifest } from '../shared/scripts/dataset-types/_common.js';
 import { validatorsFor, hasValidators } from '../shared/scripts/dataset-types/validators.js';
-import { stageSraProposal, convertToDatasetsJson, fixtures } from './helpers.js';
+import { stageSraProposal, stageDnaseqWithSamples, convertToDatasetsJson, fixtures } from './helpers.js';
 
 const sraPath = (dir) => join(dir, 'inputs', `${loadManifest(dir).accession}_sra_metadata.json`);
 const editSra = (dir, edit) => {
@@ -188,4 +188,32 @@ test('sra library: extra findings are stamped with the library validator name', 
   const extra = (runs) => [{ severity: 'warning', message: `${runs.length} runs` }];
   const findings = await runCheck('chipseq', stageSraProposal(t, 'chipseq'), { extra });
   assert.deepEqual(findings.at(-1), { validator: 'library', severity: 'warning', message: '5 runs' });
+});
+
+const amendInPlace = (dir) => {
+  const { entries, files } = dnaseq.preprocessedAmendment({ proposalDir: dir, manifest: loadManifest(dir) });
+  writeFileSync(join(dir, 'curated', 'datasets.json'), JSON.stringify({ schemaVersion: 2, datasets: entries }, null, 2) + '\n');
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, 'curated', name), text);
+};
+
+test('dnaseq consistency: an unsplit proposal over 100 samples is one error asking for the split', async (t) => {
+  const dir = stageDnaseqWithSamples(t, 123);
+  convertToDatasetsJson(dir);
+  const found = ofSeverity(await checkConsistency('dnaseq', dir), 'error');
+  assert.equal(found.length, 1, found.join('\n'));
+  assert.match(found[0], /split with amend-proposal\.js/);
+});
+
+test('dnaseq consistency: the amended split has no errors; a sample moved in the record is one error naming it', async (t) => {
+  const dir = stageDnaseqWithSamples(t, 123);
+  convertToDatasetsJson(dir);
+  amendInPlace(dir);
+  assert.deepEqual(ofSeverity(await checkConsistency('dnaseq', dir), 'error'), []);
+  editJson(join(dir, 'curated', 'dataset-samples.json'), (r) => {
+    const [first, second] = Object.values(r.datasets);
+    second.unshift(first.pop());
+  });
+  const found = ofSeverity(await checkConsistency('dnaseq', dir), 'error');
+  assert.equal(found.length, 1, found.join('\n'));
+  assert.match(found[0], /isolate_X62 is in Doe_isolates_2025_2, not Doe_isolates_2025_1/);
 });
