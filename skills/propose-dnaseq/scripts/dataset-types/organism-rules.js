@@ -10,5 +10,7 @@ export const ORGANISM_RULES = {
   dnaseq: { new: false, max: 1, pending: 'refuse' },
   chipseq: { new: false, max: 1 },
   // Updates amend an organism already on the site; a genome still in the queue has nothing to update.
-  'functional-update': { new: false, max: 1, pending: 'refuse' }
+  'functional-update': { new: false, max: 1, pending: 'refuse' },
+  // Proteomics aligns to the species' reference strain.
+  proteomics: { new: false, referenceStrain: true }
 };

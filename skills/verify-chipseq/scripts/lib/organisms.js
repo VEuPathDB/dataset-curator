@@ -1,4 +1,5 @@
 import { ABBREV_SHAPE, SHAPE_RULE, PROPOSALS_DIR, MANIFEST_FILENAME, proposalRelativePath } from './manifest.js';
+import { readProjectOrganisms, projectFileRelativePath } from './project-organisms.js';
 
 export { ABBREV_SHAPE, SHAPE_RULE } from './manifest.js';
 
@@ -18,21 +19,32 @@ const ORGANISM_FILE = /^Datasets\/lib\/xml\/datasets\/([^/]+)\/([^/]+)\.xml$/;
 const CONSTANT = /<constant\s+name="(ncbiTaxonId|strainAbbrev)"\s+value="([^"]*)"/;
 
 /**
- * Every organism file on ref as { abbrev, project, ncbiTaxonId, strainAbbrev }; a constant the file lacks is undefined.
+ * Every organism file on ref as { abbrev, project, ncbiTaxonId, strainAbbrev, speciesNcbiTaxonId, isReferenceStrain }; a value
+ * the files lack is undefined (isReferenceStrain false). The last two come from the project file's organism dataset.
  * strainAbbrev is read through strainAbbrevOf, so a legacy dotted strain compares like a new one.
  */
 export function readOrganismIndex(git, ref) {
   const byPath = new Map();
   for (const path of git.listTree(ref, DATASETS_DIR)) {
     const [, project, abbrev] = ORGANISM_FILE.exec(path) ?? [];
-    if (abbrev) byPath.set(path, { abbrev, project, ncbiTaxonId: undefined, strainAbbrev: undefined });
+    if (abbrev) byPath.set(path, { abbrev, project, ncbiTaxonId: undefined, strainAbbrev: undefined, speciesNcbiTaxonId: undefined, isReferenceStrain: false });
   }
   for (const { path, text } of git.grepOnRef(ref, '<constant +name="(ncbiTaxonId|strainAbbrev)"', DATASETS_DIR)) {
     const [, name, value] = CONSTANT.exec(text) ?? [];
     const entry = byPath.get(path);
     if (entry && name) entry[name] = name === 'strainAbbrev' ? strainAbbrevOf(value) : value;
   }
-  return [...byPath.values()];
+  const entries = [...byPath.values()];
+  for (const project of new Set(entries.map((e) => e.project))) {
+    const path = projectFileRelativePath(project);
+    if (!git.fileExistsOnRef(ref, path)) continue;
+    const props = new Map(readProjectOrganisms(git.showFile(ref, path)).map((o) => [o.organismAbbrev, o]));
+    for (const entry of entries.filter((e) => e.project === project && props.has(e.abbrev))) {
+      const { speciesNcbiTaxonId, isReferenceStrain } = props.get(entry.abbrev);
+      Object.assign(entry, { speciesNcbiTaxonId, isReferenceStrain });
+    }
+  }
+  return entries;
 }
 
 const newOrganismIn = (m) => (Array.isArray(m?.organisms) ? m.organisms.find((o) => o?.source === 'new') : undefined) ?? null;
@@ -70,6 +82,11 @@ export function genomeOrganismOf(git, ref, accession) {
 
 const claimedAbbrev = (c) => c.organism.organismAbbrev ?? c.organism.proposedOrganismAbbrev;
 
+const referenceStrainProblem = (abbrev, speciesNcbiTaxonId, index) => {
+  const reference = speciesNcbiTaxonId && index.find((e) => e.isReferenceStrain && e.speciesNcbiTaxonId === speciesNcbiTaxonId);
+  return `${abbrev} is not the reference strain of its species; proteomics aligns to the reference strain (${reference?.abbrev ?? 'none found'})`;
+};
+
 /**
  * Why abbrev cannot name the new organism o of proposal accession, as
  * { message, ofAbbrev }: ofAbbrev conflicts depend on the abbreviation chosen,
@@ -106,10 +123,11 @@ function conventionProblem(o, abbrev) {
  * on the rebuild branch (index) and the genome proposals pending on master
  * (claims), and records where each loaded-type organism comes from and its
  * project; an organism without a project takes the one it is found in, and one
- * with a project must be found in that project.
+ * with a project must be found in that project. Under rule.referenceStrain each must be its species' reference
+ * strain; referenceOf(claim) gives a pending genome's isReferenceStrain ('true', 'false' or undefined).
  * Returns { organisms, errors, warnings }.
  */
-export function crossCheckOrganisms(m, { index, claims, rebuild, rule }) {
+export function crossCheckOrganisms(m, { index, claims, rebuild, rule, referenceOf }) {
   const errors = [];
   const warnings = [];
   const organisms = m.organisms.map((o) => {
@@ -127,6 +145,10 @@ export function crossCheckOrganisms(m, { index, claims, rebuild, rule }) {
         errors.push(`${p} is a ${here.project} organism on ${rebuild}, not ${o.project}`);
         return o;
       }
+      if (rule?.referenceStrain && !here.isReferenceStrain) {
+        errors.push(referenceStrainProblem(p, here.speciesNcbiTaxonId, index));
+        return o;
+      }
       return { proposedOrganismAbbrev: p, source: 'loaded', project: here.project };
     }
     const genome = claims.find((c) => claimedAbbrev(c) === p);
@@ -137,6 +159,10 @@ export function crossCheckOrganisms(m, { index, claims, rebuild, rule }) {
       }
       if (rule?.pending === 'refuse') {
         errors.push(`${p} is not released: genome proposal ${genome.accession} proposes it, and this dataset type needs a released organism`);
+        return o;
+      }
+      if (rule?.referenceStrain && referenceOf?.(genome) !== 'true') {
+        errors.push(referenceStrainProblem(p, genome.organism.speciesNcbiTaxonId, index));
         return o;
       }
       warnings.push(`${p} is not loaded: genome proposal ${genome.accession} proposes it, so it is not settled. This dataset loads in the same build as that genome or later.`);

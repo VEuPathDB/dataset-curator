@@ -22,6 +22,12 @@ import { readProjectOrganisms, organismDatasetProps, projectFileRelativePath } f
 
 export { PROPOSALS_DIR, proposalRelativePath, proposalBranch };
 
+/** A pending genome proposal's isReferenceStrain from its curated organism record, or undefined before it has one. */
+function pendingReferenceStrainFlag(git, ref, accession) {
+  try { return JSON.parse(git.showFile(ref, `${proposalRelativePath(accession)}/curated/organism.json`)).isReferenceStrain; }
+  catch { return undefined; }
+}
+
 /**
  * Every stop message names how to get back on the proposal branch, except on
  * a sibling's branch for the accession given: there the id is what is wrong.
@@ -453,7 +459,10 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
   if (ticketRef) manifest.ticket = ticketRef;
 
   const claims = pendingGenomeProposals(git, ['origin/master']);
-  const crossCheck = crossCheckOrganisms(manifest, { index: readOrganismIndex(git, rebuildRef), claims, rebuild: rebuildRef, rule: organismRuleOf(manifest.datasetType) });
+  const crossCheck = crossCheckOrganisms(manifest, {
+    index: readOrganismIndex(git, rebuildRef), claims, rebuild: rebuildRef, rule: organismRuleOf(manifest.datasetType),
+    referenceOf: (claim) => pendingReferenceStrainFlag(git, 'origin/master', claim.accession)
+  });
   manifest.organisms = crossCheck.organisms;
   const errors = validate(manifest, { dirName: proposalId, contactIds, unplacedOk: true });
   const sections = [
