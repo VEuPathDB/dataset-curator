@@ -116,12 +116,18 @@ export function indexGraph(graph) {
   return { childrenOf: (id) => children.get(id) ?? [] };
 }
 
+/** A Name that only repeats the ID is an ID, so it follows the rename. */
 export function renameIds(graph, mapping) {
   for (const f of features(graph)) {
     const id = idOf(f);
-    if (id !== null && mapping.has(id)) setRawAttr(f, 'ID', mapping.get(id));
-    const parents = parentsOf(f);
-    if (parents.some((p) => mapping.has(p))) setRawAttr(f, 'Parent', parents.map((p) => mapping.get(p) ?? p).join(','));
+    if (id !== null && mapping.has(id)) {
+      setRawAttr(f, 'ID', mapping.get(id));
+      if (getAttr(f, 'Name') === id) setRawAttr(f, 'Name', mapping.get(id));
+    }
+    for (const key of ['Parent', 'Derives_from']) {
+      const refs = getValues(f, key);
+      if (refs.some((r) => mapping.has(r))) setRawAttr(f, key, refs.map((r) => mapping.get(r) ?? r).join(','));
+    }
   }
 }
 

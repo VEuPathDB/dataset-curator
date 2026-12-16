@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
-  cloneGraph, decode, deleteAttrs, encode, featureGroups, features, getValues, idOf, indexGraph, newFeature, parentsOf,
+  cloneGraph, decode, deleteAttrs, encode, featureGroups, features, getAttr, getValues, idOf, indexGraph, newFeature, parentsOf,
   parseGff, renameIds, renameSequences, serializeGff, setRawAttr, subsetGff, withInsertions, withoutFeatures
 } from '../shared/scripts/genome/gff.js';
 import { levelOf } from '../shared/scripts/genome/feature-types.js';
@@ -69,6 +69,16 @@ test('renameIds moves IDs and every Parent; renameSequences moves seqIds and seq
   assert.match(text, /ID=cds-PRT1\.1;Parent=TST_0010;/);
   assert.match(text, /^##sequence-region scaffold2 1 600$/m);
   assert.match(text, /^scaffold2\tEMBL\tgene\t10\t300\t/m);
+});
+
+test('renameIds moves every Derives_from, and a Name that repeats the old ID', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'gene', 1, 9, '+', 'ID=g;Name=g'),
+    gffLine('c', 'mRNA', 1, 9, '+', 'ID=g.1;Parent=g;Name=DBP2'),
+    gffLine('c', 'polypeptide', 1, 9, '+', 'ID=g.1:pep;Derives_from=g.1,other')));
+  renameIds(graph, new Map([['g', 'G'], ['g.1', 'G.1']]));
+  const [gene, mrna, pep] = features(graph);
+  assert.deepEqual([getAttr(gene, 'Name'), getAttr(mrna, 'Name'), getValues(pep, 'Derives_from')], ['G', 'DBP2', ['G.1', 'other']]);
 });
 
 test('withInsertions and withoutFeatures return new graphs in one pass', () => {

@@ -7,6 +7,7 @@ import { ontologyTermValues } from '../shared/scripts/genome/functional/values.j
 import { fileText } from '../shared/scripts/genome/functional/writers.js';
 import { providerFunctionalCounts } from '../shared/scripts/genome/report/functional-counts.js';
 import { parseGff } from '../shared/scripts/genome/gff.js';
+import { applyIdPolicy, readIdsTsv } from '../shared/scripts/genome/ids.js';
 import { CM, gffLine, gffText } from './genome-helpers.js';
 
 const CTX = { source: 'Lab', taxonId: 40199, date: '20261214' };
@@ -112,4 +113,14 @@ test('the report counts Companion polypeptide annotation', () => {
   const graph = parseGff(gffText(...companionGene('PcyBe_01', { name: 'DBP2', product: 'term%3Dp', go: 'GO:0016020' })));
   const counts = providerFunctionalCounts(graph, { provider: true });
   assert.deepEqual([counts.productNames.ids, counts.GeneOntologyAssociations.rows, counts.geneName.ids], [1, 1, 1]);
+});
+
+test('after ids.tsv renames a Companion gene and transcript, its polypeptide still resolves and a Name repeating the old ID is no symbol', () => {
+  const graph = parseGff(gffText(...companionGene('PcyBe_01', { name: 'PcyBe_01', product: 'term%3Dp' })));
+  const { entries } = readIdsTsv('level\told\tnew\ngene\tPcyBe_01\tPCYB_01\ntranscript\tPcyBe_01.1\tPCYB_01.1\n');
+  const { features, codingTranscripts, unresolved } = resolveFeatures(applyIdPolicy(graph, { policy: 'none', overrides: entries }).graph);
+  const r = extractDatasets(features, { source: 'Lab', codingTranscripts, provider: true });
+  assert.deepEqual(unresolved, []);
+  assert.deepEqual(dataset(r, 'productNames', 'Lab').rows.map((row) => row.slice(0, 2)), [['PCYB_01.1', 'p']]);
+  assert.equal(dataset(r, 'geneName', 'Lab'), undefined);
 });
