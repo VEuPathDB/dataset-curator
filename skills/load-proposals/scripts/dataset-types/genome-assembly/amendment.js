@@ -5,7 +5,8 @@ import { annotationProblems, preprocessedProblems, readPreprocessed } from './pr
 
 export const ORGANISM_RECORD_SCHEMA_VERSION = 2;
 const HUGE_GENOME = 1_000_000_000;
-const RULES = { isNotEbiGenome: 'true', isCore: 'false', runExportPred: 'false' };
+const RULES = { isNotEbiGenome: 'true', isCore: 'false' };
+const EXPORT_PRED_PROJECT = 'PlasmoDB';
 const ASKED = ['familyNcbiTaxonIds', 'familyNameForFiles', 'orthomclAbbrev'];
 const orthomclNeverDerived = (abbrev) => (abbrev === undefined ? 'orthomclAbbrev is never derived; pass --organism orthomclAbbrev=<4 to 8 lowercase letters>' : null);
 
@@ -38,7 +39,7 @@ export function constantsFrom(record, report, annotation = { source: 'genbank' }
 }
 
 /** Each amended prop as [value, source]: derived from the build or the report, by rule, kept from the record, or given. */
-function organismFrom({ records, record, report, proposed, given, orthomclAbbrevProblem }) {
+function organismFrom({ records, record, report, proposed, project, given, orthomclAbbrevProblem }) {
   const problems = [];
   const parts = records.genomeBuild.partitions;
   if (parts.some((p) => p.featureTypes === undefined || p.maxIntron === undefined)) {
@@ -54,6 +55,7 @@ function organismFrom({ records, record, report, proposed, given, orthomclAbbrev
     maxIntronSize: [String(Math.max(1000, Math.ceil(longest / 500) * 500)), `genome-build.json maxIntron ${longest}, rounded up to a multiple of 500, at least 1000`],
     ...(total > 0 ? { isHugeGenome: [String(total > HUGE_GENOME), `report assembly_stats.total_sequence_length ${total}`] } : {}),
     ...Object.fromEntries(Object.entries(RULES).map(([k, v]) => [k, [v, 'rule']])),
+    runExportPred: [String(project === EXPORT_PRED_PROJECT), `project ${project}`],
     isFamilyRepresentative: [String(rep === proposed), `curated/organism.json familyRepOrganismAbbrev "${rep}"`],
     ...Object.fromEntries(ASKED.filter((k) => typeof record[k] === 'string').map((k) => [k, [record[k], 'curated/organism.json']])),
     ...Object.fromEntries(Object.entries(given).map(([k, v]) => [k, [v, `given (--organism ${k})`]]))
@@ -104,7 +106,7 @@ export function preprocessedAmendment({ workArea, proposalDir, manifest, given =
   if (problems.length) throw new Error(`The work area ${workArea} cannot amend ${manifest.accession}:\n  - ${problems.join('\n  - ')}`);
   const record = readCuratedJson(proposalDir, ORGANISM_RECORD_FILENAME);
   const report = reportOf(proposalDir, manifest);
-  const organism = organismFrom({ records, record, report, proposed: manifest.organisms[0].proposedOrganismAbbrev, given, orthomclAbbrevProblem });
+  const organism = organismFrom({ records, record, report, proposed: manifest.organisms[0].proposedOrganismAbbrev, project: manifest.organisms[0].project, given, orthomclAbbrevProblem });
   if (organism.problems.length) throw new Error(`The organism record of ${manifest.accession} cannot be amended:\n  - ${organism.problems.join('\n  - ')}`);
   const constants = constantsFrom(record, report, annotation);
   return {
