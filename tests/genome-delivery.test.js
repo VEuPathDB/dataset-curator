@@ -239,3 +239,19 @@ test('a provider file the manifest stages reaches fromProvider through staging, 
   assert.equal(copyStaging({ copies, staging, proposalId: 'GCA_000001.1', listed: [...listed, { path: 'other.txt', sha256: gff.sha256 }], dest }), null);
   assert.equal(copyStaging({ copies, staging, proposalId: 'GCA_000001.1', listed: [{ path: gffName }], dest }), null);
 });
+
+test('a provider file the manifest downloads by url reaches fromProvider from fetch/, not through staging', () => {
+  const d = delivering();
+  const gffName = FETCH_URLS.gff.split('/').at(-1);
+  const url = `https://zenodo.org/records/1/files/${gffName}`;
+  editJson(join(d.workArea, 'fetch/fetch.json'), (f) => ({
+    ...f, annotation: { source: 'provider', provider: 'Lab', version: '2026-12-04' },
+    files: { ...f.files, gff: { name: f.files.gff.name, origin: 'provider', source: url, url, sha256: f.files.gff.sha256 } }
+  }));
+  editJson(join(d.dir, 'manifest.json'), (m) => ({ ...m, annotation: { source: 'provider', provider: 'Lab', version: '2026-12-04' }, staging: [{ path: gffName, url }] }));
+  const fetchSha = createHash('sha256').update(readFileSync(join(d.workArea, 'fetch/fetch.json'))).digest('hex');
+  editJson(join(d.workArea, 'report/genome-report.json'), (r) => ({ ...r, inputs: { ...r.inputs, fetch: { ...r.inputs.fetch, sha256: fetchSha } } }));
+  const { fromProvider } = collect(d, { preprocess: readPreprocessed(d.workArea).sha256 });
+  assert.ok(Object.hasOwn(fromProvider, gffName));
+  assert.equal(Object.keys(fromProvider).length, NCBI_NAMES.length);
+});

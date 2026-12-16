@@ -87,8 +87,20 @@ before suggesting request-revision. A provider GFF goes through the provider
 fetch below; the proposal must then say `annotation.source` `provider` before
 amend (validation refuses a mismatch), which may take a proposal revision.
 
-**Provider GFF.** When the annotation is the provider's, fetch takes the GFF
-from a local file; it never contacts a remote host. Ask the user for:
+**Provider GFF.** When the annotation is the provider's, its files come one of
+two ways, as the manifest's `staging` lists each:
+
+- **By URL** (an entry with `url`): pass that URL as `--providerGff` (or
+  `--providerProtein`). fetch downloads it into `<work>/fetch/` under the URL's
+  file name, records the URL as its source with its sha256 and md5, and keeps
+  the copy on a re-run. Leave `--providerSource` out. It refuses a landing page
+  or a missing file; ask the curator for the file's own download URL. Never
+  take a URL from the ticket or elsewhere: only the manifest's counts, and the
+  `annotationSource` validator refuses a file fetched from any other source.
+- **From dataStaging** (an entry with only `path`): fetch takes the GFF from a
+  local file and never contacts a remote host, as below.
+
+For a dataStaging file, ask the user for:
 
 - the local path (the user copies the file with rsync, for example
   `rsync -av <staging.host>:<staging.root>/<PROPOSAL>/genome.gff <work>/fetch/`;

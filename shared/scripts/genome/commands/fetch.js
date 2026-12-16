@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { urlFileName } from '../../lib/manifest.js';
 import { PipelineError, readJson, readText, sha256, sha256File, workPaths, writeJsonAtomic } from '../workdir.js';
 
 export const NCBI_FTP = 'https://ftp.ncbi.nlm.nih.gov/genomes/all';
@@ -16,8 +17,11 @@ export function assemblyDirUrl(accession) {
   return `${NCBI_FTP}/${m[1]}/${m[2]}/${m[3]}/${m[4]}/`;
 }
 
+// Some hosts (Zenodo) refuse requests without a User-Agent of their own.
+const USER_AGENT = 'dataset-curator-genome-pipeline';
+
 export async function defaultFetchBytes(url) {
-  const res = await fetch(url);
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
@@ -65,8 +69,35 @@ export function readChecksums(path) {
   return sums;
 }
 
+const isUrl = (path) => /^https:\/\//.test(path ?? '');
+const looksLikeHtml = (body) => /^\s*<(?:!doctype html|html)/i.test(body.subarray(0, 256).toString('utf-8'));
+
+/**
+ * Downloads a provider file into fetch/ under its URL's file name and returns the local path; a re-run whose record
+ * names the same URL and whose local copy still matches keeps that copy without downloading again.
+ */
+async function downloadProviderFile({ role, url, fetchDir, fetchBytes, previous, reserved }) {
+  const name = urlFileName(url);
+  if (!SAFE_NAME.test(name)) throw new PipelineError('fetch', url, `ends in an unusable file name "${name}"`, 'use the URL of the file itself; names are limited to letters, digits, _, . and -');
+  if (reserved.has(name)) throw new PipelineError('fetch', url, `has the name of an NCBI file (${name})`, 'report this to the curator');
+  const local = join(fetchDir, name);
+  const recorded = previous?.files?.[role];
+  if (recorded?.url === url && existsSync(local) && sha256File(local) === recorded.sha256) return local;
+  const body = await download(fetchBytes, url);
+  if (!body) throw new PipelineError('fetch', url, 'is not found (HTTP 404)', 'check the URL with the curator; the proposal must name the file itself');
+  if (!body.length || looksLikeHtml(body)) {
+    throw new PipelineError('fetch', url, 'returned an HTML page or nothing, not the file', 'use the direct download URL of the file, not its landing page');
+  }
+  if (existsSync(local) && sha256File(local) !== sha256(body)) {
+    throw new PipelineError('fetch', local, 'already exists with other content', `delete ${local} and run fetch again`);
+  }
+  writeFileSync(`${local}.part`, body);
+  renameSync(`${local}.part`, local);
+  return local;
+}
+
 /** Puts a local provider file into fetch/ (or adopts one already there) and records where it came from. */
-function placeProviderFile({ role, path, source, fetchDir, checksums, previous, reserved }) {
+function placeProviderFile({ role, path, source, url = null, fetchDir, checksums, previous, reserved }) {
   if (REMOTE.test(path)) {
     throw new PipelineError('fetch', path, 'is a remote path; fetch reads local files only', `copy it here with rsync (rsync -av ${path} ${fetchDir}/), then pass --providerGff ${join(fetchDir, basename(path.replace(REMOTE, '')))}`);
   }
@@ -94,8 +125,8 @@ function placeProviderFile({ role, path, source, fetchDir, checksums, previous, 
       renameSync(`${local}.part`, local);
     }
   }
-  const md5 = checksums ? md5Of(from) : recorded?.md5;
-  return { name, origin: 'provider', source: source ?? recorded?.source ?? from, url: null, sha256: digest, ...(md5 ? { md5 } : {}) };
+  const md5 = checksums || url ? md5Of(from) : recorded?.md5;
+  return { name, origin: 'provider', source: source ?? recorded?.source ?? from, url, sha256: digest, ...(md5 ? { md5 } : {}) };
 }
 
 async function ncbiGffListed(fetchBytes, dirUrl, assembly) {
@@ -118,7 +149,10 @@ export async function runFetch({ workDir, accession, provider = null, fetchBytes
   if (!provider?.gff && provider && Object.values(provider).some(Boolean)) {
     throw new PipelineError('fetch', '--providerGff', 'is required with the other --provider options', 'pass --providerGff <the provider GFF>');
   }
-  if (provider?.gff && !SOURCE_FORM.test(provider.source ?? '')) {
+  if (isUrl(provider?.gff) && provider.source !== undefined && provider.source !== null && provider.source !== provider.gff) {
+    throw new PipelineError('fetch', '--providerSource', `is "${provider.source}", but --providerGff downloads from ${provider.gff}`, 'leave --providerSource out; a downloaded file\'s source is its URL');
+  }
+  if (provider?.gff && !isUrl(provider.gff) && !SOURCE_FORM.test(provider.source ?? '')) {
     throw new PipelineError('fetch', '--providerSource', `must be host:/absolute/path, /absolute/path or an http(s) URL, not "${provider.source ?? ''}"`, 'pass where the data loader copied the file from');
   }
   if (provider?.gff && !(provider.name && provider.version)) {
@@ -135,9 +169,13 @@ export async function runFetch({ workDir, accession, provider = null, fetchBytes
   if (provider?.gff) {
     const checksums = provider.checksums ? readChecksums(provider.checksums) : null;
     const reserved = new Set(Object.values(FILES).map((suffix) => `${assembly}${suffix}`));
-    const place = (role, path, sourceText) => placeProviderFile({ role, path, source: sourceText, fetchDir: p.fetchDir, checksums, previous, reserved });
-    files.gff = place('gff', provider.gff, provider.source);
-    if (provider.protein) files.protein = place('protein', provider.protein, null);
+    const place = async (role, path, sourceText) => {
+      if (!isUrl(path)) return placeProviderFile({ role, path, source: sourceText, fetchDir: p.fetchDir, checksums, previous, reserved });
+      const local = await downloadProviderFile({ role, url: path, fetchDir: p.fetchDir, fetchBytes, previous, reserved });
+      return placeProviderFile({ role, path: local, source: path, url: path, fetchDir: p.fetchDir, checksums, previous, reserved });
+    };
+    files.gff = await place('gff', provider.gff, provider.source);
+    if (provider.protein) files.protein = await place('protein', provider.protein, null);
     extra.annotation = { source: 'provider', provider: provider.name, version: provider.version };
     if (previous && (previous.annotation.provider !== provider.name || previous.annotation.version !== provider.version)) {
       throw new PipelineError('fetch', p.fetchJson, `records provider ${previous.annotation.provider} ${previous.annotation.version}, not ${provider.name} ${provider.version}`, FRESH);

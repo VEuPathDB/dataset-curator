@@ -24,6 +24,7 @@ import { PipelineError } from './workdir.js';
 const USAGE = [
   'Usage: node genome-pipeline.js fetch <assemblyAccession> --workDir <dir>',
   '       node genome-pipeline.js fetch <assemblyAccession> --workDir <dir> --providerGff <local file> --providerSource <where it came from>',
+  '             (or --providerGff <https URL>, downloaded, with the URL as its source; --providerProtein takes a URL too)',
   '             --providerName <annotation provider> --providerVersion <annotation version> [--providerProtein <local file>] [--providerChecksums <MD5SUMS>]',
   '       node genome-pipeline.js survey --workDir <dir> --apiCommonData <ApiCommonData checkout>',
   '       node genome-pipeline.js build --workDir <dir> --apiCommonData <ApiCommonData checkout>',
@@ -97,7 +98,7 @@ async function main() {
   if (command === 'fetch') {
     if (rest.length !== 1) fail(`fetch takes one assembly accession.\n${USAGE}`);
     const { providerGff, providerSource, providerName, providerVersion, providerProtein, providerChecksums } = values;
-    if (providerGff && !providerSource) fail(`fetch --providerGff needs --providerSource: where the file came from (host:path or a URL).\n${USAGE}`);
+    if (providerGff && !providerSource && !/^https:\/\//.test(providerGff)) fail(`fetch --providerGff needs --providerSource: where the file came from (host:path or a URL).\n${USAGE}`);
     const given = { gff: providerGff, source: providerSource, name: providerName, version: providerVersion, protein: providerProtein, checksums: providerChecksums };
     const provider = Object.values(given).some(Boolean) ? given : null;
     const record = await runFetch({ workDir, accession: rest[0], provider });
