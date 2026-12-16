@@ -6,6 +6,8 @@ const SAMPLE = 20;
 export const finding = (group, check, severity, ids, message, fix = null, count = ids.length) =>
   ({ group, check, severity, count, sample: ids.slice(0, SAMPLE), message, fix });
 export const idsTsvFinding = (errors) => finding('ids', 'idsTsvLine', 'error', [], errors.join('; '), null, errors.length);
+export const sequenceNamesFinding = (sequenceNames) => finding('sequences', 'sequenceNameResolved', 'info',
+  sequenceNames.map((s) => `${s.name}=${s.accession}`), 'GFF sequence names mapped to their FASTA accession by the assembly report\'s Sequence-Name');
 const labelOf = (x) => x.id ?? spanLabel(x);
 const lineLabel = (f) => idOf(f) ?? labelOf(f);
 const groupLabel = (g) => g.id ?? lineLabel(g.lines[0]);

@@ -118,6 +118,12 @@ no aspect (`goAspectMissing` warning). The `annotationSource` validator refuses 
 work area whose annotation (source, provider, version, or a staged file's
 sha256) is not the proposal's.
 
+A provider GFF may name its sequences by the assembly report's Sequence-Name
+instead of by accession. Survey and build map each such name to its row's
+GenBank or RefSeq accession in the FASTA (`sequenceNameResolved` info finding;
+`sequenceNames` in `survey.json` and `build/build.json`). From then on the
+accession is the sequence's input ID, so an `ids.tsv` sequence line names it.
+
 survey writes `<work>/survey.json` with its findings and a `suggestedRecipe`;
 it does not write `recipe.json`. Show the user every finding, then copy
 `suggestedRecipe` into `<work>/recipe.json` (unchanged, unless the user changes

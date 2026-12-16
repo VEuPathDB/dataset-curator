@@ -378,3 +378,22 @@ test('build with addTranslations when fetch found no protein file says to remove
   await assert.rejects(runBuild({ workDir, apiCommonData }), (e) =>
     isBuildError(e) && e.file === join(workDir, 'recipe.json') && /addTranslations/.test(e.problem) && e.next === 'remove addTranslations from recipe.json');
 });
+
+test('a GFF naming its sequences by the report\'s Sequence-Name builds as if it used the accessions, and build.json records the mapping', async () => {
+  const names = new Map([[CM, 'chr1'], [KZ, 'scaffold2']]);
+  const gff = TINY_GFF.split('\n').map((line) => {
+    const cols = line.split('\t');
+    if (cols.length === 9) return [names.get(cols[0]) ?? cols[0], ...cols.slice(1)].join('\t');
+    return line.replace(/^(##sequence-region\s+)(\S+)/, (_, prefix, id) => prefix + (names.get(id) ?? id));
+  }).join('\n');
+  const { workDir, apiCommonData } = await surveyedWorkDir({ gff });
+  const survey = JSON.parse(read(workDir, 'survey.json'));
+  assert.deepEqual(survey.sequenceNames, [{ name: 'chr1', accession: CM }, { name: 'scaffold2', accession: KZ }]);
+  assert.ok(!survey.findings.some((f) => f.check === 'seqIdNotInFasta' || f.check === 'notInReport'));
+  writeRecipe(workDir);
+  const record = await runBuild({ workDir, apiCommonData, now: FIXED_NOW });
+  assert.equal(read(workDir, 'build/normalized.gff3'), TINY_NORMALIZED);
+  assert.deepEqual(record.sequenceNames, survey.sequenceNames);
+  assert.deepEqual(record.findings.filter((f) => f.check === 'sequenceNameResolved').map((f) => [f.severity, f.count, f.sample]),
+    [['info', 2, [`chr1=${CM}`, `scaffold2=${KZ}`]]]);
+});

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { finding, idsTsvFinding, runChecks } from '../checks.js';
+import { finding, idsTsvFinding, runChecks, sequenceNamesFinding } from '../checks.js';
 import { DEFAULT_ID_POLICY, readIdsTsv } from '../ids.js';
 import { planPartitions, publicPartition } from '../partitions.js';
 import { planBuild } from '../plan-build.js';
@@ -22,6 +22,7 @@ export async function runSurvey({ workDir, apiCommonData, now = () => new Date()
 
   const raw = [
     ...(ids.errors.length ? [idsTsvFinding(ids.errors)] : []),
+    ...(inputs.sequenceNames.length ? [sequenceNamesFinding(inputs.sequenceNames)] : []),
     ...(fetched.proteinUnknown ? [finding('proteins', 'proteinFileUnknown', 'warning', [], PROTEIN_UNKNOWN, null, 1)] : []),
     ...runChecks({ graph: inputs.graph, isfMap, fastaIds: new Set(inputs.fastaIds), plan, idsEntries: ids.entries })
   ];
@@ -41,6 +42,7 @@ export async function runSurvey({ workDir, apiCommonData, now = () => new Date()
   const survey = {
     accession: fetched.record.accession,
     inputs: inputsOf(fetched.record),
+    sequenceNames: inputs.sequenceNames,
     surveyedAt: now(),
     findings: [...raw.map((f) => ({ stage: 'raw', ...f })), ...suggested.map((f) => ({ stage: 'suggested', ...f }))],
     suggestedRecipe: {

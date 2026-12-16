@@ -48,6 +48,23 @@ export function parseAssemblyReport(text, file = 'assembly report', command = 's
 
 export const findReportRow = (report, seqId) => report.byAccession.get(seqId) ?? null;
 
+/**
+ * GFF sequence IDs that are not in the FASTA but name exactly one report row whose GenBank or RefSeq
+ * accession is in the FASTA, as `[{ name, accession }]` in GFF order.
+ */
+export function resolveSequenceNames(gffSeqIds, fastaIds, report) {
+  const rowsByName = new Map();
+  for (const row of report.rows) rowsByName.set(row.sequenceName, [...(rowsByName.get(row.sequenceName) ?? []), row]);
+  const resolved = [];
+  for (const name of gffSeqIds) {
+    if (fastaIds.has(name) || rowsByName.get(name)?.length !== 1) continue;
+    const [row] = rowsByName.get(name);
+    const accession = [row.genbank, row.refseq].find((acc) => fastaIds.has(acc));
+    if (accession) resolved.push({ name, accession });
+  }
+  return resolved;
+}
+
 export function classifySequence(row) {
   if (!row.genbank || row.genbank === 'na') return { problem: 'missingAccession' };
   if (ORGANELLES[row.locationType]) return { rank: 'organelle', ...ORGANELLES[row.locationType] };
