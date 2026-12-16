@@ -5,9 +5,12 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
+import { namePatternClash } from '../shared/scripts/lib/dataset-file.js';
+import { buildFitness } from '../shared/scripts/lib/build-fitness.js';
 import { amendProposal } from '../shared/scripts/lib/amend-ops.js';
 import { prepareDelivery } from '../shared/scripts/lib/delivery-ops.js';
-import { formatReportComment } from '../shared/scripts/lib/validation.js';
+import { formatReportComment, formatDeliveryComment } from '../shared/scripts/lib/validation.js';
+import { checkLoadPreconditions } from '../shared/scripts/lib/load-ops.js';
 import * as dnaseq from '../shared/scripts/dataset-types/dnaseq.js';
 import { SAMPLES_FILENAME, splitSamples, planSplit, readSplit, splitProblems } from '../shared/scripts/dataset-types/dnaseq/split.js';
 import { loadManifest, datasetsOf, entryTypeErrors, assertValidEntries } from '../shared/scripts/dataset-types/_common.js';
@@ -137,8 +140,18 @@ test('a split proposal names its presenter and base entry from the record base',
   const m = loadManifest(dir);
   assert.deepEqual(dnaseq.expectedEntryNames(dir, m), [`${BASE}_1`, `${BASE}_2`]);
   assert.equal(dnaseq.baseEntryOf(dir, m).name, BASE);
-  assert.deepEqual(dnaseq.presenterNames(dir), [`tfakST1_${BASE}_dnaseqExperiment_RSRC`]);
-  assert.match(dnaseq.renderPresenter(dir, { build: '02' }), new RegExp(`<datasetPresenter name="tfakST1_${BASE}_dnaseqExperiment_RSRC"`));
+  assert.deepEqual(dnaseq.presenterNames(dir), [`tfakST1_${BASE}_(.*)_dnaseqExperiment_RSRC`]);
+  assert.ok(dnaseq.renderPresenter(dir, { build: '02' }).startsWith(`  <datasetPresenter name="tfakST1_${BASE}_(.*)_dnaseqExperiment_RSRC"
+                    projectName="FungiDB"
+                    datasetNamePattern="tfakST1_${BASE}_%_dnaseqExperiment_RSRC">
+`));
+  assert.equal(dnaseq.ownNamePattern(dir), `tfakST1_${BASE}_%_dnaseqExperiment_RSRC`);
+});
+
+test('an unsplit proposal has no name pattern of its own', (t) => {
+  const dir = stageSraProposal(t, 'dnaseq');
+  assert.equal(dnaseq.ownNamePattern(dir), null);
+  assert.doesNotMatch(dnaseq.renderPresenter(dir, { build: '02' }), /datasetNamePattern/);
 });
 
 test('splitProblems names a chunk entry that does not copy the first', (t) => {
@@ -366,4 +379,69 @@ test('render-proposal --artifacts previews each split entry with its own samples
     assert.deepEqual(sheetSamples(readFileSync(join(line.split(' → ')[0], 'samplesheet.csv'), 'utf-8')), new Set(record.datasets[name]));
   }
   assert.equal(r.stdout.match(/^Reads: /gm).length, 1);
+});
+
+const ORGANISM_FILE = 'Datasets/lib/xml/datasets/FungiDB/tfakST1.xml';
+const PATTERN = `tfakST1_${BASE}_%_dnaseqExperiment_RSRC`;
+
+/** origin/rebuild02 whose tfakST1 file holds a dnaseqExperiment named `name`. */
+function rebuildWithDnaseq(t, name) {
+  const { repo, root } = initRepo('dnaseq-clash-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(repo, ORGANISM_FILE);
+  const dataset = `  <dataset class="dnaseqExperiment">\n    <prop name="name">${name}</prop>\n  </dataset>\n</datasets>`;
+  writeFileSync(file, readFileSync(file, 'utf-8').replace('</datasets>', dataset));
+  git(repo, 'commit', '-q', '-am', name);
+  git(repo, 'push', '-q', 'origin', 'HEAD:rebuild02');
+  git(repo, 'fetch', '-q');
+  return createGit(repo);
+}
+
+const clashOf = (g, pattern) => namePatternClash(g, 'origin/rebuild02', dnaseq, { className: 'dnaseqExperiment', name: `${BASE}_1`, organisms: ['tfakST1'], pattern });
+
+test('namePatternClash: a split pattern that would match a dataset already in the organism file is a clash', (t) => {
+  const g = rebuildWithDnaseq(t, `${BASE}_x`);
+  assert.equal(clashOf(g, PATTERN),
+    `${ORGANISM_FILE} on origin/rebuild02 already has a dnaseqExperiment named "${BASE}_x", which this proposal's datasetNamePattern "${PATTERN}" would also match`);
+  assert.equal(clashOf(g, undefined), null);
+  assert.equal(clashOf(rebuildWithDnaseq(t, 'Other_isolates_2020'), PATTERN), null);
+});
+
+test('buildFitness refuses a split proposal whose pattern would match a dataset already in the organism file', async (t) => {
+  const g = rebuildWithDnaseq(t, `${BASE}_x`);
+  const dir = stageSplit(t);
+  const findings = await buildFitness({ git: g, manifest: loadManifest(dir), proposalDir: dir, against: 'origin/rebuild02' });
+  const clashes = findings.filter((f) => f.message.includes(`datasetNamePattern "${PATTERN}"`));
+  assert.deepEqual(clashes.map((f) => f.severity), ['error', 'error']);
+});
+
+test('renderArtifacts for a split proposal refuses to guess the entry', (t) => {
+  assert.throws(() => dnaseq.renderArtifacts(stageSplit(t), 'tfakST1'), /split proposal.*names no entry/);
+});
+
+test('a split dnaseq load is refused before any branch when its pattern would match a dataset in the organism file', async (t) => {
+  const { repo, root } = initRepo('dnaseq-load-clash-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(repo, 'Model/lib/xml/datasetPresenters/FungiDB.xml'), '<?xml version="1.0"?>\n<datasetPresenters>\n</datasetPresenters>\n');
+  const file = join(repo, ORGANISM_FILE);
+  writeFileSync(file, readFileSync(file, 'utf-8').replace('</datasets>', `  <dataset class="dnaseqExperiment">\n    <prop name="name">${BASE}_x</prop>\n  </dataset>\n</datasets>`));
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'rebuild');
+  git(repo, 'push', '-q', 'origin', 'HEAD:rebuild02');
+  const dir = join(repo, 'Proposals', ACCESSION);
+  cpSync(stageSplit(t), dir, { recursive: true });
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'));
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, ticket: TICKET }, null, 2) + '\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', `merge ${ACCESSION}`);
+  git(repo, 'push', '-q');
+  git(repo, 'checkout', '-q', '-b', 'rebuild02', 'origin/rebuild02');
+  const proposalTree = git(repo, 'rev-parse', `origin/master:Proposals/${ACCESSION}`).trim();
+  const record = { proposalTree, against: 'origin/rebuild02', settlement: [{ proposed: 'tfakST1', abbrev: 'tfakST1' }], build: '02', release: '2026-10', corpusStep: 'ssh yew true', handoff: 'Copy' };
+  const ticket = stubTicket({ status: 'ready', existingComments: [formatDeliveryComment(record, 'e'.repeat(64))] });
+  const g = createGit(repo);
+  await assert.rejects(
+    checkLoadPreconditions({ git: g, ticket, repoPath: repo, rebuildBranch: 'rebuild02', validate: async () => [], proposalId: ACCESSION, organismConstants: { tfakST1: { ploidy: '1' } } }),
+    (e) => e.message.startsWith(`${ORGANISM_FILE} on HEAD already has a dnaseqExperiment named "${BASE}_x", which this proposal's datasetNamePattern "${PATTERN}" would also match.`));
+  assert.equal(g.branchExists(`load/${ACCESSION}`), false);
 });

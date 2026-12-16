@@ -62,8 +62,9 @@ export async function buildFitness({ git, manifest, proposalDir, against, build 
         if (!isAmendedEntry(amended, e) && exists) error(`${rel} on ${against} already has a ${entryNamed(e)}`);
       }
     }
+    const pattern = await withSettledProposal(proposalDir, manifest, organisms, async (dir) => datasetType.ownNamePattern?.(dir));
     for (const e of entries.filter((x) => !isAmendedEntry(amended, x))) {
-      const clash = namePatternClash(git, against, datasetType, { className: e.datasetClass, name: e.name, organisms: abbrevs });
+      const clash = namePatternClash(git, against, datasetType, { className: e.datasetClass, name: e.name, organisms: abbrevs, pattern });
       if (clash) error(clash);
     }
   }

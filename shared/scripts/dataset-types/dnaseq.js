@@ -28,12 +28,27 @@ const releasedFile = (m) => `${m.accession}_released_organism.json`;
 
 export const {
   derivedCuratedFiles, presenterNames, normalizeCurated, deriveArtifacts, checkCurated, assertCuratedAgree, renderArtifacts, corpusFiles, stagingProblems
-} = sraExperimentType({ type: 'dnaseq', datasetNameFor, baseNameOf: (proposalDir, m) => baseEntryOf(proposalDir, m).name, entrySamples });
+} = sraExperimentType({ type: 'dnaseq', datasetNameFor, presenterNameOf, entrySamples });
+
+/** A split proposal's presenter pattern for its base name; it matches every numbered entry in any organism. */
+export const namePatternFor = (name) => `%_${name}_%_dnaseqExperiment_RSRC`;
+
+/** The split presenter's datasetNamePattern for the proposal's organism; null when unsplit. */
+export function ownNamePattern(proposalDir) {
+  const split = readSplit(proposalDir);
+  return split ? datasetNameFor(organismOf(loadManifest(proposalDir)), `${split.base}_%`) : null;
+}
+
+function presenterNameOf(proposalDir, m) {
+  const split = readSplit(proposalDir);
+  return datasetNameFor(organismOf(m), split ? `${split.base}_(.*)` : onlyEntry(proposalDir, m).name);
+}
 
 /** A split entry's sample ids from the record; null when the proposal is unsplit. */
 function entrySamples(proposalDir, entry) {
   const split = readSplit(proposalDir);
   if (!split) return null;
+  if (!entry) throw new Error(`A split proposal (curated/${SAMPLES_FILENAME}) names no entry here; render each entry's artifacts`);
   const ids = split.datasets[entry.name];
   if (!ids) throw new Error(`curated/${SAMPLES_FILENAME} does not name ${entry.name}; re-run amend-proposal.js`);
   return ids;
@@ -97,10 +112,11 @@ export function derivePresenter(proposalDir, overrides = {}) {
 export function renderPresenter(proposalDir, { build } = {}) {
   requireBuild(build);
   const m = loadManifest(proposalDir);
-  const { name } = baseEntryOf(proposalDir, m);
   const p = readPresenter(proposalDir, { requiredFields, requiredInjectorProps });
-  return `  <datasetPresenter name="${escapeXml(datasetNameFor(organismOf(m), name))}"
-                    projectName="${escapeXml(m.organisms[0].project)}">
+  const pattern = ownNamePattern(proposalDir);
+  return `  <datasetPresenter name="${escapeXml(presenterNameOf(proposalDir, m))}"
+                    projectName="${escapeXml(m.organisms[0].project)}"${pattern ? `
+                    datasetNamePattern="${escapeXml(pattern)}"` : ''}>
 ${presenterBodyXml(p, m, build)}    <templateInjector className="${INJECTOR}">
 ${injectorProps(injectorDefaults, p.injectorProps)}
     </templateInjector>
