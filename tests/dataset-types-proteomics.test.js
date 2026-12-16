@@ -89,7 +89,7 @@ test('deriveEntries writes entries without organism and samples.json keyed by cl
   const dir = staged(t);
   const { entries, ownRecords } = proteomics.deriveEntries(dir, overrideEntries(), classDefs);
   assert.deepEqual(entries.map((e) => Object.keys(e)), [['datasetClass', 'name', 'version', 'props', 'source'], ['datasetClass', 'name', 'version', 'props', 'source']]);
-  assert.deepEqual(entries[0].source, { type: 'server', paths: ['/veupath/dataStaging/MSV000101814'] });
+  assert.deepEqual(entries[0].source, { type: 'server', paths: ['/veupathdb/dataStaging/MSV000101814/supplement.xlsx'] });
   assert.deepEqual(Object.keys(ownRecords), ['samples.json']);
   assert.deepEqual(ownRecords['samples.json'].entries[`${PEPTIDE}/Stefely_Encystation_TMT_peptides`], { organism: 'acasNeff2021', samples: [{ sampleId: 'P1', label: 'Peptides' }] });
   writeCurated(dir, 'datasets.json', { schemaVersion: 2, datasets: entries });

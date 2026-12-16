@@ -40,6 +40,9 @@ export function readInputJson(proposalDir, filename, { optional = false } = {}) 
   return parseJson(path);
 }
 
+/** The record stage-file.js writes for a staged file, as write-proposal copies it into inputs/. */
+export const stagedInputName = (accession) => `${accession}_staged.json`;
+
 export function readCuratedJson(proposalDir, filename) {
   const path = join(proposalDir, 'curated', filename);
   if (!existsSync(path)) throw new Error(`Required curated file missing: ${path}`);

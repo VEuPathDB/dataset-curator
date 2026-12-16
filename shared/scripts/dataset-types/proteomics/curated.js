@@ -1,9 +1,8 @@
-import { loadManifest, readCuratedJson, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
+import { loadManifest, readCuratedJson, readInputJson, stagedInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
 import { organismsOf } from '../../lib/manifest.js';
 
 export const SAMPLES_FILENAME = 'samples.json';
 export const SAMPLES_SCHEMA_VERSION = 1;
-const STAGING_ROOT = '/veupath/dataStaging';
 const OVERRIDE_KEYS = ['datasetClass', 'name', 'version', 'organism', 'props', 'samples'];
 
 const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -13,7 +12,7 @@ export const entryKey = (e) => `${e.datasetClass}/${e.name}`;
 export function deriveEntries(dir, overrideEntries, classDefs) {
   const m = loadManifest(dir);
   if (!Array.isArray(overrideEntries) || !overrideEntries.length) throw new Error('proteomics needs "entries" in --overrides: a non-empty array of entries');
-  const source = { type: 'server', paths: [`${STAGING_ROOT}/${m.accession}`] };
+  const source = { type: 'server', paths: [readInputJson(dir, stagedInputName(m.accession)).path] };
   const entries = [];
   const samples = {};
   overrideEntries.forEach((o, i) => {
