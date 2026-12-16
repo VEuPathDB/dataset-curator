@@ -66,6 +66,11 @@ test('libraryType refuses long-read and unknown platforms', async () => {
   ]);
 });
 
+test('libraryType takes a run with no platform but an Illumina model as Illumina', async () => {
+  const findings = await libraryType.run(proposal([run('SRR1', { instrument_platform: undefined, instrument_model: 'Illumina NovaSeq 6000' }), run('SRR2')]));
+  assert.deepEqual(errors(findings), []);
+});
+
 test('libraryType sums technical replicates per sample before the depth floor', async () => {
   const p = proposal([run('SRR1', { read_count: '600000' }), run('SRR3', { read_count: '600000' }), run('SRR2', { read_count: '999999' })]);
   const sheet = join(p.proposalDir, 'curated/tfakST1/samplesheet.csv');
@@ -187,7 +192,7 @@ test('consistency passes checkCurated errors through', async () => {
 });
 
 import { perlParse } from '../shared/scripts/dataset-types/bulk-rnaseq/validators/perl-parse.js';
-import { stf } from '../shared/scripts/dataset-types/bulk-rnaseq/validators/stf.js';
+import { stf } from '../shared/scripts/dataset-types/_validators/stf.js';
 
 const acd = { libDir: '/acd/Load/lib/perl', perl: '/usr/bin/perl', version: 'c0ffee' };
 const parsedAs = (parsed) => () => JSON.stringify(parsed);

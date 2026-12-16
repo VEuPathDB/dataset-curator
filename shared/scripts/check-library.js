@@ -21,10 +21,10 @@ try {
 } catch (e) { console.error(`${e.message}\n${usage}`); process.exit(1); }
 const { values: { type }, positionals: [accession] } = parsed;
 if (!accession || (type !== undefined && !typesWithStrategies.includes(type))) { console.error(usage); process.exit(1); }
-const strategies = type ? DATASET_TYPE_META[type].libraryStrategies : undefined;
+const meta = DATASET_TYPE_META[type ?? 'dnaseq'];
 const path = resolve(`.curation/tmp/${accession}_sra_metadata.json`);
 if (!existsSync(path)) { console.error(`Error: no ${path}; run fetch-sra-metadata.js ${accession} first`); process.exit(1); }
-const { projectErrors, runErrors, warnings } = libraryProblems(JSON.parse(readFileSync(path, 'utf-8')).runs ?? [], { strategies });
+const { projectErrors, runErrors, warnings } = libraryProblems(JSON.parse(readFileSync(path, 'utf-8')).runs ?? [], { strategies: meta.libraryStrategies, ...meta.library });
 for (const w of warnings) console.error(`Warning: ${w}`);
 for (const e of projectErrors) console.error(`Error: ${e}`);
 for (const e of runErrors) console.error(`Error: ${e} (drop this run from the sample annotations, or stop)`);

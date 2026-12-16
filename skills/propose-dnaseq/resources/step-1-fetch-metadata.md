@@ -86,10 +86,12 @@ same lists as JSON on stdout.
 | No run at all with `library_source` `GENOMIC` | Hard stop (project) |
 | A run with `read_count` or `base_count` 0 or missing | Run error |
 | A run whose `library_source` is not `GENOMIC` | Run error |
+| A run on a long-read (Nanopore, PacBio) or unknown platform | Run error |
 | `library_strategy` not `WGS` | Warning |
 | `library_selection` is an RNA selection (PolyA, cDNA, Oligo-dT, RT-PCR, Inverse rRNA, ...) | Warning |
 | Mean read length over 300 bp on an Illumina instrument | Warning |
-| Fewer than 1,000,000 reads in a BioSample sequenced only on Illumina | Warning |
+| A run on MGI (BGISEQ, DNBSEQ) or Ion Torrent | Warning |
+| Fewer than 100 Mb (bases) in a BioSample | Warning |
 
 | Exit | Meaning | What to do |
 |---|---|---|

@@ -95,8 +95,9 @@ now, and Phase 2 stops on it.
 ### Library checks again
 
 `write-proposal.js` re-runs the Step 1 hard stops over the runs the sample
-annotations use. A used run with no reads or a non-`GENOMIC` source refuses
-the proposal; a failing run left out of the annotations does not.
+annotations use. A used run with no reads, a non-`GENOMIC` source or a
+long-read or unknown platform refuses the proposal; a failing run left out
+of the annotations does not.
 
 The released-organism file must be for `--organism` and `--project`; one from
 another organism or project is refused, naming the `check-released-organism.js`

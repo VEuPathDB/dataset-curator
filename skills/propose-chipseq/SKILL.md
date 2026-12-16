@@ -106,6 +106,8 @@ run metadata from ENA and sample attributes from NCBI BioSample.
 `check-library.js` checks the runs are sequencing with reads and that their
 library strategy is one the experiment types use. The accepted strategies are
 ChIP-Seq, MNase-Seq, FAIRE-seq, DNase-Hypersensitivity, and WGS for inputs.
+Long-read (Nanopore, PacBio) and unknown platforms are refused like runs with
+no reads. It warns for a BioSample under 50 Mb.
 **Exit 1 is a hard stop**: report every `Error:` line to the curator and stop.
 **Exit 3** means only some runs fail: show the curator those runs; they must be
 left out of the Step 2 annotations (`write-proposal.js` refuses them if used).
@@ -315,7 +317,7 @@ card by hand. See [Step 6](resources/step-6-publish.md#merging-the-proposal-pr).
 ## Scripts
 
 - `scripts/fetch-sra-metadata.js` - Fetches SRA run metadata from ENA + BioSample attributes from NCBI
-- `scripts/check-library.js` - Checks the runs' library source, depth and strategy (`--type chipseq`): hard stops and warnings
+- `scripts/check-library.js` - Checks the runs' library source, platform, depth and strategy (`--type chipseq`): hard stops and warnings
 - `scripts/check-experiments.js` - Reports BioSamples whose runs span differing SRA experiments
 - `scripts/find-publications.js` - Linked papers for the BioProject, else Europe PMC candidates to confirm, with full-text links
 - `scripts/start-proposal.js`, `scripts/write-proposal.js`, `scripts/publish-proposal.js`, `scripts/merge-proposal.js` - proposal lifecycle

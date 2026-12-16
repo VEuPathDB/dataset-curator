@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { validateEntity } from '../../../lib/tools/study-wrangler.js';
+import { validateEntity } from '../../lib/tools/study-wrangler.js';
 
 const NAME = 'stf';
 

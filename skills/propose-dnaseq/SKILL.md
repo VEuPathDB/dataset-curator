@@ -98,7 +98,9 @@ node scripts/check-library.js <ACCESSION>
 `fetch-sra-metadata.js` writes `.curation/tmp/<ACCESSION>_sra_metadata.json`:
 run metadata from ENA and sample attributes from NCBI BioSample.
 
-`check-library.js` checks the runs are DNA sequencing with reads.
+`check-library.js` checks the runs are DNA sequencing with reads on a
+short-read platform: long-read (Nanopore, PacBio) and unknown platforms are
+refused like runs with no reads. It warns for a BioSample under 100 Mb.
 **Exit 1 is a hard stop**: report every `Error:` line to the curator and stop.
 **Exit 3** means only some runs fail: show the curator those runs; they must be
 left out of the Step 2 annotations (`write-proposal.js` refuses them if used).
@@ -305,7 +307,7 @@ card by hand. See [Step 6](resources/step-6-publish.md#merging-the-proposal-pr).
 ## Scripts
 
 - `scripts/fetch-sra-metadata.js` - Fetches SRA run metadata from ENA + BioSample attributes from NCBI
-- `scripts/check-library.js` - Checks the runs are DNA sequencing with reads: hard stops and warnings
+- `scripts/check-library.js` - Checks the runs are short-read DNA sequencing with reads, and their depth: hard stops and warnings
 - `scripts/check-experiments.js` - Reports BioSamples whose runs span differing SRA experiments
 - `scripts/find-publications.js` - Linked papers for the BioProject, else Europe PMC candidates to confirm, with full-text links
 - `scripts/check-released-organism.js` - Confirms the organism is on the released site and records its chromosome count
