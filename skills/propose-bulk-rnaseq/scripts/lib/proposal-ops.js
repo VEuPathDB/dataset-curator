@@ -238,9 +238,12 @@ function assertNamesAreFree(git, rebuildRef, m, entries, type, proposalId, class
 
 /**
  * The identity of a single-entry type's one dataset: curator overrides first, then what the type
- * derives from the inputs. Other types' entries come from preprocessing, so they get null.
+ * derives from the inputs. Other types' entries come from deriveEntries or preprocessing, so they get null.
  */
 function entryIdentityFor(datasetType, stagedDir, manifest, overrides, repoPath) {
+  if (overrides.entries !== undefined && !datasetType.deriveEntries) {
+    throw new Error(`${manifest.datasetType} proposals take no entries override`);
+  }
   if (!datasetType.singleEntry) {
     if (overrides.name !== undefined || overrides.version !== undefined) {
       throw new Error(`${manifest.datasetType} proposals take no name or version; their dataset entries come from preprocessing`);
@@ -261,6 +264,22 @@ function entryIdentityFor(datasetType, stagedDir, manifest, overrides, repoPath)
   const errors = entryIdentityErrors(identity, { accession: manifest.accession, literalOnly: true });
   if (errors.length) throw new Error(`Invalid dataset identity for ${manifest.accession}:\n  - ${errors.join('\n  - ')}`);
   return identity;
+}
+
+/** The entries a deriveEntries type's curator chose, each a valid literal identity; its own records are written to curated/. */
+function chosenEntries(datasetType, stagedDir, manifest, entryOverrides, classOf) {
+  const classDefs = Object.fromEntries(datasetType.datasetClasses.map((c) => [c, classOf(c)]));
+  const { entries, ownRecords = {} } = datasetType.deriveEntries(stagedDir, entryOverrides, classDefs);
+  const allowed = datasetType.ownRecordFiles ?? [];
+  for (const [f, record] of Object.entries(ownRecords)) {
+    if (!allowed.includes(f)) throw new Error(`deriveEntries returned ${f}, which is not among ${manifest.datasetType}'s ownRecordFiles (${allowed.join(', ')})`);
+    writeFileSync(join(stagedDir, 'curated', f), JSON.stringify(record, null, 2) + '\n');
+  }
+  for (const e of entries) {
+    const errors = entryIdentityErrors(e, { accession: manifest.accession, literalOnly: true });
+    if (errors.length) throw new Error(`Invalid dataset identity for ${manifest.accession}:\n  - ${errors.join('\n  - ')}`);
+  }
+  return entries;
 }
 
 /**
@@ -467,7 +486,7 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
     }
     const identity = entryIdentityFor(datasetType, staged, full, overrideValues, repoPath);
     // Read before the proposal directory is replaced; a single-entry type re-derives its entry instead.
-    const kept = identity ? null : keptFromPreprocessing(git, repoPath, proposalId, full, workingManifest !== undefined);
+    const kept = identity || datasetType.deriveEntries ? null : keptFromPreprocessing(git, repoPath, proposalId, full, workingManifest !== undefined);
     datasetType.normalizeCurated?.(staged, overrideValues.dataset);
 
     let presenter = null;
@@ -498,6 +517,8 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
     if (identity) {
       const { props, source } = datasetType.deriveDataset(staged, classOf(identity.datasetClass), overrideValues.dataset);
       entries = [{ ...identity, props, source }];
+    } else if (datasetType.deriveEntries) {
+      entries = chosenEntries(datasetType, staged, full, overrideValues.entries, classOf);
     } else {
       entries = kept.entries;
     }

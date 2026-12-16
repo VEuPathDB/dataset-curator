@@ -54,7 +54,7 @@ export function findInputBySuffix(proposalDir, suffix) {
   return matches.length ? readFileSync(join(dir, matches[0]), 'utf-8') : null;
 }
 
-export const OVERRIDE_SECTIONS = ['name', 'version', 'presenter', 'dataset', 'organism', 'annotation', 'staging', 'update'];
+export const OVERRIDE_SECTIONS = ['name', 'version', 'presenter', 'dataset', 'organism', 'annotation', 'staging', 'update', 'entries'];
 const DATASET_OVERRIDE_KEYS = ['props', 'source'];
 const UPDATE_OVERRIDE_KEYS = ['datasetClass', 'functionalAnnotationSource', 'newEntry', 'text'];
 /** Organism props preprocessing adds (amend-proposal.js); a record holding them is schema version 2. */

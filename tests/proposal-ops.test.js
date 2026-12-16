@@ -1189,6 +1189,22 @@ test('a genome proposal refuses dataset overrides', async () => {
     /genome-assembly proposals take no dataset overrides; their dataset entries come from preprocessing/);
 });
 
+test('types without deriveEntries refuse an entries override', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo);
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  const overrides = join(root, 'overrides.json');
+  writeFileSync(overrides, JSON.stringify({ entries: [] }));
+  await assert.rejects(writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], warn: () => {}, overrides }),
+    /genome-assembly proposals take no entries override/);
+  const rna = setupRepo();
+  const rnaGit = createGit(rna.repo);
+  await startProposal({ git: rnaGit, ticket: stubTicket(), accession: 'PRJNA000003', datasetType: 'bulk-rnaseq' });
+  await assert.rejects(writeProposal({
+    rebuildBranch: REBUILD, git: rnaGit, repoPath: rna.repo, manifestInput: rnaManifestInput, curator: 'someone@apidb.org', ...rnaFiles(rna.root, { ...coldShock, entries: [] })
+  }), /bulk-rnaseq proposals take no entries override/);
+});
+
 test('re-writing a genome proposal keeps the working tree entries over master\'s when they differ', async () => {
   const { repo, root } = setupRepo();
   const git = createGit(repo);
