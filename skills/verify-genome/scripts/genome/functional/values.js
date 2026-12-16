@@ -72,6 +72,20 @@ export function ontologyTermValues(group) {
   return { values, bad };
 }
 
+/**
+ * A GeneDB (Companion) product value, `term=…;evidence=…;with=…[;is_preferred=true]`, as `{ term, preferred }`, or
+ * null when the value is a plain product name.
+ */
+export function parseGeneDbProduct(value) {
+  if (!value.startsWith('term=')) return null;
+  const fields = new Map(value.split(';').map((part) => {
+    const i = part.indexOf('=');
+    return i < 0 ? [part, ''] : [part.slice(0, i), part.slice(i + 1)];
+  }));
+  const term = cell(fields.get('term'));
+  return term ? { term, preferred: fields.get('is_preferred') === 'true' } : null;
+}
+
 export const isEc = (value) => EC.test(value);
 
 export function parseDbxref(value) {
