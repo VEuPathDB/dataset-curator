@@ -13,7 +13,7 @@ import {
 import { readContactIdsOnRef, CONTACTS_RELATIVE_PATH } from './contacts.js';
 import { assertClean, assertOnBranch } from './guards.js';
 import { loadDatasetType } from '../dataset-types/index.js';
-import { renderDatasets, datasetsOf, readerOnRef, constantsOf, assertValidEntries, entriesLabel, entryLabel, entryNamed, nameAdvice, isAmendedEntry } from '../dataset-types/_common.js';
+import { renderDatasets, datasetsOf, readerOnRef, constantsOf, assertValidEntries, entriesLabel, entryLabel, entryNamed, nameAdvice, isAmendedEntry, renderedPresenters } from '../dataset-types/_common.js';
 import { applyEdits, editLabel, editTarget } from './load-edits.js';
 import { memoClassOf } from './dataset-classes.js';
 import { datasetFilePath, datasetFileRelativePath, entryDatasetExists, insertDataset, namePatternClash } from './dataset-file.js';
@@ -411,7 +411,7 @@ async function assertSettledAsCommitted(git, manifest, { relDir, build, settled,
   if (committedPresenters) {
     const datasetType = await loadDatasetType(manifest.datasetType);
     const names = await withProposalFromRef(git, 'origin/master', relDir, (dir) => withSettledProposal(dir, manifest, settled,
-      (d) => [extractPresenterName(datasetType.renderPresenter(d, { build }))]));
+      (d) => renderedPresenters(datasetType, d, { build }).map(extractPresenterName)));
     if (names.join(' ') !== committedPresenters.join(' ')) refuse(committedPresenters, names);
   }
   const abbrevs = settled.map((o) => o.abbrev);
@@ -452,8 +452,7 @@ async function renderAndCheck(git, manifest, proposalDir, presenterPath, repoPat
       const missing = datasetType.presenterNames(dir).filter((n) => !presenterNameExists(presenterFile, n));
       if (missing.length) throw new Error(`Presenter ${missing.join(', ')} is not in ${presenterFileRelativePath(homeProject(m))}; ${m.datasetType} amends an existing presenter`);
     } else {
-      const xml = datasetType.renderPresenter(dir, { build });
-      presenters.push({ xml, name: extractPresenterName(xml) });
+      presenters.push(...renderedPresenters(datasetType, dir, { build }).map((xml) => ({ xml, name: extractPresenterName(xml) })));
       const taken = presenters.find((p) => presenterNameExists(presenterFile, p.name));
       if (taken) throw new Error(`Presenter "${taken.name}" already exists in ${presenterFileRelativePath(homeProject(m))}. It may already be loaded; ask before continuing.`);
     }

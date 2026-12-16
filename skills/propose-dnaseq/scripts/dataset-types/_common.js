@@ -634,3 +634,12 @@ export function requireBuild(build) {
   if (typeof build !== 'string' || build === '') throw new Error('renderPresenter needs a build: the ticket milestone at load, PREVIEW_BUILD in Phase 1');
   return build;
 }
+
+/** Each presenter's XML, in presenterNames order; none for a type that amends presenters. */
+export function renderedPresenters(datasetType, dir, { build }) {
+  if (datasetType.amendsPresenters) return [];
+  if (typeof datasetType.renderPresenter === 'function' && typeof datasetType.renderPresenters === 'function') {
+    throw new Error('Dataset type exports both renderPresenter and renderPresenters; it must export one');
+  }
+  return datasetType.renderPresenters?.(dir, { build }) ?? [datasetType.renderPresenter(dir, { build })];
+}

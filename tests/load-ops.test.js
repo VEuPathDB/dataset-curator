@@ -13,6 +13,8 @@ import { readOnRef } from '../shared/scripts/lib/manifest.js';
 import { formatDeliveryComment } from '../shared/scripts/lib/validation.js';
 import { PHASE1_RECORD } from './genome-work-area.js';
 import { fixtures, convertToDatasetsJson, initRepo, otherClone, stubTicket, stubGh as ghStub, loaded, loadedIn, alignTo } from './helpers.js';
+import { renderedPresenters } from '../shared/scripts/dataset-types/_common.js';
+import './fixtures/two-presenters-hook.js';
 
 // Only a verified (ready) proposal loads.
 const tickets = (opts) => stubTicket({ status: 'ready', builds: { 43: '03' }, ...opts });
@@ -1498,4 +1500,48 @@ test('a load refuses two genome entries that deliver to one directory, advising 
   const { repo } = amendedGenome({ entries: [...GENOME_ENTRIES, alias('NAFeature'), alias('NASequence')] });
   await assert.rejects(loadGenome(createGit(repo), repo, { dryRun: true }),
     /aliases gbProteinId and aliases gbProteinId both deliver to FungiDB\/tfakST-1\/alias\/gbProteinId\/2024-04-01\/final; delivery directories must be unique: make the names distinct, for example by appending a numeric suffix to one/);
+});
+
+/** Runs fn with the registry loading genome-assembly as a type that renders presenters A_RSRC and B_RSRC. */
+async function withTwoPresenters(fn) {
+  process.env.TWO_PRESENTERS_TYPE = '1';
+  try {
+    return await fn();
+  } finally {
+    delete process.env.TWO_PRESENTERS_TYPE;
+  }
+}
+
+test('loadProposal inserts every presenter a renderPresenters type renders and names them in the commit', async () => {
+  const { repo } = setupRepo();
+  genomeTicket42(repo);
+  const gh = ghStub({ url: 'https://github.com/VEuPathDB/VEuPathDatasets/pull/11' });
+  const git = createGit(repo, { exec: gh.exec });
+  const result = await withTwoPresenters(() => loadProposal({ git, ticket: tickets(), repoPath: repo, rebuildBranch: REBUILD, validate: noFindings, proposalId: 'GCA_000001.1' }));
+  assert.deepEqual(result.presenterNames, ['A_RSRC', 'B_RSRC']);
+  assert.equal(git.headSubject(), 'Load GCA_000001.1: add A_RSRC B_RSRC to FungiDB');
+  const presenterFile = git.showFile('origin/load/GCA_000001.1', 'Model/lib/xml/datasetPresenters/FungiDB.xml');
+  assert.match(presenterFile, /name="A_RSRC"/);
+  assert.match(presenterFile, /name="B_RSRC"/);
+});
+
+test('preconditions: a renderPresenters type refuses a presenter name already present', async () => {
+  const { repo } = setupRepo();
+  writeFileSync(join(repo, 'Model/lib/xml/datasetPresenters/FungiDB.xml'),
+    '<datasetPresenters>\n  <datasetPresenter name="B_RSRC"></datasetPresenter>\n</datasetPresenters>\n');
+  commitAll(repo, 'collide');
+  await assert.rejects(
+    withTwoPresenters(() => checkLoadPreconditions({ git: createGit(repo), ticket: tickets(), repoPath: repo, rebuildBranch: REBUILD, validate: noFindings, proposalId: 'GCA_000001.1' })),
+    /Presenter "B_RSRC" already exists/
+  );
+});
+
+test('renderedPresenters refuses a type exporting both renderPresenter and renderPresenters', () => {
+  const type = { renderPresenter: () => 'x', renderPresenters: () => ['x'] };
+  assert.throws(() => renderedPresenters(type, '/d', { build: '02' }), /exports both renderPresenter and renderPresenters/);
+});
+
+test('renderedPresenters wraps renderPresenter, and is empty for a type that amends presenters', () => {
+  assert.deepEqual(renderedPresenters({ renderPresenter: () => 'x' }, '/d', { build: '02' }), ['x']);
+  assert.deepEqual(renderedPresenters({ amendsPresenters: true, presenterNames: () => ['P'] }, '/d', { build: '02' }), []);
 });

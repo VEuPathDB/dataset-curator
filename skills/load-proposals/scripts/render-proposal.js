@@ -17,7 +17,7 @@ import { read as readManifest } from './lib/manifest.js';
 import { findRepoRoot } from './lib/config.js';
 import { memoClassOf } from './lib/dataset-classes.js';
 import { writeArtifacts, handoffNote } from './lib/artifacts.js';
-import { readPresenter, unknownInjectorProps, PREVIEW_BUILD, assertValidEntries, renderDatasets, entryDeliveries, constantsOf } from './dataset-types/_common.js';
+import { readPresenter, unknownInjectorProps, PREVIEW_BUILD, assertValidEntries, renderDatasets, entryDeliveries, constantsOf, renderedPresenters } from './dataset-types/_common.js';
 import { loadDatasetType } from './dataset-types/index.js';
 
 const USAGE = 'Usage: node render-proposal.js [--name | --dataset | --artifacts <dir>] [--build NN] <proposalDir>';
@@ -62,7 +62,7 @@ async function main() {
   } else {
     if (datasetType.amendsPresenters) throw new Error(`${manifest.datasetType} proposals have no presenter; they add a history row to ${datasetType.presenterNames(proposalDir).join(', ')} at load`);
     const build = values.build ?? PREVIEW_BUILD;
-    process.stdout.write(datasetType.renderPresenter(proposalDir, { build }) + '\n');
+    process.stdout.write(renderedPresenters(datasetType, proposalDir, { build }).join('\n\n') + '\n');
   }
 
   if (!values.name && datasetType.injectorDefaults) {

@@ -10,7 +10,7 @@ import { readContactIds, readContactName, contactsPath, CONTACTS_RELATIVE_PATH }
 import { assertClean, assertOnBranch } from './guards.js';
 import {
   readOverrides, assertValidPresenter, presenterPath, PRESENTER_FILENAME, DATASET_FILENAME, DATASETS_FILENAME, DATASETS_SCHEMA_VERSION,
-  PREVIEW_BUILD, renderDatasets, datasetsOf, readerOnRef, entryNamed, entryLabel, assertValidEntries, entryIdentityErrors, constantsOf, amendedOrganismOf, nameAdvice, isAmendedEntry
+  PREVIEW_BUILD, renderDatasets, datasetsOf, readerOnRef, entryNamed, entryLabel, assertValidEntries, entryIdentityErrors, constantsOf, amendedOrganismOf, nameAdvice, isAmendedEntry, renderedPresenters
 } from '../dataset-types/_common.js';
 import { loadDatasetType } from '../dataset-types/index.js';
 import { DATASET_TYPE_NAMES } from '../dataset-types/meta.js';
@@ -518,7 +518,7 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
       datasetType.assertCuratedAgree?.(staged);
       for (const w of datasetType.curatedWarnings?.(staged) ?? []) warn(`Warning: ${w}`);
     }
-    if (!datasetType.amendsPresenters) datasetType.renderPresenter(staged, { build: PREVIEW_BUILD });
+    renderedPresenters(datasetType, staged, { build: PREVIEW_BUILD });
 
     if (existsSync(dir)) rmSync(dir, { recursive: true });
     cpSync(staged, dir, { recursive: true });
