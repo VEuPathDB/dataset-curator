@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "displayName": "Proteomics of Acanthamoeba castellanii encystation",
+  "shortDisplayName": "Encystation proteomics",
+  "shortAttribution": "Stefely et al.",
+  "summary": "Proteomics of <i>Acanthamoeba castellanii</i> encystation",
+  "description": "TMT and label-free quantitation of encystation.",
+  "methodology": "",
+  "protocol": "",
+  "caveat": "",
+  "acknowledgement": "",
+  "releasePolicy": "",
+  "pubmedIds": [],
+  "links": [],
+  "history": {},
+  "injectorProps": {}
+}

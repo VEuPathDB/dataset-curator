@@ -1,0 +1,59 @@
+import { loadManifest, readCuratedJson, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
+import { organismsOf } from '../../lib/manifest.js';
+
+export const SAMPLES_FILENAME = 'samples.json';
+export const SAMPLES_SCHEMA_VERSION = 1;
+const STAGING_ROOT = '/veupath/dataStaging';
+const OVERRIDE_KEYS = ['datasetClass', 'name', 'version', 'organism', 'props', 'samples'];
+
+const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
+export const entryKey = (e) => `${e.datasetClass}/${e.name}`;
+
+/** Phase 1: the curator's entries as datasets.json entries, with each entry's organism and samples in samples.json. */
+export function deriveEntries(dir, overrideEntries, classDefs) {
+  const m = loadManifest(dir);
+  if (!Array.isArray(overrideEntries) || !overrideEntries.length) throw new Error('proteomics needs "entries" in --overrides: a non-empty array of entries');
+  const source = { type: 'server', paths: [`${STAGING_ROOT}/${m.accession}`] };
+  const entries = [];
+  const samples = {};
+  overrideEntries.forEach((o, i) => {
+    if (!isObject(o)) throw new Error(`entries[${i}] must be an object`);
+    const unknown = Object.keys(o).filter((k) => !OVERRIDE_KEYS.includes(k));
+    if (unknown.length) throw new Error(`entries[${i}] has unknown keys ${unknown.join(', ')}; allowed: ${OVERRIDE_KEYS.join(', ')}`);
+    const classDef = classDefs[o.datasetClass];
+    if (!classDef) throw new Error(`entries[${i}].datasetClass must be one of ${Object.keys(classDefs).join(', ')}`);
+    const record = { schemaVersion: DATASET_SCHEMA_VERSION, props: o.props ?? {}, source };
+    assertValidDataset(record, classDef, {}, `entries[${i}] (${entryKey(o)})`);
+    entries.push({ datasetClass: o.datasetClass, name: o.name, version: o.version, props: record.props, source });
+    samples[entryKey(o)] = { organism: o.organism, samples: o.samples };
+  });
+  return { entries, ownRecords: { [SAMPLES_FILENAME]: { schemaVersion: SAMPLES_SCHEMA_VERSION, entries: samples } } };
+}
+
+export function checkCurated(dir) {
+  const m = loadManifest(dir);
+  const organisms = organismsOf(m);
+  const recorded = readCuratedJson(dir, SAMPLES_FILENAME).entries ?? {};
+  const errors = [];
+  const seen = new Set();
+  for (const e of datasetsOf(dir, m, { lenient: true })) {
+    const key = entryKey(e);
+    if (seen.has(key)) {
+      errors.push(`entry ${key} appears twice`);
+      continue;
+    }
+    seen.add(key);
+    const r = recorded[key];
+    if (r && !organisms.includes(r.organism)) errors.push(`entry ${key}: organism ${r.organism} is not in the manifest`);
+    if (!Array.isArray(r?.samples) || !r.samples.length) {
+      errors.push(`entry ${key} has no samples in samples.json`);
+      continue;
+    }
+    const ids = r.samples.map((s) => s?.sampleId);
+    for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) errors.push(`entry ${key}: sampleId ${id} appears twice`);
+  }
+  for (const key of Object.keys(recorded).filter((k) => !seen.has(k))) errors.push(`samples.json names ${key}, which datasets.json does not hold`);
+  return errors;
+}
+
+export const assertCuratedAgree = assertCuratedAgreeWith(checkCurated);
