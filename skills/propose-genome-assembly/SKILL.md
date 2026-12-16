@@ -139,10 +139,12 @@ as the default (`annotation_info` present → GenBank):
   Record only what the curator gives; if they don't know an answer, stop and
   have them find out from the data provider.
 
-  Also ask for the file names. Put the answers in the overrides as `annotation`
-  and the files as `staging` (see Step 5 details), and tell the curator the
-  files must be in `yew:/veupath/dataStaging/<PROPOSAL>/` before verification.
-  This skill does not check or upload them. Before writing the proposal, show
+  Also ask for the files: for each, its public download URL (and checksum, when
+  the site lists one) if it has one, else its file name. Put the answers in the
+  overrides as `annotation` and the files as `staging` (see Step 5 details).
+  Tell the curator that files listed by name must be in
+  `yew:/veupath/dataStaging/<PROPOSAL>/` before verification; files listed by
+  URL are downloaded then. This skill does not check or upload them. Before writing the proposal, show
   the curator the answers exactly as they will be recorded and have them
   confirm.
 - **None**: set `"annotation": { "source": "none" }`.

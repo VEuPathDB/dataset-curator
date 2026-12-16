@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { validate, read, write, organismsOf, organismRuleOf, parseExternalIds, idsOf, projectOf, proposedAbbrevOf, homeProject, projectsOf, siblingProposalId, isProposalIdFor } from '../shared/scripts/lib/manifest.js';
+import { validate, read, write, organismsOf, organismRuleOf, parseExternalIds, idsOf, projectOf, proposedAbbrevOf, homeProject, projectsOf, siblingProposalId, isProposalIdFor, urlFileName, withStagedPaths } from '../shared/scripts/lib/manifest.js';
 import { loadManifest } from '../shared/scripts/dataset-types/_common.js';
 import { ORGANISM_RULES } from '../shared/scripts/dataset-types/organism-rules.js';
 import { DATASET_TYPES } from './helpers.js';
@@ -136,7 +136,7 @@ test('staging lists relative paths with optional sha256', () => {
     'staging[3].size is not a staging field',
     'staging lists x twice'
   ]);
-  assert.deepEqual(validate({ ...valid(), staging: {} }), ['staging must be an array of { path, sha256? }']);
+  assert.deepEqual(validate({ ...valid(), staging: {} }), ['staging must be an array of { path, sha256? } or { path, url, sha256?, md5? }']);
   assert.deepEqual(validate({ ...valid(), staging: [{ path: 'reads/' }] }), ['staging[0].path must name a file, not end in "/"']);
 });
 
@@ -350,7 +350,7 @@ test('a provider annotation needs provider, version and staged files', () => {
     'annotation.version is required when source is "provider"'
   ]);
   assert.deepEqual(validate({ ...genome(), annotation: { source: 'provider', provider: 'JGI', version: '1' } }),
-    ['a provider annotation needs its files listed in manifest "staging", in dataStaging/<proposal id>/']);
+    ['a provider annotation needs its files listed in manifest "staging", in dataStaging/<proposal id>/ or by https url']);
 });
 
 test('a provider annotation may name its functional annotation as a pair, and a note', () => {
@@ -371,4 +371,33 @@ test('a provider annotation may name its functional annotation as a pair, and a 
 test('annotation applies only to genome proposals', () => {
   assert.deepEqual(validate({ ...valid(), annotation: { source: 'genbank' } }),
     ['annotation applies to genome-assembly proposals, not bulk-rnaseq']);
+});
+
+test('a provider annotation may list its files by https url, named by the URL\'s file name, with optional sha256 and md5', () => {
+  const provider = { source: 'provider', provider: 'BPRC', version: '2026-03-17' };
+  const url = 'https://zenodo.org/records/19064925/files/PcyBe_2C7_scaffold.out.gff3';
+  const ok = { path: 'PcyBe_2C7_scaffold.out.gff3', url, sha256: 'a'.repeat(64), md5: 'b'.repeat(32) };
+  assert.deepEqual(validate({ ...genome(), annotation: provider, staging: [ok, { path: 'proteins.fasta' }] }), []);
+  assert.deepEqual(validate({ ...genome(), annotation: provider, staging: [
+    { path: 'x.gff3', url: 'http://zenodo.org/files/x.gff3' },
+    { path: 'other.gff3', url },
+    { path: 'records', url: 'https://zenodo.org/records/' },
+    { ...ok, md5: 'XYZ', size: 1 }
+  ] }), [
+    'staging[0].url must be an https URL',
+    'staging[1].path must be the URL\'s file name, PcyBe_2C7_scaffold.out.gff3',
+    'staging[2].url must end in a file name of letters, digits, _, . and -; "" is not one',
+    'staging[3].md5 must be 32 lowercase hex characters',
+    'staging[3].size is not a staging field'
+  ]);
+  assert.deepEqual(validate({ ...genome(), staging: [ok] }),
+    ['staging entries with a url are for a provider annotation; list other files in dataStaging/<proposal id>/']);
+});
+
+test('withStagedPaths names a URL entry after its file, decoded, and leaves the rest alone', () => {
+  assert.equal(urlFileName('https://example.org/a/My%20File.gff3?download=1'), 'My File.gff3');
+  assert.deepEqual(withStagedPaths([{ url: 'https://zenodo.org/records/1/files/a.gff3', md5: 'b'.repeat(32) }, { path: 'p.fa' }, { path: 'named', url: 'https://x.org/y' }]), [
+    { path: 'a.gff3', url: 'https://zenodo.org/records/1/files/a.gff3', md5: 'b'.repeat(32) }, { path: 'p.fa' }, { path: 'named', url: 'https://x.org/y' }
+  ]);
+  assert.equal(withStagedPaths(undefined), undefined);
 });

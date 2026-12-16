@@ -161,20 +161,58 @@ export function ticketErrors(ticket) {
   return errors;
 }
 
-/** Problems with the dataStaging file list; empty when absent or well formed. */
+const STAGED_FIELDS = ['path', 'sha256'];
+const DOWNLOADED_FIELDS = ['path', 'url', 'sha256', 'md5'];
+const HTTPS_URL = /^https:\/\/[^\s/]+\/\S+$/;
+
+/** The file name a download URL gives: the last segment of its path, decoded; '' when it has none. */
+export function urlFileName(url) {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split('/').at(-1));
+  } catch {
+    return '';
+  }
+}
+
+/** A staging entry with a url is downloaded from it by preprocessing; the others are in dataStaging/<proposal id>/. */
+export const isDownloaded = (entry) => entry?.url !== undefined;
+
+/**
+ * A staging entry without a path takes its URL's file name, so a curator can list a download by URL alone.
+ * Entries already well formed are returned as they are.
+ */
+export function withStagedPaths(staging) {
+  if (!Array.isArray(staging)) return staging;
+  return staging.map((s) => (isDownloaded(s) && s.path === undefined && typeof s.url === 'string' ? { path: urlFileName(s.url), ...s } : s));
+}
+
+function downloadErrors(s, at) {
+  const errors = [];
+  if (typeof s.url !== 'string' || !HTTPS_URL.test(s.url)) return [`${at}.url must be an https URL`];
+  const name = urlFileName(s.url);
+  if (!/^[\w.-]+$/.test(name)) errors.push(`${at}.url must end in a file name of letters, digits, _, . and -; "${name}" is not one`);
+  else if (s.path !== name) errors.push(`${at}.path must be the URL's file name, ${name}`);
+  if (s.md5 !== undefined && !/^[0-9a-f]{32}$/.test(s.md5)) errors.push(`${at}.md5 must be 32 lowercase hex characters`);
+  return errors;
+}
+
+/** Problems with the staging file list; empty when absent or well formed. */
 function stagingErrors(staging) {
   if (staging === undefined) return [];
-  if (!Array.isArray(staging)) return ['staging must be an array of { path, sha256? }'];
+  if (!Array.isArray(staging)) return ['staging must be an array of { path, sha256? } or { path, url, sha256?, md5? }'];
   const errors = [];
   staging.forEach((s, i) => {
     const at = `staging[${i}]`;
-    if (typeof s?.path !== 'string' || !s.path || s.path.startsWith('/') || s.path.split('/').includes('..')) {
+    if (isDownloaded(s)) {
+      errors.push(...downloadErrors(s, at));
+    } else if (typeof s?.path !== 'string' || !s.path || s.path.startsWith('/') || s.path.split('/').includes('..')) {
       errors.push(`${at}.path must be a relative path inside dataStaging/<proposal id>/`);
     } else if (s.path.endsWith('/')) {
       errors.push(`${at}.path must name a file, not end in "/"`);
     }
     if (s?.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(s.sha256)) errors.push(`${at}.sha256 must be 64 lowercase hex characters`);
-    for (const k of Object.keys(s ?? {}).filter((k) => k !== 'path' && k !== 'sha256')) errors.push(`${at}.${k} is not a staging field`);
+    const fields = isDownloaded(s) ? DOWNLOADED_FIELDS : STAGED_FIELDS;
+    for (const k of Object.keys(s ?? {}).filter((k) => !fields.includes(k))) errors.push(`${at}.${k} is not a staging field`);
   });
   const paths = staging.map((s) => s?.path).filter((p) => typeof p === 'string');
   for (const p of new Set(paths.filter((p, i) => paths.indexOf(p) !== i))) errors.push(`staging lists ${p} twice`);
@@ -207,7 +245,7 @@ function annotationErrors(m) {
       if (!isText(a[k])) errors.push(`annotation.${k} must be a non-empty string`);
     }
     if (!Array.isArray(m.staging) || !m.staging.length) {
-      errors.push('a provider annotation needs its files listed in manifest "staging", in dataStaging/<proposal id>/');
+      errors.push('a provider annotation needs its files listed in manifest "staging", in dataStaging/<proposal id>/ or by https url');
     }
   } else {
     for (const k of PROVENANCE_FIELDS.filter((k) => a[k] !== undefined)) errors.push(`annotation.${k} applies only when source is "provider"`);
@@ -266,6 +304,9 @@ export function validate(m, { dirName, contactIds, settled = false, unplacedOk =
 
   if (m.ticket !== undefined) for (const e of ticketErrors(m.ticket)) push(e);
   errors.push(...stagingErrors(m.staging));
+  if (Array.isArray(m.staging) && m.staging.some(isDownloaded) && m.annotation?.source !== 'provider') {
+    push('staging entries with a url are for a provider annotation; list other files in dataStaging/<proposal id>/');
+  }
   errors.push(...annotationErrors(m));
 
   if (typeof m.curator !== 'string' || !/^[^@\s]+@[^@\s]+$/.test(m.curator)) {

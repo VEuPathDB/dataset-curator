@@ -7,6 +7,7 @@ import { workPaths } from '../../genome/workdir.js';
 import { trialPaths } from '../../genome/trial/record.js';
 import { reportPaths } from '../../genome/report/record.js';
 import { loadManifest } from '../_common.js';
+import { isDownloaded } from '../../lib/manifest.js';
 import { commandsText } from './commands.js';
 import { preprocessedProblems, readPreprocessed, RERUN_TRIAL } from './preprocess.js';
 import { isFeaturesClass, isSequenceClass, partitionOf, roleOf } from './entries.js';
@@ -145,7 +146,7 @@ function functionalFiles(location, records, workArea) {
 const primaryHasFeatures = (records) => records.genomeBuild.partitions.some((p) => p.role === 'primary' && p.featureCount > 0);
 
 export function preprocessedFiles(proposalDir, location, { workArea, report = null, cache = {} }) {
-  const shared = checkedRecords(workArea, report, cache, new Set((loadManifest(proposalDir).staging ?? []).map((st) => st.path)));
+  const shared = checkedRecords(workArea, report, cache, new Set((loadManifest(proposalDir).staging ?? []).filter((st) => !isDownloaded(st)).map((st) => st.path)));
   const problems = [...shared.problems];
   if (!shared.records) return { files: [], problems, provenance: null };
   const { records } = shared;

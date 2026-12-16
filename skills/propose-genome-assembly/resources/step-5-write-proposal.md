@@ -91,6 +91,22 @@ invalid:
 Paths are relative to `yew:/veupath/dataStaging/<PROPOSAL>/`. This skill does
 not check or upload the files; preprocessing pulls and checks them.
 
+When a file has a public, stable download URL (a Zenodo or Figshare record, a
+journal supplement), list it by URL instead, and it need not go to dataStaging:
+preprocessing downloads it. Give the file's own download URL, not a landing
+page, and its checksum when the site publishes one:
+
+```json
+"staging": [
+  { "url": "https://zenodo.org/records/1234567/files/Tfak_ST-1.gff3", "md5": "<md5 the record lists>" },
+  { "path": "Tfak_ST-1_proteins.fasta" }
+]
+```
+
+`path` is filled in from the URL's file name. A `url` entry needs a provider
+annotation, and `sha256` and `md5` are optional; the verification refuses a
+downloaded file whose checksum differs.
+
 ### Provenance of a provider annotation
 
 The data loading team needs to know where a provider annotation came from, and

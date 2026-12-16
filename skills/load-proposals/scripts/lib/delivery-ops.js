@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, existsSync, readdirSync, rmdirSync, lstatSync, mkd
 import { dirname, join, normalize } from 'node:path';
 import { tmpdir } from 'node:os';
 import { sha256File } from './file-hash.js';
-import { proposalRelativePath, projectOf } from './manifest.js';
+import { isDownloaded, proposalRelativePath, projectOf } from './manifest.js';
 import { verifiableTicket, currentReport } from './verification-ops.js';
 import { hasValidators } from '../dataset-types/validators.js';
 import { loadDatasetType } from '../dataset-types/index.js';
@@ -148,7 +148,7 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
       assertDeliverable({ dir, finals, workspace: worked });
       const missing = deliveryProblems(locations, files, sources);
       if (missing.length) throw new Error(`${proposalId}: the delivery lacks what its dataset entries load:\n  - ${missing.join('\n  - ')}`);
-      const listed = manifest.staging ?? [];
+      const listed = (manifest.staging ?? []).filter((s) => !isDownloaded(s));
       // A cache beside the delivery: a re-run after a failed check pulls only what changed.
       const stagingDir = `${dir}.staging`;
       const copies = datasetType.stagedCopies ? datasetType.stagedCopies(workAreaOf(typeDir, proposalId)) : [];

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import {
   write as writeManifest, read as readManifest, readTicketOnRef, readWorkingTreeTicket, validate, organismsOf, organismRuleOf, namesGenusAndSpecies,
   idsOf, projectsOf, proposalRelativePath, proposalBranch, siblingProposalId, manifestRelativePath, MANIFEST_FILENAME, PROPOSALS_DIR, homeProject,
-  datasetTypeExists, announce
+  datasetTypeExists, announce, isDownloaded, withStagedPaths
 } from './manifest.js';
 import { readContactIds, readContactName, contactsPath, CONTACTS_RELATIVE_PATH } from './contacts.js';
 import { assertClean, assertOnBranch } from './guards.js';
@@ -415,7 +415,7 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
   // the working tree's manifest, when present, wins over master's as a whole.
   const existing = workingManifest ?? manifestOn(git, 'origin/master', proposalId) ?? {};
   const carried = (key) => overrideValues[key] ?? existing[key];
-  const staging = carried('staging');
+  const staging = withStagedPaths(carried('staging'));
   const chosenAnnotation = overrideValues.annotation ?? (existing.annotation?.source === 'provider' ? existing.annotation : undefined);
   const manifest = {
     schemaVersion: 4,
@@ -640,7 +640,8 @@ export async function publishProposal({ git, ticket, repoPath, proposalId, build
     `Structural annotation: ${a.provider}, ${a.version}`,
     `Functional annotation: ${a.functionalProvider === undefined ? 'not given' : `${a.functionalProvider}, ${a.functionalVersion}`}`,
     ...(a.note === undefined ? [] : [`Annotation note: ${a.note}`]),
-    `Staged files: ${(staging ?? []).map((f) => f.path).join(', ') || 'none'}`
+    `Staged files: ${(staging ?? []).filter((f) => !isDownloaded(f)).map((f) => f.path).join(', ') || 'none'}`,
+    ...(staging ?? []).filter(isDownloaded).map((f) => `Downloaded by preprocessing: ${f.path} from ${f.url}`)
   ]);
   const summary = [
     `Proposal: \`${proposalRelativePath(proposalId)}\``,

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { sha256File } from '../../lib/file-hash.js';
+import { isDownloaded } from '../../lib/manifest.js';
 import { readGenomeBuild, partitionName } from '../../genome/genome-build.js';
 import { PipelineError, readJson, workPaths } from '../../genome/workdir.js';
 import { readTrialRecord, trialPaths } from '../../genome/trial/record.js';
@@ -24,9 +25,26 @@ function readFetchRecord(workArea) {
 
 const REFETCH_PROVIDER = `start a fresh work area and run ${PIPELINE} fetch with the proposal's provider annotation`;
 
+/** Where a downloaded provider file and the proposal's staging entry for it disagree: URL, then the checksums it gives. */
+function downloadProblems(role, file, download) {
+  const refetch = `run ${PIPELINE} fetch with --provider${role === 'gff' ? 'Gff' : 'Protein'} ${download.url}`;
+  if (file.url !== download.url) {
+    return [`fetch/${file.name} came from ${file.url ?? file.source}, but the proposal downloads it from ${download.url}; ${refetch}`];
+  }
+  const errors = [];
+  if (download.sha256 && download.sha256 !== file.sha256) {
+    errors.push(`fetch/${file.name} has sha256 ${file.sha256}, but the proposal gives ${download.sha256} for ${download.url}; the file at the URL changed, so ask the curator which is right`);
+  }
+  if (download.md5 && download.md5 !== file.md5) {
+    errors.push(`fetch/${file.name} has md5 ${file.md5 ?? 'unrecorded'}, but the proposal gives ${download.md5} for ${download.url}; the file at the URL changed, so ask the curator which is right`);
+  }
+  return errors;
+}
+
 /**
  * Where the work area's annotation and the proposal's disagree: { errors, warnings }. The source and the provider's name
- * and version must match, and so must the sha256 of a provider file the manifest stages under the same name; a functional
+ * and version must match, and so must the sha256 of a provider file the manifest stages under the same name; a file the
+ * manifest downloads must come from its URL, with the sha256 and md5 the manifest gives; a functional
  * provider or version other than the structural one is a warning (functional datasets are named after the structural provider).
  */
 export function annotationProblems(fetch, annotation, staging = []) {
@@ -45,9 +63,19 @@ export function annotationProblems(fetch, annotation, staging = []) {
   for (const role of ['gff', 'protein']) {
     const file = fetch.files?.[role];
     if (file?.origin !== 'provider') continue;
+    const download = staging.find((s) => isDownloaded(s) && s.path === file.name);
+    if (download) {
+      errors.push(...downloadProblems(role, file, download));
+      continue;
+    }
     const staged = staging.find((s) => s.path.split('/').at(-1) === file.name && s.sha256);
     if (staged && staged.sha256 !== file.sha256) {
       errors.push(`fetch/${file.name} (sha256 ${file.sha256}) is not the file the proposal stages as ${staged.path} (sha256 ${staged.sha256}); copy the staged file again and ${REFETCH_PROVIDER}`);
+    }
+  }
+  for (const download of staging.filter(isDownloaded)) {
+    if (!['gff', 'protein'].some((role) => fetch.files?.[role]?.name === download.path)) {
+      errors.push(`the proposal downloads ${download.path} from ${download.url}, but fetch.json has no provider file of that name; run fetch with --providerGff or --providerProtein ${download.url}`);
     }
   }
   for (const [key, structural] of [['functionalProvider', 'provider'], ['functionalVersion', 'version']]) {
