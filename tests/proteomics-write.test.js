@@ -18,9 +18,10 @@ const manifestInput = {
 };
 
 const overrides = {
+  staging: ['tmt.tab', 'peptides.tab'].map((path) => ({ path, sha256: '0'.repeat(64) })),
   entries: [
-    { datasetClass: QUANT, name: 'Encystation_TMT', version: '2026-12-16', organism: 'tfakST1', props: { hasTimeSeries: 'true' }, samples: [{ sampleId: 'T0', label: '0h' }] },
-    { datasetClass: PEPTIDE, name: 'Encystation_TMT', version: '2026-12-16', organism: 'tfakST1', props: { genomeVersion: '$$genomeVersion$$' }, samples: [{ sampleId: 'P', label: 'Peptides' }] }
+    { datasetClass: QUANT, name: 'Encystation_TMT', version: '2026-12-16', organism: 'tfakST1', props: { hasTimeSeries: 'true' }, staged: 'tmt.tab', samples: [{ sampleId: 'T0', label: '0h' }] },
+    { datasetClass: PEPTIDE, name: 'Encystation_TMT', version: '2026-12-16', organism: 'tfakST1', props: { genomeVersion: '$$genomeVersion$$' }, staged: 'peptides.tab', samples: [{ sampleId: 'P', label: 'Peptides' }] }
   ],
   presenter: {
     shared: { pubmedIds: ['12345'] },
@@ -53,12 +54,17 @@ async function write(over, { pending, warn = () => {} } = {}) {
   const git = createGit(repo);
   await startProposal({ git, ticket: stubTicket(), accession: ACCESSION, datasetType: 'proteomics' });
   mkdirSync(join(root, 'tmp'), { recursive: true });
-  const input = join(root, 'tmp', `${ACCESSION}_staged.json`);
-  cpSync(join(fixtures, 'proposals', ACCESSION, 'inputs', `${ACCESSION}_staged.json`), input);
-  const path = join(root, 'overrides.json');
-  writeFileSync(path, JSON.stringify(over));
+  const inputs = ['tmt.tab', 'peptides.tab'].map((f) => `${ACCESSION}_staged_${f}.json`).map((n) => {
+    cpSync(join(fixtures, 'proposals', ACCESSION, 'inputs', n), join(root, 'tmp', n));
+    return join(root, 'tmp', n);
+  });
   const input0 = pending ? { ...manifestInput, organism: PENDING } : manifestInput;
-  return writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput: input0, curator: 'someone@apidb.org', inputs: [input], curated: [], warn, overrides: path });
+  const run = (o) => {
+    const path = join(root, 'overrides.json');
+    writeFileSync(path, JSON.stringify(o));
+    return writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput: input0, curator: 'someone@apidb.org', inputs, curated: [], warn, overrides: path });
+  };
+  return { ...(await run(over)), rewrite: run };
 }
 
 const readJson = (dir, f) => JSON.parse(readFileSync(join(dir, 'curated', f), 'utf-8'));
@@ -68,6 +74,7 @@ test('write-proposal writes a proteomics proposal: entries, samples.json and the
   const datasets = readJson(dir, 'datasets.json').datasets;
   assert.deepEqual(datasets.map((e) => [e.datasetClass, e.name]), [[QUANT, 'Encystation_TMT'], [PEPTIDE, 'Encystation_TMT']]);
   assert.equal(datasets[1].props.fileNameRegex, '\\.tab$');
+  assert.deepEqual(datasets.map((e) => e.source.paths[0].split('/').pop()), ['tmt.tab', 'peptides.tab']);
   assert.deepEqual(Object.keys(readJson(dir, 'samples.json').entries), [`${QUANT}/Encystation_TMT`, `${PEPTIDE}/Encystation_TMT`]);
   const presenter = readJson(dir, 'presenter.json');
   assert.deepEqual(presenter.shared.pubmedIds, ['12345']);
@@ -96,4 +103,18 @@ test('write-proposal refuses a proteomics proposal whose samples.json disagrees 
   const bad = structuredClone(overrides);
   bad.entries[1].samples = [];
   await assert.rejects(write(bad), new RegExp(`Curated artifacts of ${ACCESSION} disagree:\\n  - entry ${PEPTIDE}/Encystation_TMT has no samples in samples.json`));
+});
+
+test('re-writing after changing one entry keeps the others', async () => {
+  const { rewrite } = await write(overrides);
+  const changed = structuredClone(overrides);
+  changed.entries[0].version = '2026-12-17';
+  changed.entries[0].samples.push({ sampleId: 'T8', label: '8h' });
+  const { dir } = await rewrite(changed);
+  const datasets = readJson(dir, 'datasets.json').datasets;
+  assert.deepEqual(datasets.map((e) => e.version), ['2026-12-17', '2026-12-16']);
+  const samples = readJson(dir, 'samples.json').entries;
+  assert.equal(samples[`${QUANT}/Encystation_TMT`].samples.length, 2);
+  assert.deepEqual(samples[`${PEPTIDE}/Encystation_TMT`].samples, [{ sampleId: 'P', label: 'Peptides' }]);
+  assert.equal(readJson(dir, 'presenter.json').entries[`${PEPTIDE}/Encystation_TMT`].shortAttribution, 'Stefely et al.');
 });

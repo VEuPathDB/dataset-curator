@@ -1,8 +1,8 @@
 import {
-  loadManifest, readCuratedJson, presenterPath, parseJson, validatePresenter, blankPropErrors, datasetsOf,
+  loadManifest, readCuratedJson, readInputJson, presenterPath, parseJson, validatePresenter, blankPropErrors, datasetsOf,
   escapeXml, injectorProps, requireBuild, presenterBodyXml, PRESENTER_SCHEMA_VERSION, PRESENTER_OVERRIDE_KEYS
 } from '../_common.js';
-import { SAMPLES_FILENAME, entryKey, manifestOrganism } from './curated.js';
+import { SAMPLES_FILENAME, entryKey, manifestOrganism, repositoryInputName } from './curated.js';
 
 export const requiredFields = ['shortDisplayName', 'shortAttribution'];
 const QUANT = 'quantitativeMassSpecProfiles';
@@ -45,12 +45,28 @@ function organismOf(dir, m, entry) {
   return { abbrev: o.organismAbbrev ?? o.proposedOrganismAbbrev, project: o.project };
 }
 
+function undeclaredInjectorProps(entry, props) {
+  const c = classOf(entry.datasetClass);
+  return Object.keys(props ?? {}).filter((k) => !(k in c.defaults)).map((k) => `entry ${entryKey(entry)}: injectorProps.${k} is not a ${c.injector} prop`);
+}
+
+const sampleCount = (dir, entry) => readCuratedJson(dir, SAMPLES_FILENAME).entries?.[entryKey(entry)]?.samples?.length ?? 0;
+
 export const presenterNames = (dir) => {
   const m = loadManifest(dir);
   return datasetsOf(dir, m).map((e) => datasetNameFor(e.datasetClass, organismOf(dir, m, e).abbrev, e.name));
 };
 
-const emptyEntry = (e) => ({ displayName: e.name.replace(/_/g, ' '), shortDisplayName: '', shortAttribution: '', summary: '', description: '', injectorProps: {} });
+const emptyEntry = (e, seed) => ({
+  displayName: e.name.replace(/_/g, ' '), shortDisplayName: '', shortAttribution: '',
+  summary: seed?.title ?? '', description: seed?.description ?? '', injectorProps: {}
+});
+
+/** Repository metadata seeds only text and references; its species and instruments stay suggestions for the curator. */
+function repositorySeed(dir, accession) {
+  const r = readInputJson(dir, repositoryInputName(accession), { optional: true });
+  return r && !r.unavailable ? r : null;
+}
 
 function refuseUnknown(where, o, allowed) {
   const unknown = Object.keys(o ?? {}).filter((k) => !allowed.includes(k));
@@ -63,20 +79,27 @@ export function derivePresenter(dir, overrides = {}) {
   const { shared = {}, entries = {} } = overrides;
   const bad = Object.keys(shared).filter((k) => ENTRY_FIELDS.includes(k));
   if (bad.length) throw new Error(`presenter.shared may not hold ${bad.join(', ')}; set them per entry under "entries"`);
-  refuseUnknown('presenter.shared', shared, PRESENTER_OVERRIDE_KEYS.filter((k) => !ENTRY_FIELDS.includes(k)));
+  refuseUnknown('presenter.shared', shared, PRESENTER_OVERRIDE_KEYS.filter((k) => !ENTRY_FIELDS.includes(k) && k !== 'organisms'));
   const datasets = datasetsOf(dir, m);
   const keys = datasets.map(entryKey);
   const unknown = Object.keys(entries).filter((k) => !keys.includes(k));
   if (unknown.length) throw new Error(`presenter override names ${unknown.join(', ')}, which datasets.json does not hold`);
-  for (const [key, o] of Object.entries(entries)) refuseUnknown(`presenter.entries.${key}`, o, ENTRY_FIELDS);
+  for (const [key, o] of Object.entries(entries)) {
+    refuseUnknown(`presenter.entries.${key}`, o, ENTRY_FIELDS);
+    const undeclared = undeclaredInjectorProps(datasets.find((e) => entryKey(e) === key), o?.injectorProps);
+    if (undeclared.length) throw new Error(undeclared[0]);
+  }
+  const seed = repositorySeed(dir, m.accession);
   return {
     schemaVersion: PRESENTER_SCHEMA_VERSION,
     shared: {
       methodology: '', protocol: '', caveat: '', acknowledgement: '', releasePolicy: '',
-      pubmedIds: [], links: [], history: {}, ...shared
+      pubmedIds: seed?.pubmedIds ?? [],
+      links: seed?.url ? [{ text: `${seed.repository} ${m.accession}`, url: seed.url }] : [],
+      history: {}, ...shared
     },
     entries: Object.fromEntries(datasets.map((e) => {
-      const base = emptyEntry(e);
+      const base = emptyEntry(e, seed);
       const o = entries[entryKey(e)] ?? {};
       return [entryKey(e), { ...base, ...o, injectorProps: { ...base.injectorProps, ...o.injectorProps } }];
     }))
@@ -88,12 +111,14 @@ const flatPresenter = (record, key) => ({ schemaVersion: record.schemaVersion, .
 /** Every entry's merged presenter checked as any type's one presenter is; entries and datasets.json must name the same keys. */
 export function presenterProblems(dir) {
   const record = parseJson(presenterPath(dir));
-  const keys = datasetsOf(dir, loadManifest(dir), { lenient: true }).map(entryKey);
+  const datasets = datasetsOf(dir, loadManifest(dir), { lenient: true });
+  const keys = datasets.map(entryKey);
   const recorded = Object.keys(record?.entries ?? {});
   return [
-    ...keys.flatMap((key) => (recorded.includes(key)
-      ? validatePresenter(flatPresenter(record, key), { requiredFields }).map((e) => `entry ${key}: ${e}`)
-      : [`curated/presenter.json has no entry ${key}; re-run write-proposal.js`])),
+    ...datasets.flatMap((e, i) => (recorded.includes(keys[i])
+      ? [...validatePresenter(flatPresenter(record, keys[i]), { requiredFields }).map((err) => `entry ${keys[i]}: ${err}`),
+        ...(CLASSES[e.datasetClass] ? undeclaredInjectorProps(e, record.entries[keys[i]].injectorProps) : [])]
+      : [`curated/presenter.json has no entry ${keys[i]}; re-run write-proposal.js`])),
     ...recorded.filter((k) => !keys.includes(k)).map((k) => `curated/presenter.json names ${k}, which datasets.json does not hold`)
   ];
 }
@@ -108,10 +133,11 @@ export function renderPresenters(dir, { build } = {}) {
     const p = flatPresenter(record, entryKey(e));
     const { abbrev, project } = organismOf(dir, m, e);
     const c = classOf(e.datasetClass);
+    const derived = 'hasMultipleSamples' in c.defaults ? { hasMultipleSamples: String(sampleCount(dir, e) > 1) } : {};
     return `  <datasetPresenter name="${escapeXml(datasetNameFor(e.datasetClass, abbrev, e.name))}"
                     projectName="${escapeXml(project)}">
 ${presenterBodyXml(p, m, build)}    <templateInjector className="${c.injector}">
-${injectorProps(c.defaults, p.injectorProps)}
+${injectorProps({ ...c.defaults, ...derived }, p.injectorProps)}
     </templateInjector>
   </datasetPresenter>`;
   });

@@ -10,6 +10,7 @@ import { readDatasetClass, CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/d
 
 import { loadDatasetType } from '../shared/scripts/dataset-types/index.js';
 import { DATASET_TYPE_NAMES } from '../shared/scripts/dataset-types/meta.js';
+import { parseTicketUrl } from '../shared/scripts/lib/ticket/index.js';
 
 /** Every dataset type module by name, for tests; the shipped code loads types one at a time (loadDatasetType). */
 export const DATASET_TYPES = Object.fromEntries(await Promise.all(DATASET_TYPE_NAMES.map(async (t) => [t, await loadDatasetType(t)])));
@@ -118,6 +119,7 @@ export function stubTicket({ status = 'proposed', statuses = {}, failCreates = 0
       }
       return ref;
     },
+    refFromUrl: (url) => parseTicketUrl(url, 'VEuPathDB/VEuPathDatasets'),
     mention: (ref) => ref.url,
     async comment(ref, body) { calls.push(['comment', ref.id, body]); notes.push(body); },
     async hasComment(ref, text) { return notes.some(n => n.trim() === text.trim()); },
@@ -144,9 +146,10 @@ export function stubTicket({ status = 'proposed', statuses = {}, failCreates = 0
     async getBuild(ref) {
       calls.push(['getBuild', ref.id]);
       const b = ref.id in builds ? builds[ref.id] : build;
-      if (b === null) throw new Error(`Issue #${ref.id} has no "Build {build}" milestone; set one to choose the build`);
+      if (b === null) throw Object.assign(new Error(`Issue #${ref.id} has no "Build {build}" milestone; set one to choose the build`), { code: 'NO_BUILD' });
       return b;
     },
+    async setBuild(ref, b) { calls.push(['setBuild', ref.id, b]); builds[ref.id] = b; },
     async getRelease(ref) {
       calls.push(['getRelease', ref.id]);
       const r = ref.id in releases ? releases[ref.id] : release;

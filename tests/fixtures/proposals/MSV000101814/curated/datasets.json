@@ -6,21 +6,21 @@
       "name": "Stefely_Encystation_TMT",
       "version": "2026-12-16",
       "props": { "hasTimeSeries": "true" },
-      "source": { "type": "server", "paths": ["/veupathdb/dataStaging/MSV000101814/supplement.xlsx"] }
+      "source": { "type": "server", "paths": ["/veupathdb/dataStaging/MSV000101814/tmt.tab"] }
     },
     {
       "datasetClass": "quantitativeMassSpecProfiles",
       "name": "Stefely_Encystation_LFQ",
       "version": "2026-12-16",
       "props": { "hasTimeSeries": "true" },
-      "source": { "type": "server", "paths": ["/veupathdb/dataStaging/MSV000101814/supplement.xlsx"] }
+      "source": { "type": "server", "paths": ["/veupathdb/dataStaging/MSV000101814/lfq.tab"] }
     },
     {
       "datasetClass": "massSpecPreprocessedNoOrfs",
       "name": "Stefely_Encystation_TMT_peptides",
       "version": "2026-12-16",
       "props": { "genomeVersion": "$$genomeVersion$$", "fileNameRegex": ".*\\.tab$" },
-      "source": { "type": "server", "paths": ["/veupathdb/dataStaging/MSV000101814/supplement.xlsx"] }
+      "source": { "type": "server", "paths": ["/veupathdb/dataStaging/MSV000101814/peptides.tab"] }
     }
   ]
 }

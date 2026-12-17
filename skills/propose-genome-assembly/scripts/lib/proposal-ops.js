@@ -242,16 +242,22 @@ function assertNamesAreFree(git, rebuildRef, m, entries, type, proposalId, class
   }
 }
 
+/** Where a type's dataset entries come from, and whether its presenter is derived from them. */
+function entrySourceOf(datasetType) {
+  const kind = datasetType.singleEntry ? 'single' : datasetType.deriveEntries ? 'chosen' : 'preprocessing';
+  return { kind, presenterAfterEntries: kind === 'chosen' };
+}
+
 /**
  * The identity of a single-entry type's one dataset: curator overrides first, then what the type
- * derives from the inputs. Other types' entries come from deriveEntries or preprocessing, so they get null.
+ * derives from the inputs. Other types' entries are chosen or come from preprocessing, so they get null.
  */
-function entryIdentityFor(datasetType, stagedDir, manifest, overrides, repoPath) {
-  if (overrides.entries !== undefined && !datasetType.deriveEntries) {
+function entryIdentityFor(datasetType, entrySource, stagedDir, manifest, overrides, repoPath) {
+  if (overrides.entries !== undefined && entrySource.kind !== 'chosen') {
     throw new Error(`${manifest.datasetType} proposals take no entries override`);
   }
-  if (!datasetType.singleEntry) {
-    const source = datasetType.deriveEntries ? 'the "entries" override' : 'preprocessing';
+  if (entrySource.kind !== 'single') {
+    const source = entrySource.kind === 'chosen' ? 'the "entries" override' : 'preprocessing';
     if (overrides.name !== undefined || overrides.version !== undefined) {
       throw new Error(`${manifest.datasetType} proposals take no name or version; their dataset entries come from ${source}`);
     }
@@ -416,7 +422,24 @@ function organismsFrom(typeModule, { accession, datasetType, project, organism, 
  * proposalId defaults to the accession.
  * Returns { dir, presenter, datasets, organism, manifest }.
  */
-export async function writeProposal({ git, repoPath, rebuildBranch, manifestInput, proposalId = manifestInput.accession, curator, inputs, curated, overrides, curatedEdits, warn = (m) => console.error(m) }) {
+/**
+ * An existing ticket a proposal may take over: open, and at an updatable status or none yet
+ * (a hand-opened issue may never have been added to the project; publish then sets its status).
+ */
+async function attachableTicket(ticket, url) {
+  const ref = ticket.refFromUrl(url);
+  let status = 'closed';
+  if (await ticket.isOpen(ref)) {
+    try { status = await ticket.getStatus(ref); }
+    catch (e) { if (e.code !== 'NO_STATUS') throw e; return ref; }
+  }
+  if (!UPDATABLE_STATUSES.includes(status)) {
+    throw new Error(`ticket ${url} has status "${status}"; only ${UPDATABLE_STATUSES.slice(0, -1).join(', ')} or ${UPDATABLE_STATUSES.at(-1)} can be attached`);
+  }
+  return ref;
+}
+
+export async function writeProposal({ git, repoPath, rebuildBranch, manifestInput, proposalId = manifestInput.accession, curator, inputs, curated, overrides, curatedEdits, ticketUrl, ticket, warn = (m) => console.error(m) }) {
   const accession = manifestInput.accession;
   assertCuratedEditsShape(curatedEdits);
   assertOnProposalBranch(git, proposalId, `node scripts/start-proposal.js ${accession} --type ${manifestInput.datasetType}`);
@@ -427,6 +450,7 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
   if (missing.length) {
     throw new Error(`These files do not exist:\n  - ${missing.join('\n  - ')}\nRe-run the fetch steps that write them, then run this script again.`);
   }
+  const attachedTicket = ticketUrl === undefined ? undefined : await attachableTicket(ticket, ticketUrl);
   git.fetch();
   if (!git.remoteBranchExists(rebuildBranch)) {
     throw new Error(`origin/${rebuildBranch} does not exist; ask the curator which rebuild branch they mean`);
@@ -438,6 +462,9 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
   // A proposal keeps its ticket across re-writes, whether it was published from this
   // branch (not yet merged) or is already on master, so the branch describes itself.
   const recordedTicket = readWorkingTreeTicket(join(dir, MANIFEST_FILENAME), warn) ?? readTicketOnRef(git, 'origin/master', proposalId).ticket;
+  if (attachedTicket && recordedTicket && recordedTicket.url !== attachedTicket.url) {
+    throw new Error(`proposal ${proposalId} already has ticket ${recordedTicket.url}; --ticket ${attachedTicket.url} would orphan it`);
+  }
   const workingManifest = readWorkingTreeManifest(join(dir, MANIFEST_FILENAME));
   const externalIds = {
     ...(manifestOn(git, 'origin/master', proposalId)?.externalIds ?? {}),
@@ -470,7 +497,7 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
     skill: manifestInput.skill,
     ...(staging !== undefined ? { staging } : {})
   };
-  const ticketRef = manifestInput.ticket ?? recordedTicket;
+  const ticketRef = attachedTicket ?? manifestInput.ticket ?? recordedTicket;
   if (ticketRef) manifest.ticket = ticketRef;
 
   const claims = pendingGenomeProposals(git, ['origin/master']);
@@ -508,18 +535,19 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
       const update = datasetType.deriveUpdate(staged, overrideValues.update ?? {}, { name: overrideValues.name });
       writeFileSync(join(staged, 'curated', datasetType.ownRecordFiles[0]), JSON.stringify(update, null, 2) + '\n');
     }
-    const identity = entryIdentityFor(datasetType, staged, full, overrideValues, repoPath);
-    // Read before the proposal directory is replaced; a single-entry type re-derives its entry instead.
-    const kept = identity || datasetType.deriveEntries ? null : keptFromPreprocessing(git, repoPath, proposalId, full, workingManifest !== undefined);
+    const entrySource = entrySourceOf(datasetType);
+    const identity = entryIdentityFor(datasetType, entrySource, staged, full, overrideValues, repoPath);
+    // Read before the proposal directory is replaced; other types re-derive their entries instead.
+    const kept = entrySource.kind !== 'preprocessing' ? null : keptFromPreprocessing(git, repoPath, proposalId, full, workingManifest !== undefined);
     datasetType.normalizeCurated?.(staged, overrideValues.dataset);
 
     let presenter = null;
-    // A type deriving several entries derives its presenter from them, once datasets.json is written.
+    const ownsPresenter = !datasetType.amendsPresenters;
     const writePresenter = () => {
       presenter = derivedPresenter(datasetType, staged, overrideValues.presenter, proposalId);
     };
-    if (!datasetType.amendsPresenters) {
-      if (!datasetType.deriveEntries) writePresenter();
+    if (ownsPresenter) {
+      if (!entrySource.presenterAfterEntries) writePresenter();
     } else if (overrideValues.presenter !== undefined) {
       throw new Error(`${manifestInput.datasetType} proposals have no presenter of their own; drop "presenter" from --overrides`);
     }
@@ -539,16 +567,20 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
 
     const classOf = memoClassOf(repoPath);
     let entries;
-    if (identity) {
-      const { props, source } = datasetType.deriveDataset(staged, classOf(identity.datasetClass), overrideValues.dataset);
-      entries = [{ ...identity, props, source }];
-    } else if (datasetType.deriveEntries) {
-      entries = chosenEntries(datasetType, staged, full, overrideValues.entries, classOf);
-    } else {
-      entries = kept.entries;
+    switch (entrySource.kind) {
+      case 'single': {
+        const { props, source } = datasetType.deriveDataset(staged, classOf(identity.datasetClass), overrideValues.dataset);
+        entries = [{ ...identity, props, source }];
+        break;
+      }
+      case 'chosen':
+        entries = chosenEntries(datasetType, staged, full, overrideValues.entries, classOf);
+        break;
+      default:
+        entries = kept.entries;
     }
     writeFileSync(join(staged, 'curated', DATASETS_FILENAME), JSON.stringify({ schemaVersion: DATASETS_SCHEMA_VERSION, datasets: entries }, null, 2) + '\n');
-    if (datasetType.deriveEntries && !datasetType.amendsPresenters) writePresenter();
+    if (ownsPresenter && entrySource.presenterAfterEntries) writePresenter();
     assertValidEntries(staged, full, datasetType, { classOf });
     // Own records have no artifacts step to check them; check them once the entry exists.
     if (datasetType.ownRecordFiles?.length) datasetType.assertCuratedAgree(staged);
@@ -725,7 +757,13 @@ export async function publishProposal({ git, ticket, repoPath, proposalId, build
     }
   }
   if (known && build !== undefined) {
-    const current = await ticket.getBuild(known);
+    let current;
+    try { current = await ticket.getBuild(known); }
+    catch (e) {
+      if (e.code !== 'NO_BUILD') throw e;
+      await ticket.setBuild(known, build);
+      current = build;
+    }
     if (current !== build) throw new Error(`The ticket ${known.url} is in build ${current}, not ${build}; move its milestone instead of passing --build`);
   }
   let ref = known;

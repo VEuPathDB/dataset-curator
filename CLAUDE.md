@@ -35,6 +35,7 @@ dataset-curator/
 │   ├── propose-dnaseq/                     # Phase 1: DNA-seq (isolate WGS) proposals
 │   ├── propose-chipseq/                    # Phase 1: ChIP-seq proposals
 │   ├── propose-functional-update/          # Phase 1: functional annotation updates for a loaded organism
+│   ├── propose-proteomics/                 # Phase 1: proteomics (quant and peptide) proposals
 │   ├── verify-bulk-rnaseq/                 # Verification: validate, then mark ready or send back
 │   ├── verify-dnaseq/                      # Verification: validate, then mark ready or send back
 │   ├── verify-chipseq/                     # Verification: validate, then mark ready or send back

@@ -35,8 +35,8 @@ function editDatasets(dir, edit) {
 
 const TMT = `${QUANT}/Stefely_Encystation_TMT`;
 const overrideEntries = () => [
-  { datasetClass: QUANT, name: 'Stefely_Encystation_TMT', version: '2026-12-16', organism: 'acasNeff2021', props: { hasTimeSeries: 'true' }, samples: [{ sampleId: 'T0', label: 'Trophozoite 0h' }] },
-  { datasetClass: PEPTIDE, name: 'Stefely_Encystation_TMT_peptides', version: '2026-12-16', organism: 'acasNeff2021', props: { genomeVersion: '$$genomeVersion$$', fileNameRegex: '.*\\.tab$' }, samples: [{ sampleId: 'P1', label: 'Peptides' }] }
+  { datasetClass: QUANT, name: 'Stefely_Encystation_TMT', version: '2026-12-16', organism: 'acasNeff2021', props: { hasTimeSeries: 'true' }, staged: 'tmt.tab', samples: [{ sampleId: 'T0', label: 'Trophozoite 0h' }] },
+  { datasetClass: PEPTIDE, name: 'Stefely_Encystation_TMT_peptides', version: '2026-12-16', organism: 'acasNeff2021', props: { genomeVersion: '$$genomeVersion$$', fileNameRegex: '.*\\.tab$' }, staged: 'peptides.tab', samples: [{ sampleId: 'P1', label: 'Peptides' }] }
 ];
 
 test('proteomics exports its contract', () => {
@@ -95,12 +95,39 @@ test('deriveEntries writes entries without organism and samples.json keyed by cl
   const dir = staged(t);
   const { entries, ownRecords } = proteomics.deriveEntries(dir, overrideEntries(), classDefs);
   assert.deepEqual(entries.map((e) => Object.keys(e)), [['datasetClass', 'name', 'version', 'props', 'source'], ['datasetClass', 'name', 'version', 'props', 'source']]);
-  assert.deepEqual(entries[0].source, { type: 'server', paths: ['/veupathdb/dataStaging/MSV000101814/supplement.xlsx'] });
+  assert.deepEqual(entries[0].source, { type: 'server', paths: ['/veupathdb/dataStaging/MSV000101814/tmt.tab'] });
   assert.deepEqual(Object.keys(ownRecords), ['samples.json']);
   assert.deepEqual(ownRecords['samples.json'].entries[`${PEPTIDE}/Stefely_Encystation_TMT_peptides`], { organism: 'acasNeff2021', samples: [{ sampleId: 'P1', label: 'Peptides' }] });
   writeCurated(dir, 'datasets.json', { schemaVersion: 2, datasets: entries });
   writeCurated(dir, 'samples.json', ownRecords['samples.json']);
   assert.deepEqual(proteomics.checkCurated(dir), []);
+});
+
+test('deriveEntries gives each entry the path of the staged file it names', (t) => {
+  const dir = staged(t);
+  const three = overrideEntries();
+  three.splice(1, 0, { ...three[0], name: 'Stefely_Encystation_LFQ', staged: 'lfq.tab' });
+  const { entries } = proteomics.deriveEntries(dir, three, classDefs);
+  assert.deepEqual(entries.map((e) => e.source.paths), ['tmt', 'lfq', 'peptides'].map((f) => [`/veupathdb/dataStaging/MSV000101814/${f}.tab`]));
+});
+
+test('deriveEntries refuses an entry naming no staged file, or one not staged', (t) => {
+  const dir = staged(t);
+  const none = overrideEntries();
+  delete none[0].staged;
+  assert.throws(() => proteomics.deriveEntries(dir, none, classDefs), /entries\[0\]\.staged is required/);
+  const unstaged = overrideEntries();
+  unstaged[1].staged = 'missing.tab';
+  assert.throws(() => proteomics.deriveEntries(dir, unstaged, classDefs), new RegExp(`entry ${PEPTIDE}/Stefely_Encystation_TMT_peptides names staged file missing\\.tab, which was not staged \\(run stage-file\\.js\\)`));
+});
+
+test('deriveEntries refuses an entry whose staged file the manifest staging does not list', (t) => {
+  const dir = staged(t);
+  const path = join(dir, 'manifest.json');
+  const m = JSON.parse(readFileSync(path, 'utf-8'));
+  m.staging = m.staging.filter((s) => s.path !== 'peptides.tab');
+  writeFileSync(path, JSON.stringify(m));
+  assert.throws(() => proteomics.deriveEntries(dir, overrideEntries(), classDefs), new RegExp(`entry ${PEPTIDE}/Stefely_Encystation_TMT_peptides names staged file peptides\\.tab, which manifest "staging" does not list`));
 });
 
 test('deriveEntries refuses a malformed entries override', (t) => {
@@ -270,4 +297,69 @@ test('derivePresenter refuses a typo among the shared presenter keys', () => {
 
 test('derivePresenter refuses a typo among an entry\'s presenter keys', () => {
   assert.throws(() => proteomics.derivePresenter(src, { entries: { [TMT]: { summry: 'x' } } }), new RegExp(`presenter\\.entries\\.${TMT} has unknown keys summry; allowed: displayName`));
+});
+
+test('deriveEntries refuses a sample without a non-empty sampleId and label', (t) => {
+  const dir = staged(t);
+  for (const sample of ['T0', { sampleId: 'T0' }, { sampleId: '', label: 'x' }, { sampleId: 'T0', label: 3 }]) {
+    const bad = overrideEntries();
+    bad[0].samples = [{ sampleId: 'A', label: 'A' }, sample];
+    assert.throws(() => proteomics.deriveEntries(dir, bad, classDefs), new RegExp(`entry ${TMT}: sample 1 needs sampleId and label`));
+  }
+});
+
+test('checkCurated reports a sample without a non-empty sampleId and label', (t) => {
+  const dir = staged(t);
+  editSamples(dir, (e) => { e[TMT].samples[2] = { sampleId: 'T24' }; });
+  assert.deepEqual(proteomics.checkCurated(dir), [`entry ${TMT}: sample 2 needs sampleId and label`]);
+});
+
+test('deriveEntries refuses two entries with the same class and name', (t) => {
+  const dir = staged(t);
+  const twice = overrideEntries();
+  twice.push({ ...twice[0], staged: 'peptides.tab' });
+  assert.throws(() => proteomics.deriveEntries(dir, twice, classDefs), new RegExp(`entry ${TMT} appears twice`));
+});
+
+test('an organism null or empty names no organism', (t) => {
+  const dir = staged(t);
+  for (const organism of [null, '', undefined]) {
+    const bad = overrideEntries();
+    bad[0].organism = organism;
+    assert.throws(() => proteomics.deriveEntries(dir, bad, classDefs), new RegExp(`entry ${TMT} names no organism`));
+  }
+  editSamples(dir, (e) => { e[TMT].organism = null; e[PEPTIDES].organism = ''; });
+  assert.deepEqual(proteomics.checkCurated(dir), [`entry ${TMT} names no organism`, `entry ${PEPTIDES} names no organism`]);
+});
+
+test('derivePresenter refuses injectorProps the class injector does not declare', () => {
+  assert.throws(() => proteomics.derivePresenter(src, { entries: { [TMT]: { injectorProps: { hasPTMs: 'true' } } } }),
+    new RegExp(`entry ${TMT}: injectorProps\\.hasPTMs is not a ${QUANT_INJECTOR} prop`));
+  assert.equal(proteomics.derivePresenter(src, { entries: { [PEPTIDES]: { injectorProps: { hasPTMs: 'true' } } } }).entries[PEPTIDES].injectorProps.hasPTMs, 'true');
+});
+
+test('hasMultipleSamples follows the entry\'s sample count unless the curator sets it', (t) => {
+  const dir = staged(t);
+  const LFQ = `${QUANT}/Stefely_Encystation_LFQ`;
+  editSamples(dir, (e) => { e[LFQ].samples = e[LFQ].samples.slice(0, 1); });
+  const [tmt, lfq] = proteomics.renderPresenters(dir, { build: '02' });
+  assert.equal(prop(tmt, 'hasMultipleSamples'), 'true');
+  assert.equal(prop(lfq, 'hasMultipleSamples'), 'false');
+  const p = readCurated(dir, 'presenter.json');
+  p.entries[LFQ].injectorProps = { hasMultipleSamples: 'true' };
+  writeCurated(dir, 'presenter.json', p);
+  assert.equal(prop(proteomics.renderPresenters(dir, { build: '02' })[1], 'hasMultipleSamples'), 'true');
+});
+
+test('presenter.shared refuses organisms', () => {
+  assert.throws(() => proteomics.derivePresenter(src, { shared: { organisms: ['acasNeff2021'] } }), /presenter\.shared has unknown keys organisms/);
+});
+
+test('presenterProblems reports an undeclared injector prop in a hand-edited presenter.json', (t) => {
+  const dir = staged(t);
+  const p = readCurated(dir, 'presenter.json');
+  p.entries[TMT].injectorProps = { hasPTMs: 'true' };
+  writeCurated(dir, 'presenter.json', p);
+  assert.deepEqual(proteomics.presenterProblems(dir), [`entry ${TMT}: injectorProps.hasPTMs is not a ${QUANT_INJECTOR} prop`]);
+  assert.throws(() => proteomics.renderPresenters(dir, { build: '02' }), /injectorProps\.hasPTMs is not a/);
 });
