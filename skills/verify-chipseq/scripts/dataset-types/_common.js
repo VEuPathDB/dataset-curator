@@ -516,8 +516,9 @@ export function entryForOrganism(manifest, entry, classDef, organism, { constant
   }
 }
 
-/** The organisms an entry loads into: the type's entryOrganisms(dir, entry), else every organism of the proposal. */
-export const organismsOfEntry = (datasetType, dir, manifest, entry) => datasetType.entryOrganisms?.(dir, entry) ?? organismsOf(manifest);
+/** The organisms an entry loads into: the type's entryOrganisms(dir, entry, { manifest, read }), else every organism of the proposal. */
+export const organismsOfEntry = (datasetType, dir, manifest, entry, { read = readLocal } = {}) =>
+  datasetType.entryOrganisms?.(dir, entry, { manifest, read }) ?? organismsOf(manifest);
 
 /** Each entry under each of its organisms (organismsOfEntry): [{ entry, label, organism, datasetName, target, relative, file }], organism by organism. */
 export function entryDeliveries(manifest, entries, { classOf, constants = {}, datasetType = {}, dir }) {
@@ -585,7 +586,7 @@ export function entryTypeErrors(entries, { manifest, datasetType, classOf, const
       continue;
     }
     let organisms;
-    try { organisms = proposalDir === undefined ? organismsOf(manifest) : organismsOfEntry(datasetType, proposalDir, manifest, e); } catch (err) { errors.push(`${at}: ${err.message}`); continue; }
+    try { organisms = proposalDir === undefined ? organismsOf(manifest) : organismsOfEntry(datasetType, proposalDir, manifest, e, { read }); } catch (err) { errors.push(`${at}: ${err.message}`); continue; }
     for (const organism of organisms) {
       let placed;
       try { placed = entryForOrganism(manifest, e, classDef, organism, { constants, datasetType }); } catch (err) { errors.push(err.message); continue; }

@@ -11,7 +11,7 @@ import { prepareDelivery, deliverySummary } from '../shared/scripts/lib/delivery
 import { CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 import { formatReportComment } from '../shared/scripts/lib/validation.js';
 import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
-import { fixtures, initRepo, stubTicket, stubGh, validationRoot } from './helpers.js';
+import { fixtures, initRepo, stubTicket, stubGh, validationRoot, addProteomicsClasses } from './helpers.js';
 import { genomeWorkArea, amendedProposal, editJson, ACCESSION, FETCH_URLS } from './genome-work-area.js';
 
 const TICKET = { system: 'github', id: '43', url: 'https://r/issues/43' };
@@ -443,4 +443,53 @@ test('the summary names no removed files when none were removed', () => {
     'Organism: a', 'Release:  70 (build 70)', 'Delivery: /d (2 files)', 'Workspace: 0 pipeline files (0 written this run)',
     '', 'rsync', '', "Any preprocessing of your own goes in each workspace/, beside the pipeline's files there; then run mark-ready.js."
   ].join('\n'));
+});
+
+test('a two-organism proteomics proposal places each entry under its own organism, read from origin/master without a working-tree copy', async () => {
+  const { repo } = initRepo('delivery-proteomics-');
+  addProteomicsClasses(repo);
+  const amoeba = 'Datasets/lib/xml/datasets/AmoebaDB';
+  const organism = (a, taxon) => `  <dataset class="organism">\n    <prop name="organismAbbrev">${a}</prop>\n    <prop name="projectName">$$projectName$$</prop>\n    <prop name="ncbiTaxonId">${taxon}</prop>\n    <prop name="speciesNcbiTaxonId">5755</prop>\n    <prop name="isReferenceStrain">true</prop>\n  </dataset>\n`;
+  mkdirSync(join(repo, amoeba), { recursive: true });
+  writeFileSync(join(repo, `${amoeba}.xml`), `<?xml version="1.0"?>\n<datasets>\n  <constant name="projectName" value="AmoebaDB"/>\n${organism('acasNeff2021', 1257118)}${organism('acasC32023', 1257119)}</datasets>\n`);
+  for (const a of ['acasNeff2021', 'acasC32023']) {
+    writeFileSync(join(repo, amoeba, `${a}.xml`), `<?xml version="1.0"?>\n<datasets>\n  <constant name="organismAbbrev" value="${a}"/>\n  <constant name="projectName" value="AmoebaDB"/>\n  <constant name="genomeVersion" value="2021-01-01"/>\n</datasets>\n`);
+  }
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'AmoebaDB']);
+  execFileSync('git', ['-C', repo, 'push', '-q', 'origin', 'HEAD', 'HEAD:rebuild02']);
+  const dir = join(repo, 'Proposals/MSV000101814');
+  cpSync(join(fixtures, 'proposals/MSV000101814'), dir, { recursive: true });
+  const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'));
+  m.ticket = TICKET;
+  m.staging = [];
+  m.organisms.push({ proposedOrganismAbbrev: 'acasC32023', source: 'loaded', project: 'AmoebaDB' });
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(m, null, 2) + '\n');
+  const samples = JSON.parse(readFileSync(join(dir, 'curated/samples.json'), 'utf-8'));
+  samples.entries['quantitativeMassSpecProfiles/Stefely_Encystation_LFQ'].organism = 'acasC32023';
+  writeFileSync(join(dir, 'curated/samples.json'), JSON.stringify(samples, null, 2) + '\n');
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'merge MSV000101814']);
+  execFileSync('git', ['-C', repo, 'push', '-q']);
+  rmSync(dir, { recursive: true });
+  const git = createGit(repo, { exec: stubGh().exec });
+  git.fetch();
+  const hosts = mkdtempSync(join(tmpdir(), 'hosts-'));
+  const root = mkdtempSync(join(tmpdir(), 'validation-root-'));
+  mkdirSync(join(root, 'proteomics-validation'));
+  writeFileSync(join(root, 'proteomics-validation/env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, build: [], staging: { host: 'local', root: join(hosts, 'dataStaging') }, manualDelivery: { host: 'local', root: join(hosts, 'manualDelivery') } }));
+  const cwd = process.cwd();
+  process.chdir(repo);
+  try {
+    // Proteomics renders no final/ files yet, so the delivery stops listing each entry where it belongs.
+    const missing = await prepareDelivery({ git, ticket: stubTicket({ status: 'verifying' }), workspace: root, against: 'origin/rebuild02', proposalId: 'MSV000101814', remoteOf: localRemote() })
+      .then(() => [], (err) => err.message.split('\n  - ').slice(1).map((l) => l.split(': ')[1]));
+    assert.deepEqual(missing, [
+      'AmoebaDB/acasNeff2021/quantitativeMassSpec/Stefely_Encystation_TMT/2026-12-16/final/ is missing',
+      'AmoebaDB/acasNeff2021/massSpec/Stefely_Encystation_TMT_peptides/2026-12-16/final/ is missing',
+      'AmoebaDB/acasC32023/quantitativeMassSpec/Stefely_Encystation_LFQ/2026-12-16/final/ is missing'
+    ]);
+  } finally {
+    process.chdir(cwd);
+  }
 });

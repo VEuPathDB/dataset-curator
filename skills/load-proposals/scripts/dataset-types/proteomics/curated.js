@@ -1,4 +1,5 @@
-import { loadManifest, readCuratedJson, readInputJson, stagedFileInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
+import { join } from 'node:path';
+import { loadManifest, readCuratedJson, readInputJson, stagedFileInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, readLocal, DATASET_SCHEMA_VERSION } from '../_common.js';
 
 export const SAMPLES_FILENAME = 'samples.json';
 export const SAMPLES_SCHEMA_VERSION = 1;
@@ -46,9 +47,12 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
 }
 
 /** The one organism an entry loads into, as samples.json names it, by the manifest's settled abbreviation. */
-export function entryOrganisms(dir, entry) {
-  const named = readCuratedJson(dir, SAMPLES_FILENAME).entries?.[entryKey(entry)]?.organism;
-  const o = manifestOrganism(loadManifest(dir), named);
+export function entryOrganisms(dir, entry, { manifest, read = readLocal } = {}) {
+  const path = join(dir, 'curated', SAMPLES_FILENAME);
+  const text = read(path);
+  if (text === null) throw new Error(`Required curated file missing: ${path}`);
+  const named = JSON.parse(text).entries?.[entryKey(entry)]?.organism;
+  const o = manifestOrganism(manifest ?? loadManifest(dir), named);
   if (!o) throw new Error(`entry ${entryKey(entry)}: samples.json names no organism of the manifest`);
   return [o.organismAbbrev ?? o.proposedOrganismAbbrev];
 }
