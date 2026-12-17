@@ -284,6 +284,8 @@ must be preserved when adding `sharedFiles` entries.
 | `prepare-delivery.js` | Preprocessing: writes `<root>/<type>-validation/delivery/<PROPOSAL>/` (`final/`, `fromProvider/` with the provider's original files, per-organism `workspace/` with the pipeline's files and `commands.md`) and the STF corpus files; a re-run replaces or removes only the pipeline's own `workspace/` files, refusing before the staging pull if one was edited (a removed one may remain on the server after an earlier rsync); `mark-ready.js --workspace <root>` reads its record |
 | lifecycle CLIs | `start-`, `write-`, `publish-proposal.js` (Phase 1); `list-proposals.js`, `load-proposal.js` (Phase 2) |
 | functional-update CLIs | `check-functional-entries.js`, `stage-file.js` (Phase 1); `functional-update.js fetch\|columns\|convert` (verify) |
+| proteomics CLIs | `fetch-proteomics-metadata.js` (PRIDE/MassIVE metadata into `<accession>_repository.json`, via `lib/proteomics-repositories.js`), `stage-file.js` once per file (Phase 1) |
+| `dataset-types/proteomics.js` | The `proteomics` type: quant and peptide entries, each loading one staged file into one reference-strain organism; samples in `curated/samples.json` (`proteomics/curated.js`), one presenter per entry in a nested `presenter.json` (`proteomics/presenters.js`) |
 
 #### Dataset-type contract
 
