@@ -45,6 +45,8 @@ function organismOf(dir, m, entry) {
   return { abbrev: o.organismAbbrev ?? o.proposedOrganismAbbrev, project: o.project };
 }
 
+const sampleCount = (dir, entry) => readCuratedJson(dir, SAMPLES_FILENAME).entries?.[entryKey(entry)]?.samples?.length ?? 0;
+
 export const presenterNames = (dir) => {
   const m = loadManifest(dir);
   return datasetsOf(dir, m).map((e) => datasetNameFor(e.datasetClass, organismOf(dir, m, e).abbrev, e.name));
@@ -72,12 +74,17 @@ export function derivePresenter(dir, overrides = {}) {
   const { shared = {}, entries = {} } = overrides;
   const bad = Object.keys(shared).filter((k) => ENTRY_FIELDS.includes(k));
   if (bad.length) throw new Error(`presenter.shared may not hold ${bad.join(', ')}; set them per entry under "entries"`);
-  refuseUnknown('presenter.shared', shared, PRESENTER_OVERRIDE_KEYS.filter((k) => !ENTRY_FIELDS.includes(k)));
+  refuseUnknown('presenter.shared', shared, PRESENTER_OVERRIDE_KEYS.filter((k) => !ENTRY_FIELDS.includes(k) && k !== 'organisms'));
   const datasets = datasetsOf(dir, m);
   const keys = datasets.map(entryKey);
   const unknown = Object.keys(entries).filter((k) => !keys.includes(k));
   if (unknown.length) throw new Error(`presenter override names ${unknown.join(', ')}, which datasets.json does not hold`);
-  for (const [key, o] of Object.entries(entries)) refuseUnknown(`presenter.entries.${key}`, o, ENTRY_FIELDS);
+  for (const [key, o] of Object.entries(entries)) {
+    refuseUnknown(`presenter.entries.${key}`, o, ENTRY_FIELDS);
+    const c = classOf(datasets.find((e) => entryKey(e) === key).datasetClass);
+    const undeclared = Object.keys(o?.injectorProps ?? {}).find((k) => !(k in c.defaults));
+    if (undeclared) throw new Error(`entry ${key}: injectorProps.${undeclared} is not a ${c.injector} prop`);
+  }
   const seed = repositorySeed(dir, m.accession);
   return {
     schemaVersion: PRESENTER_SCHEMA_VERSION,
@@ -120,10 +127,11 @@ export function renderPresenters(dir, { build } = {}) {
     const p = flatPresenter(record, entryKey(e));
     const { abbrev, project } = organismOf(dir, m, e);
     const c = classOf(e.datasetClass);
+    const derived = 'hasMultipleSamples' in c.defaults ? { hasMultipleSamples: String(sampleCount(dir, e) > 1) } : {};
     return `  <datasetPresenter name="${escapeXml(datasetNameFor(e.datasetClass, abbrev, e.name))}"
                     projectName="${escapeXml(project)}">
 ${presenterBodyXml(p, m, build)}    <templateInjector className="${c.injector}">
-${injectorProps(c.defaults, p.injectorProps)}
+${injectorProps({ ...c.defaults, ...derived }, p.injectorProps)}
     </templateInjector>
   </datasetPresenter>`;
   });

@@ -8,6 +8,10 @@ const OVERRIDE_KEYS = ['datasetClass', 'name', 'version', 'organism', 'props', '
 const CLASS_PROP_DEFAULTS = { massSpecPreprocessedNoOrfs: { fileNameRegex: '\\.tab$' } };
 const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 export const entryKey = (e) => `${e.datasetClass}/${e.name}`;
+const isText = (v) => typeof v === 'string' && v !== '';
+const hasNoOrganism = (organism) => organism === undefined || organism === null || organism === '';
+const sampleProblems = (key, samples) => (Array.isArray(samples) ? samples : []).flatMap((s, i) =>
+  (isObject(s) && isText(s.sampleId) && isText(s.label) ? [] : [`entry ${key}: sample ${i} needs sampleId and label`]));
 
 /** The manifest organism an entry names, by its settled or its proposed abbreviation (samples.json keeps the proposed one). */
 export const manifestOrganism = (m, named) => m.organisms.find((o) => o.organismAbbrev === named || o.proposedOrganismAbbrev === named);
@@ -22,6 +26,11 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
     if (!isObject(o)) throw new Error(`entries[${i}] must be an object`);
     const unknown = Object.keys(o).filter((k) => !OVERRIDE_KEYS.includes(k));
     if (unknown.length) throw new Error(`entries[${i}] has unknown keys ${unknown.join(', ')}; allowed: ${OVERRIDE_KEYS.join(', ')}`);
+    const key = entryKey(o);
+    if (samples[key]) throw new Error(`entry ${key} appears twice in "entries"`);
+    if (hasNoOrganism(o.organism)) throw new Error(`entry ${key} names no organism`);
+    const bad = sampleProblems(key, o.samples);
+    if (bad.length) throw new Error(bad[0]);
     const classDef = classDefs[o.datasetClass];
     if (!classDef) throw new Error(`entries[${i}].datasetClass must be one of ${Object.keys(classDefs).join(', ')}`);
     if (typeof o.staged !== 'string' || !o.staged) throw new Error(`entries[${i}].staged is required: the name of the staged file the entry loads`);
@@ -32,7 +41,7 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
     const record = { schemaVersion: DATASET_SCHEMA_VERSION, props: { ...CLASS_PROP_DEFAULTS[o.datasetClass], ...o.props }, source };
     assertValidDataset(record, classDef, {}, `entries[${i}] (${entryKey(o)})`);
     entries.push({ datasetClass: o.datasetClass, name: o.name, version: o.version, props: record.props, source });
-    samples[entryKey(o)] = { organism: o.organism, samples: o.samples };
+    samples[key] = { organism: o.organism, samples: o.samples };
   });
   return { entries, ownRecords: { [SAMPLES_FILENAME]: { schemaVersion: SAMPLES_SCHEMA_VERSION, entries: samples } } };
 }
@@ -58,12 +67,13 @@ export function checkCurated(dir) {
     }
     seen.add(key);
     const r = recorded[key];
-    if (r && r.organism === undefined) errors.push(`entry ${key} names no organism`);
+    if (r && hasNoOrganism(r.organism)) errors.push(`entry ${key} names no organism`);
     else if (r && !manifestOrganism(m, r.organism)) errors.push(`entry ${key}: organism ${r.organism} is not in the manifest`);
     if (!Array.isArray(r?.samples) || !r.samples.length) {
       errors.push(`entry ${key} has no samples in samples.json`);
       continue;
     }
+    errors.push(...sampleProblems(key, r.samples));
     const ids = r.samples.map((s) => s?.sampleId);
     for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) errors.push(`entry ${key}: sampleId ${id} appears twice`);
   }

@@ -298,3 +298,59 @@ test('derivePresenter refuses a typo among the shared presenter keys', () => {
 test('derivePresenter refuses a typo among an entry\'s presenter keys', () => {
   assert.throws(() => proteomics.derivePresenter(src, { entries: { [TMT]: { summry: 'x' } } }), new RegExp(`presenter\\.entries\\.${TMT} has unknown keys summry; allowed: displayName`));
 });
+
+test('deriveEntries refuses a sample without a non-empty sampleId and label', (t) => {
+  const dir = staged(t);
+  for (const sample of ['T0', { sampleId: 'T0' }, { sampleId: '', label: 'x' }, { sampleId: 'T0', label: 3 }]) {
+    const bad = overrideEntries();
+    bad[0].samples = [{ sampleId: 'A', label: 'A' }, sample];
+    assert.throws(() => proteomics.deriveEntries(dir, bad, classDefs), new RegExp(`entry ${TMT}: sample 1 needs sampleId and label`));
+  }
+});
+
+test('checkCurated reports a sample without a non-empty sampleId and label', (t) => {
+  const dir = staged(t);
+  editSamples(dir, (e) => { e[TMT].samples[2] = { sampleId: 'T24' }; });
+  assert.deepEqual(proteomics.checkCurated(dir), [`entry ${TMT}: sample 2 needs sampleId and label`]);
+});
+
+test('deriveEntries refuses two entries with the same class and name', (t) => {
+  const dir = staged(t);
+  const twice = overrideEntries();
+  twice.push({ ...twice[0], staged: 'peptides.tab' });
+  assert.throws(() => proteomics.deriveEntries(dir, twice, classDefs), new RegExp(`entry ${TMT} appears twice`));
+});
+
+test('an organism null or empty names no organism', (t) => {
+  const dir = staged(t);
+  for (const organism of [null, '', undefined]) {
+    const bad = overrideEntries();
+    bad[0].organism = organism;
+    assert.throws(() => proteomics.deriveEntries(dir, bad, classDefs), new RegExp(`entry ${TMT} names no organism`));
+  }
+  editSamples(dir, (e) => { e[TMT].organism = null; e[PEPTIDES].organism = ''; });
+  assert.deepEqual(proteomics.checkCurated(dir), [`entry ${TMT} names no organism`, `entry ${PEPTIDES} names no organism`]);
+});
+
+test('derivePresenter refuses injectorProps the class injector does not declare', () => {
+  assert.throws(() => proteomics.derivePresenter(src, { entries: { [TMT]: { injectorProps: { hasPTMs: 'true' } } } }),
+    new RegExp(`entry ${TMT}: injectorProps\\.hasPTMs is not a ${QUANT_INJECTOR} prop`));
+  assert.equal(proteomics.derivePresenter(src, { entries: { [PEPTIDES]: { injectorProps: { hasPTMs: 'true' } } } }).entries[PEPTIDES].injectorProps.hasPTMs, 'true');
+});
+
+test('hasMultipleSamples follows the entry\'s sample count unless the curator sets it', (t) => {
+  const dir = staged(t);
+  const LFQ = `${QUANT}/Stefely_Encystation_LFQ`;
+  editSamples(dir, (e) => { e[LFQ].samples = e[LFQ].samples.slice(0, 1); });
+  const [tmt, lfq] = proteomics.renderPresenters(dir, { build: '02' });
+  assert.equal(prop(tmt, 'hasMultipleSamples'), 'true');
+  assert.equal(prop(lfq, 'hasMultipleSamples'), 'false');
+  const p = readCurated(dir, 'presenter.json');
+  p.entries[LFQ].injectorProps = { hasMultipleSamples: 'true' };
+  writeCurated(dir, 'presenter.json', p);
+  assert.equal(prop(proteomics.renderPresenters(dir, { build: '02' })[1], 'hasMultipleSamples'), 'true');
+});
+
+test('presenter.shared refuses organisms', () => {
+  assert.throws(() => proteomics.derivePresenter(src, { shared: { organisms: ['acasNeff2021'] } }), /presenter\.shared has unknown keys organisms/);
+});
