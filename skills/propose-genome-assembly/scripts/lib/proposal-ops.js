@@ -19,7 +19,6 @@ import { datasetFileRelativePath, entryDatasetExists, namePatternClash, usesName
 import { likeToRegExp } from './presenter-file.js';
 import { readOrganismIndex, pendingGenomeProposals, crossCheckOrganisms } from './organisms.js';
 import { readProjectOrganisms, organismDatasetProps, projectFileRelativePath } from './project-organisms.js';
-import { parseTicketUrl } from './ticket/index.js';
 
 export { PROPOSALS_DIR, proposalRelativePath, proposalBranch };
 
@@ -423,9 +422,12 @@ function organismsFrom(typeModule, { accession, datasetType, project, organism, 
  * proposalId defaults to the accession.
  * Returns { dir, presenter, datasets, organism, manifest }.
  */
-/** An existing ticket a proposal may take over: open, and at an updatable status or none yet. */
+/**
+ * An existing ticket a proposal may take over: open, and at an updatable status or none yet
+ * (a hand-opened issue may never have been added to the project; publish then sets its status).
+ */
 async function attachableTicket(ticket, url) {
-  const ref = parseTicketUrl(url);
+  const ref = ticket.refFromUrl(url);
   let status = 'closed';
   if (await ticket.isOpen(ref)) {
     try { status = await ticket.getStatus(ref); }

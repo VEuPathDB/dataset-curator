@@ -3122,7 +3122,7 @@ test('writeProposal attaches an open ticket with no project status yet', async (
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8')).ticket, ATTACHED);
 });
 
-test('writeProposal refuses a closed, non-updatable or non-GitHub ticket and changes no proposal file', async () => {
+test('writeProposal refuses a closed, non-updatable, non-GitHub or other-repository ticket and changes no proposal file', async () => {
   const { repo, root } = setupRepo();
   const git = createGit(repo);
   await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
@@ -3136,6 +3136,8 @@ test('writeProposal refuses a closed, non-updatable or non-GitHub ticket and cha
     { message: `ticket ${ATTACH_URL} has status "closed"; only draft, proposed, verifying, ready or revision can be attached` });
   await assert.rejects(attempt('https://github.com/VEuPathDB/VEuPathDatasets/pull/9', stubTicket()),
     { message: '--ticket https://github.com/VEuPathDB/VEuPathDatasets/pull/9 is not a GitHub issue URL' });
+  await assert.rejects(attempt('https://github.com/Other/Repo/issues/9', stubTicket()),
+    { message: '--ticket https://github.com/Other/Repo/issues/9 is in Other/Repo, but tickets live in VEuPathDB/VEuPathDatasets' });
   assert.equal(readFileSync(join(dir, 'manifest.json'), 'utf-8'), before);
 });
 

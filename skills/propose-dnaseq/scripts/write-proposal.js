@@ -19,8 +19,9 @@
  * the proposal directory. Curated loading artifacts that differ from what it
  * would derive are refused unless the curator's choice is given: for all of
  * them (--keep-edits, --replace-edits) or per file (--keep-edit, --replace-edit).
- * --ticket attaches an existing open GitHub issue, at an updatable status, as the
- * proposal's ticket; publish then reuses it instead of filing one.
+ * --ticket attaches an existing open issue in the configured ticket repository as the
+ * proposal's ticket, at an updatable status or with none yet (a hand-opened issue may never
+ * have been added to the project); publish then reuses it instead of filing one.
  */
 import { parseArgs } from 'node:util';
 import { openWorkspace } from './lib/config.js';

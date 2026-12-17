@@ -1,13 +1,9 @@
-import { createGithubClient } from './github.js';
+import { createGithubClient, parseIssueUrl } from './github.js';
+
+export { parseIssueUrl as parseTicketUrl };
 import { STATUSES } from './statuses.js';
 
 export { STATUSES };
-
-export function parseTicketUrl(url) {
-  const m = /^(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/issues\/(\d+))\/?$/.exec(url ?? '');
-  if (!m) throw new Error(`--ticket ${url} is not a GitHub issue URL`);
-  return { system: 'github', id: m[2], url: m[1] };
-}
 
 export function assertStatus(status) {
   if (!STATUSES.includes(status)) throw new Error(`Unknown ticket status "${status}"; expected ${STATUSES.join(', ')}`);
@@ -15,7 +11,7 @@ export function assertStatus(status) {
 
 /**
  * Returns { create, checkDatasetType, checkProject, statusOption, mention,
- * comment, commentOnce, hasComment, listComments, getStatus, setStatus, getBuild, getRelease, isOpen, assign } for the configured system.
+ * refFromUrl, comment, commentOnce, hasComment, listComments, getStatus, setStatus, getBuild, getRelease, isOpen, assign } for the configured system.
  * checkDatasetType(datasetType[, labelVariant]) throws, offline, for a type
  * (or, when given, a variant of it) create could not label;
  * statusOption is the name people see for a status; checkProject confirms,
@@ -24,7 +20,8 @@ export function assertStatus(status) {
  * (or variant) the system cannot label before touching it; labelVariant is
  * what the dataset type module's ticketLabelVariant reports, if it has one.
  * If create fails after the ticket exists, the error carries that ticket as
- * error.ticket. mention is how a pull request
+ * error.ticket. refFromUrl reads an issue URL into a reference, refusing one
+ * outside the configured repository. mention is how a pull request
  * body cites the ticket. Backends receive injected exec/env so tests stay offline.
  */
 export function createTicketClient(config, { exec, env = process.env } = {}) {
@@ -38,6 +35,7 @@ export function createTicketClient(config, { exec, env = process.env } = {}) {
       checkDatasetType: (datasetType, labelVariant) => client.checkDatasetType(datasetType, labelVariant),
       checkProject: async () => client.checkProject(),
       statusOption: (status) => { assertStatus(status); return client.statusOption(status); },
+      refFromUrl: (url) => client.refFromUrl(url),
       mention: (ref) => { check(ref); return client.mention(ref); },
       comment: async (ref, body) => { check(ref); return client.comment(ref, body); },
       hasComment: async (ref, text) => { check(ref); return client.hasComment(ref, text); },
