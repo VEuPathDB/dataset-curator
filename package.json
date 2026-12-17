@@ -1,6 +1,6 @@
 {
   "name": "@veupathdb/dataset-curator",
-  "version": "6.7.0",
+  "version": "6.8.0",
   "description": "Claude Skills for curating datasets for VEuPathDB resources",
   "private": true,
   "type": "module",
@@ -34,7 +34,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "resources/valid-projects.json": [
       "propose-genome-assembly",
@@ -48,7 +49,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "resources/curator.config.json": [
       "propose-genome-assembly",
@@ -62,7 +64,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "resources/proposal-workflow.md": [
       "propose-genome-assembly",
@@ -76,14 +79,16 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "resources/verify-procedure.md": [
       "verify-bulk-rnaseq",
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "resources/editing-large-xml.md": [
       "propose-genome-assembly",
@@ -103,7 +108,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/contacts.js": [
       "propose-genome-assembly",
@@ -117,7 +123,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/dataset-classes.js": [
       "propose-genome-assembly",
@@ -131,7 +138,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/manifest.js": [
       "propose-genome-assembly",
@@ -145,7 +153,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/organism-rules.js": [
       "propose-genome-assembly",
@@ -159,7 +168,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/organisms.js": [
       "propose-genome-assembly",
@@ -173,7 +183,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/project-organisms.js": [
       "propose-genome-assembly",
@@ -187,7 +198,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/check-organisms.js": [
       "load-proposals"
@@ -204,7 +216,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/presenter-file.js": [
       "propose-genome-assembly",
@@ -218,7 +231,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/dataset-file.js": [
       "propose-genome-assembly",
@@ -232,7 +246,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/stf.js": [
       "propose-bulk-rnaseq",
@@ -256,7 +271,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/git-ops.js": [
       "propose-genome-assembly",
@@ -270,7 +286,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/proposal-ops.js": [
       "propose-genome-assembly",
@@ -288,7 +305,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/load-edits.js": [
       "load-proposals",
@@ -296,7 +314,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/organism-constants.js": [
       "load-proposals",
@@ -304,7 +323,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/build-start-ops.js": [
       "load-proposals"
@@ -388,7 +408,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/mark-ready.js": [
       "load-proposals",
@@ -396,7 +417,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/request-revision.js": [
       "load-proposals",
@@ -404,7 +426,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/verification-ops.js": [
       "load-proposals",
@@ -412,7 +435,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/list-proposals.js": [
       "load-proposals",
@@ -420,7 +444,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/ticket/index.js": [
       "propose-genome-assembly",
@@ -434,7 +459,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/ticket/github.js": [
       "propose-genome-assembly",
@@ -448,7 +474,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/ticket/statuses.js": [
       "propose-genome-assembly",
@@ -462,7 +489,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/_common.js": [
       "propose-genome-assembly",
@@ -476,7 +504,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/meta.js": [
       "propose-genome-assembly",
@@ -490,7 +519,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/index.js": [
       "propose-genome-assembly",
@@ -504,7 +534,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/functional-update.js": [
       "load-proposals",
@@ -598,7 +629,8 @@
       "load-proposals",
       "verify-genome",
       "propose-functional-update",
-      "verify-functional-update"
+      "verify-functional-update",
+      "verify-proteomics"
     ],
     "scripts/genome/trial/record.js": [
       "propose-genome-assembly",
@@ -641,15 +673,18 @@
     ],
     "scripts/dataset-types/proteomics.js": [
       "load-proposals",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/proteomics/curated.js": [
       "load-proposals",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/proteomics/presenters.js": [
       "load-proposals",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/chipseq.js": [
       "propose-chipseq",
@@ -686,7 +721,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/validation.js": [
       "verify-bulk-rnaseq",
@@ -694,7 +730,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/validation-env.js": [
       "verify-bulk-rnaseq",
@@ -702,7 +739,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/validation-workspace.js": [
       "verify-bulk-rnaseq",
@@ -710,7 +748,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/validation-ops.js": [
       "verify-bulk-rnaseq",
@@ -718,7 +757,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/build-fitness.js": [
       "verify-bulk-rnaseq",
@@ -726,7 +766,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/tools/exec.js": [
       "propose-genome-assembly",
@@ -737,7 +778,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/tools/apicommondata.js": [
       "verify-bulk-rnaseq",
@@ -745,7 +787,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/tools/apicommondata-parse.pl": [
       "verify-bulk-rnaseq",
@@ -753,7 +796,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/tools/study-wrangler.js": [
       "verify-bulk-rnaseq",
@@ -761,7 +805,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/tools/study-wrangler-validate.R": [
       "verify-bulk-rnaseq",
@@ -769,7 +814,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/lazy.js": [
       "propose-genome-assembly",
@@ -783,7 +829,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/validators.js": [
       "verify-bulk-rnaseq",
@@ -791,7 +838,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/dataset-types/functional-update/validators/index.js": [
       "load-proposals",
@@ -908,7 +956,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/delivery-ops.js": [
       "verify-bulk-rnaseq",
@@ -916,7 +965,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/delivery.js": [
       "verify-bulk-rnaseq",
@@ -924,7 +974,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/staging-pull.js": [
       "verify-bulk-rnaseq",
@@ -932,7 +983,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/file-hash.js": [
       "propose-genome-assembly",
@@ -943,7 +995,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/preprocessed.js": [
       "verify-bulk-rnaseq",
@@ -951,7 +1004,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/corpus.js": [
       "verify-bulk-rnaseq",
@@ -959,7 +1013,8 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/lib/plugin-version.js": [
       "propose-genome-assembly",
@@ -978,7 +1033,8 @@
       "verify-functional-update",
       "verify-dnaseq",
       "verify-chipseq",
-      "propose-proteomics"
+      "propose-proteomics",
+      "verify-proteomics"
     ],
     "scripts/lib/publications.js": [
       "propose-bulk-rnaseq",
@@ -1159,13 +1215,61 @@
       "verify-genome",
       "verify-functional-update",
       "verify-dnaseq",
-      "verify-chipseq"
+      "verify-chipseq",
+      "verify-proteomics"
     ],
     "scripts/fetch-proteomics-metadata.js": [
       "propose-proteomics"
     ],
     "scripts/lib/proteomics-repositories.js": [
       "propose-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/peptides.js": [
+      "load-proposals",
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/record.js": [
+      "load-proposals",
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/validators/analysis-config.js": [
+      "load-proposals",
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/validators/converted.js": [
+      "load-proposals",
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/validators/index.js": [
+      "load-proposals",
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/validators/peptide-shape.js": [
+      "load-proposals",
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/validators/quant-shape.js": [
+      "load-proposals",
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/validators/reference-strain.js": [
+      "load-proposals",
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/commands.js": [
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/delivery.js": [
+      "verify-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/quant.js": [
+      "verify-proteomics"
+    ],
+    "scripts/lib/xlsx.js": [
+      "verify-proteomics"
+    ],
+    "scripts/proteomics.js": [
+      "verify-proteomics"
     ]
   }
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -140,4 +140,20 @@ test('build fitness names every proteomics presenter already on the ref', async 
   const named = findings.map((f) => f.message.match(/^Presenter "([^"]+)" already exists/)?.[1]).filter(Boolean);
   assert.equal(named.length, 3);
   assert.equal(new Set(named).size, 3);
+});
+
+test('the load-proposals skill loads a proteomics proposal, running its content validators from its own copy', async (t) => {
+  const { loadProposal: skillLoad } = await import('../skills/load-proposals/scripts/lib/load-ops.js');
+  const { contentValidation } = await import('../skills/load-proposals/scripts/lib/validation-ops.js');
+  const { validatorsFor } = await import('../skills/load-proposals/scripts/dataset-types/validators.js');
+  assert.ok((await validatorsFor('proteomics')).some((v) => v.name === 'referenceStrain' && v.kind === 'content'));
+  const root = mkdtempSync(join(tmpdir(), 'validation-root-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'proteomics-validation'));
+  writeFileSync(join(root, 'proteomics-validation/env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {} }));
+  const { repo, abbrevs } = setup();
+  const git = createGit(repo, { exec: stubGh().exec });
+  const validate = contentValidation({ workspace: root, rebuildBranch: REBUILD });
+  await skillLoad({ git, ticket: recordedTicket(repo, abbrevs), repoPath: repo, rebuildBranch: REBUILD, validate, proposalId: ACCESSION });
+  assert.equal((git.showFile(`origin/load/${ACCESSION}`, PRESENTERS).match(/<datasetPresenter /g) ?? []).length, 3);
 });
