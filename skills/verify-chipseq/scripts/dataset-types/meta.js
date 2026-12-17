@@ -30,7 +30,8 @@ export const DATASET_TYPE_META = {
     libraryStrategies: [...new Set(Object.values(CHIPSEQ_STRATEGY_OF)), 'WGS'],
     library: { pipeline: 'bowtie-mapping-nextflow', minSampleBases: 50_000_000 }
   },
-  'functional-update': { validationWorkspace: 'functional-update-validation', hasValidators: true }
+  'functional-update': { validationWorkspace: 'functional-update-validation', hasValidators: true },
+  proteomics: { validationWorkspace: 'proteomics-validation', hasValidators: false }
 };
 
 /** Every dataset type name a manifest may carry. */

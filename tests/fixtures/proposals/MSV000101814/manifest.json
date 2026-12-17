@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 4,
+  "accession": "MSV000101814",
+  "datasetType": "proteomics",
+  "organisms": [{ "proposedOrganismAbbrev": "acasNeff2021", "source": "loaded", "project": "AmoebaDB" }],
+  "contacts": { "primary": "jane.doe", "additional": [] },
+  "curator": "someone@apidb.org",
+  "createdAt": "2026-12-16T12:00:00.000Z",
+  "skill": { "name": "propose-proteomics", "version": "6.8.0" },
+  "staging": [{ "path": "supplement.xlsx", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" }]
+}

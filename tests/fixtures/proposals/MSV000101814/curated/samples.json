@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "entries": {
+    "quantitativeMassSpecProfiles/Stefely_Encystation_TMT": {
+      "organism": "acasNeff2021",
+      "samples": [
+        { "sampleId": "T0", "label": "Trophozoite 0h" },
+        { "sampleId": "T8", "label": "Encystation 8h" },
+        { "sampleId": "T24", "label": "Encystation 24h" }
+      ]
+    },
+    "quantitativeMassSpecProfiles/Stefely_Encystation_LFQ": {
+      "organism": "acasNeff2021",
+      "samples": [
+        { "sampleId": "T0", "label": "Trophozoite 0h" },
+        { "sampleId": "T24", "label": "Encystation 24h" }
+      ]
+    },
+    "massSpecPreprocessedNoOrfs/Stefely_Encystation_TMT_peptides": {
+      "organism": "acasNeff2021",
+      "samples": [
+        { "sampleId": "TMT_peptides", "label": "Encystation TMT peptides" }
+      ]
+    }
+  }
+}

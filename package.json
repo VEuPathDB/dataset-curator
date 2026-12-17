@@ -609,6 +609,15 @@
       "load-proposals",
       "verify-dnaseq"
     ],
+    "scripts/dataset-types/proteomics.js": [
+      "load-proposals"
+    ],
+    "scripts/dataset-types/proteomics/curated.js": [
+      "load-proposals"
+    ],
+    "scripts/dataset-types/proteomics/presenters.js": [
+      "load-proposals"
+    ],
     "scripts/dataset-types/chipseq.js": [
       "propose-chipseq",
       "load-proposals",

@@ -5,7 +5,7 @@ import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
-import { startProposal, writeProposal, publishProposal, artifactsToWrite } from '../shared/scripts/lib/proposal-ops.js';
+import { startProposal, writeProposal, publishProposal, artifactsToWrite, pendingReferenceStrainFlag } from '../shared/scripts/lib/proposal-ops.js';
 import { readOnRef } from '../shared/scripts/lib/manifest.js';
 import { requestRevision, markReady, startVerification } from '../shared/scripts/lib/verification-ops.js';
 import { sandboxDisposal } from '../shared/scripts/dataset-types/sandboxes.js';
@@ -76,7 +76,7 @@ const genomeInputs = (root) => [inputFile(root), inputFile(root, 'PRJNA000001_bi
 test('startProposal refuses an unknown dataset type before fetching, listing the known ones', async () => {
   const git = { fetch: () => assert.fail('fetched') };
   await assert.rejects(startProposal({ git, ticket: stubTicket(), accession: 'PRJNA000003', datasetType: 'rnaseq' }),
-    (e) => e.message === 'Unknown dataset type "rnaseq"; known: bulk-rnaseq, chipseq, dnaseq, functional-update, genome-assembly');
+    (e) => e.message === 'Unknown dataset type "rnaseq"; known: bulk-rnaseq, chipseq, dnaseq, functional-update, genome-assembly, proteomics');
 });
 
 test('startProposal refuses when the tree is dirty', async () => {
@@ -1187,6 +1187,22 @@ test('a genome proposal refuses dataset overrides', async () => {
   writeFileSync(overrides, JSON.stringify({ dataset: { props: {} } }));
   await assert.rejects(writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], warn: () => {}, overrides }),
     /genome-assembly proposals take no dataset overrides; their dataset entries come from preprocessing/);
+});
+
+test('types without deriveEntries refuse an entries override', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo);
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  const overrides = join(root, 'overrides.json');
+  writeFileSync(overrides, JSON.stringify({ entries: [] }));
+  await assert.rejects(writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], warn: () => {}, overrides }),
+    /genome-assembly proposals take no entries override/);
+  const rna = setupRepo();
+  const rnaGit = createGit(rna.repo);
+  await startProposal({ git: rnaGit, ticket: stubTicket(), accession: 'PRJNA000003', datasetType: 'bulk-rnaseq' });
+  await assert.rejects(writeProposal({
+    rebuildBranch: REBUILD, git: rnaGit, repoPath: rna.repo, manifestInput: rnaManifestInput, curator: 'someone@apidb.org', ...rnaFiles(rna.root, { ...coldShock, entries: [] })
+  }), /bulk-rnaseq proposals take no entries override/);
 });
 
 test('re-writing a genome proposal keeps the working tree entries over master\'s when they differ', async () => {
@@ -3064,4 +3080,21 @@ test('an RNA-seq proposal keeps its staging across a re-write that omits it', as
   const staging = [{ path: 'reads/a.fq.gz' }];
   assert.deepEqual((await write({ staging })).manifest.staging, staging);
   assert.deepEqual((await write({})).manifest.staging, staging);
+});
+
+test('pendingReferenceStrainFlag reads isReferenceStrain from a pending genome\'s curated organism record on origin/master', () => {
+  const { repo } = setupRepo();
+  const plantRecord = (accession, isReferenceStrain) => {
+    mkdirSync(join(repo, 'Proposals', accession, 'curated'), { recursive: true });
+    writeFileSync(join(repo, 'Proposals', accession, 'curated', 'organism.json'), JSON.stringify({ isReferenceStrain }) + '\n');
+  };
+  plantRecord('GCA_000007.1', 'true');
+  plantRecord('GCA_000008.1', 'false');
+  plantProposalOnMaster(repo, { ...plantedManifest, accession: 'GCA_000007.1' });
+  plantProposalOnMaster(repo, { ...plantedManifest, accession: 'GCA_000009.1' });
+  execFileSync('git', ['-C', repo, 'fetch', '-q']);
+  const git = createGit(repo);
+  assert.equal(pendingReferenceStrainFlag(git, 'origin/master', 'GCA_000007.1'), 'true');
+  assert.equal(pendingReferenceStrainFlag(git, 'origin/master', 'GCA_000008.1'), 'false');
+  assert.equal(pendingReferenceStrainFlag(git, 'origin/master', 'GCA_000009.1'), undefined);
 });

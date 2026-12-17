@@ -9,7 +9,8 @@ const LOADERS = {
   'bulk-rnaseq': () => import('./bulk-rnaseq.js'),
   dnaseq: () => import('./dnaseq.js'),
   chipseq: () => import('./chipseq.js'),
-  'functional-update': () => import('./functional-update.js')
+  'functional-update': () => import('./functional-update.js'),
+  proteomics: () => import('./proteomics.js')
 };
 
 export async function loadDatasetType(datasetType) {

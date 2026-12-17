@@ -40,6 +40,9 @@ export function readInputJson(proposalDir, filename, { optional = false } = {}) 
   return parseJson(path);
 }
 
+/** The record stage-file.js writes for a staged file, as write-proposal copies it into inputs/. */
+export const stagedInputName = (accession) => `${accession}_staged.json`;
+
 export function readCuratedJson(proposalDir, filename) {
   const path = join(proposalDir, 'curated', filename);
   if (!existsSync(path)) throw new Error(`Required curated file missing: ${path}`);
@@ -54,7 +57,9 @@ export function findInputBySuffix(proposalDir, suffix) {
   return matches.length ? readFileSync(join(dir, matches[0]), 'utf-8') : null;
 }
 
-export const OVERRIDE_SECTIONS = ['name', 'version', 'presenter', 'dataset', 'organism', 'annotation', 'staging', 'update'];
+/** Presenter override keys only a type exporting presenterProblems (one presenter per entry) takes. */
+const NESTED_PRESENTER_KEYS = ['shared', 'entries'];
+export const OVERRIDE_SECTIONS = ['name', 'version', 'presenter', 'dataset', 'organism', 'annotation', 'staging', 'update', 'entries'];
 const DATASET_OVERRIDE_KEYS = ['props', 'source'];
 const UPDATE_OVERRIDE_KEYS = ['datasetClass', 'functionalAnnotationSource', 'newEntry', 'text'];
 /** Organism props preprocessing adds (amend-proposal.js); a record holding them is schema version 2. */
@@ -78,7 +83,7 @@ const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
  * annotation, staging }; the last two are checked by manifest validation.
  * An unknown key is a typo, not a no-op, so it is refused.
  */
-export function readOverrides(path) {
+export function readOverrides(path, { nestedPresenter = false } = {}) {
   if (!path) return {};
   const o = parseJson(path);
   if (!isObject(o)) throw new Error(`${path} must be a JSON object`);
@@ -91,7 +96,8 @@ export function readOverrides(path) {
     if (unknown.length) throw new Error(`${path}: unknown ${where}keys ${unknown.join(', ')}; allowed: ${allowed.join(', ')}`);
   };
   refuse('', Object.keys(o), OVERRIDE_SECTIONS);
-  for (const [section, allowed] of [['presenter', PRESENTER_OVERRIDE_KEYS], ['dataset', DATASET_OVERRIDE_KEYS], ['organism', ORGANISM_OVERRIDE_KEYS], ['update', UPDATE_OVERRIDE_KEYS]]) {
+  const presenterKeys = nestedPresenter ? [...PRESENTER_OVERRIDE_KEYS, ...NESTED_PRESENTER_KEYS] : PRESENTER_OVERRIDE_KEYS;
+  for (const [section, allowed] of [['presenter', presenterKeys], ['dataset', DATASET_OVERRIDE_KEYS], ['organism', ORGANISM_OVERRIDE_KEYS], ['update', UPDATE_OVERRIDE_KEYS]]) {
     if (o[section] === undefined) continue;
     if (!isObject(o[section])) throw new Error(`${path}: "${section}" must be an object`);
     refuse(`${section} `, Object.keys(o[section]), allowed);
@@ -507,6 +513,9 @@ export function entryForOrganism(manifest, entry, classDef, organism, { constant
   }
 }
 
+/** The organisms an entry loads into: the type's entryOrganisms(dir, entry), else every organism of the proposal. */
+export const organismsOfEntry = (datasetType, dir, manifest, entry) => datasetType.entryOrganisms?.(dir, entry) ?? organismsOf(manifest);
+
 /** Every entry for every organism: [{ entry, label, organism, datasetName, target, relative, file }], organism by organism. */
 export function entryDeliveries(manifest, entries, { classOf, constants = {}, datasetType = {} }) {
   return organismsOf(manifest).flatMap((organism) => entries.map((entry) => {
@@ -616,8 +625,8 @@ export function blankPropErrors(entry, classDef, allowed = []) {
  * and rendered. Props are checked against the class, then (when those are right) by the type's optional
  * entryProblems(proposalDir, manifest, entry, classDef). Callers guard against zero entries.
  */
-export function renderDatasets(proposalDir, manifest, datasetType, classOf, { skip = [] } = {}) {
-  return datasetsOf(proposalDir, manifest).filter((entry) => !isAmendedEntry(skip, entry)).map((entry) => {
+export function renderDatasets(proposalDir, manifest, datasetType, classOf, { skip = [], keep = () => true } = {}) {
+  return datasetsOf(proposalDir, manifest).filter((entry) => !isAmendedEntry(skip, entry) && keep(entry)).map((entry) => {
     let classDef;
     try { classDef = classOf(entry.datasetClass); } catch (err) { throw new Error(`${entryLabel(entry)}: ${err.message}`); }
     const classProblems = entryPropErrors(entry, classDef);
@@ -633,4 +642,13 @@ export const PREVIEW_BUILD = 'NN';
 export function requireBuild(build) {
   if (typeof build !== 'string' || build === '') throw new Error('renderPresenter needs a build: the ticket milestone at load, PREVIEW_BUILD in Phase 1');
   return build;
+}
+
+/** Each presenter's XML, in presenterNames order; none for a type that amends presenters. */
+export function renderedPresenters(datasetType, dir, { build }) {
+  if (datasetType.amendsPresenters) return [];
+  if (typeof datasetType.renderPresenter === 'function' && typeof datasetType.renderPresenters === 'function') {
+    throw new Error('Dataset type exports both renderPresenter and renderPresenters; it must export one');
+  }
+  return datasetType.renderPresenters?.(dir, { build }) ?? [datasetType.renderPresenter(dir, { build })];
 }

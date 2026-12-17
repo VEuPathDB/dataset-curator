@@ -9,6 +9,7 @@
         "chipseq": "chipseq",
         "dnaseq": "dnaseq",
         "functional-update": "functional annotation",
+        "proteomics": "proteomics",
         "genome-assembly": {
           "annotated": "genome & annotation",
           "unannotated": "genome sequence"
