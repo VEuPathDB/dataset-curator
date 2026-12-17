@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, chmodSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -36,14 +36,14 @@ function staged() {
   writeFileSync(join(stagingPath, 'supp.xlsx'), BOOK);
   writeFileSync(join(stagingPath, 'tabB.txt'), TAB_B);
   const pulled = [];
-  const remote = { pull: (path, dest, { files }) => { pulled.push(files); mkdirSync(dest, { recursive: true }); for (const f of files) writeFileSync(join(dest, f), readFileSync(join(path, f))); } };
+  const remote = { pull: (path, dest, { files }) => { pulled.push(files); mkdirSync(dest, { recursive: true }); for (const f of files) cpSync(join(path, f), join(dest, f), { recursive: true }); } };
   const workArea = join(root, 'preprocess');
   const staging = [{ path: 'supp.xlsx', sha256: sha(BOOK) }, { path: 'tabB.txt', sha256: sha(TAB_B) }];
   return { workArea, stagingPath, remote, staging, pulled };
 }
 
 const fetchWith = (s, staging = s.staging) => runFetch({
-  workArea: s.workArea, proposalId: 'PXD1', staging, stagingPath: s.stagingPath, remote: s.remote, against: 'origin/rebuild70', pendingGenomes: []
+  workArea: s.workArea, proposalId: 'PXD1', staging, stagingHost: 'yew', stagingPath: s.stagingPath, remote: s.remote, against: 'origin/rebuild70', pendingGenomes: []
 });
 
 test('runFetch pulls every staged file into input/ and records their digests in fetch.json', () => {
@@ -59,7 +59,7 @@ test('runFetch pulls every staged file into input/ and records their digests in 
 test('runFetch refuses a staged file whose sha256 differs from the proposal, and writes no fetch.json', () => {
   const s = staged();
   const bad = [s.staging[0], { path: 'tabB.txt', sha256: 'f'.repeat(64) }];
-  assert.throws(() => fetchWith(s, bad), /tabB\.txt on staging has sha256 [0-9a-f]{64}, not the f{64} the proposal recorded/);
+  assert.throws(() => fetchWith(s, bad), /tabB\.txt has sha256 [0-9a-f]{64}, not f{64}/);
   assert.equal(existsSync(join(s.workArea, 'fetch.json')), false);
 });
 
@@ -129,4 +129,22 @@ test('loggedGuess reads the value range; descriptionMentions only flags a descri
   assert.deepEqual(descriptionMentions('README', 'A 10-plex TMT run of 10 samples', 10), []);
   assert.deepEqual(descriptionMentions('Data', 'TMT 16-plex', 10), []);
   assert.deepEqual(descriptionMentions('Read me', 'iTRAQ 8plex, 8 channels', 10), ['8plex', '8 channels']);
+});
+
+test('runFetch refuses a staging entry that is a directory', () => {
+  const s = staged();
+  mkdirSync(join(s.stagingPath, 'sub'));
+  writeFileSync(join(s.stagingPath, 'sub', 'a.txt'), 'a\n');
+  assert.throws(() => fetchWith(s, [{ path: 'sub', sha256: 'a'.repeat(64) }]), /staging lists sub, which is a directory; list its files/);
+  assert.equal(existsSync(join(s.workArea, 'fetch.json')), false);
+});
+
+test('runInventory describes a column of 200k values', async () => {
+  const s = staged();
+  const n = 200000;
+  const big = `Gene\tIntensity\n${Array.from({ length: n }, (_, i) => `G${i}\t${i + 1}`).join('\n')}\n`;
+  writeFileSync(join(s.stagingPath, 'big.tsv'), big);
+  fetchWith(s, [{ path: 'big.tsv', sha256: sha(big) }]);
+  const [file] = (await runInventory({ workArea: s.workArea, sampleCount: 1 })).files;
+  assert.deepEqual(file.sheets[0].columns[1], { column: 2, header: 'Intensity', nonEmpty: n, numeric: n, min: 1, max: n, logged: 'raw' });
 });

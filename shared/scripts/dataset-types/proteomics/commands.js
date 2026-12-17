@@ -3,6 +3,7 @@ import { extname, join } from 'node:path';
 import { writeJsonAtomic } from '../../genome/workdir.js';
 import { sha256File } from '../../lib/file-hash.js';
 import { listSheets, readSheet } from '../../lib/xlsx.js';
+import { pullStaging } from '../../lib/staging-pull.js';
 
 export const FETCH_SCHEMA_VERSION = 1;
 export const INVENTORY_SCHEMA_VERSION = 1;
@@ -17,21 +18,15 @@ export const workFiles = (workArea) => ({
  * Pulls every staged file (manifest.staging: [{ path, sha256 }]) into input/, refusing any whose digest differs from the
  * proposal's, and writes fetch.json last. remote.pull(path, dest, { files }) is lib/remote.js's.
  */
-export function runFetch({ workArea, proposalId, staging, stagingPath, remote, against, pendingGenomes = [] }) {
+export function runFetch({ workArea, proposalId, staging, stagingHost, stagingPath, remote, against, pendingGenomes = [] }) {
   if (!staging?.length) throw new Error(`proposal ${proposalId} stages no files`);
   for (const s of staging) if (!s?.sha256) throw new Error(`the proposal records no sha256 for ${s?.path ?? 'a staged file'}; it cannot be checked`);
   const files = workFiles(workArea);
   mkdirSync(workArea, { recursive: true });
   for (const stale of [files.fetchJson, files.inventoryJson]) rmSync(stale, { force: true });
   rmSync(files.inputDir, { recursive: true, force: true });
-  remote.pull(stagingPath, files.inputDir, { files: staging.map((s) => s.path) });
-  for (const s of staging) {
-    const input = join(files.inputDir, s.path);
-    if (!existsSync(input)) throw new Error(`dataStaging/${proposalId} lacks ${s.path}`);
-    const got = sha256File(input);
-    if (got !== s.sha256) throw new Error(`${s.path} on staging has sha256 ${got}, not the ${s.sha256} the proposal recorded`);
-    chmodSync(input, 0o444);
-  }
+  pullStaging({ remote, staging: { host: stagingHost }, proposalId, path: stagingPath, listed: staging, dest: files.inputDir });
+  for (const s of staging) chmodSync(join(files.inputDir, s.path), 0o444);
   const record = {
     schemaVersion: FETCH_SCHEMA_VERSION, proposalId, against, pendingGenomes,
     files: staging.map((s) => ({ path: s.path, sha256: s.sha256 })), fetchedAt: new Date().toISOString()
@@ -86,13 +81,12 @@ function delimitedRows(text, csv) {
 
 const XLSX = new Set(['.xlsx', '.xlsm']);
 
-async function sheetsOf(path, file) {
+async function* sheetsOf(path, file) {
   if (XLSX.has(extname(file).toLowerCase())) {
-    const out = [];
-    for (const { name } of listSheets(path)) out.push({ name, rows: (await readSheet(path, name)).rows });
-    return out;
+    for (const { name } of listSheets(path)) yield { name, rows: (await readSheet(path, name)).rows };
+    return;
   }
-  return [{ name: file, rows: delimitedRows(readFileSync(path, 'utf-8'), extname(file).toLowerCase() === '.csv') }];
+  yield { name: file, rows: delimitedRows(readFileSync(path, 'utf-8'), extname(file).toLowerCase() === '.csv') };
 }
 
 const filled = (row) => row.filter((c) => c.trim() !== '');
@@ -106,16 +100,28 @@ function describeSheet(name, rawRows) {
     const cells = filled(r);
     return cells.length && cells.length >= Math.ceil(widest / 2) && !cells.some(isNumber);
   });
-  const body = rows.slice(header + 1);
-  const columns = Array.from({ length: width }, (_, i) => {
-    const values = body.map((r) => (r[i] ?? '').trim()).filter((v) => v !== '');
-    const nums = values.filter(isNumber).map(Number);
-    const mostlyNumeric = nums.length > 0 && nums.length * 2 >= values.length;
-    const min = mostlyNumeric ? Math.min(...nums) : null;
-    const max = mostlyNumeric ? Math.max(...nums) : null;
+  const stats = Array.from({ length: width }, () => ({ nonEmpty: 0, numeric: 0, integers: true, min: Infinity, max: -Infinity }));
+  for (let r = header + 1; r < rows.length; r++) {
+    for (let i = 0; i < width; i++) {
+      const v = (rows[r][i] ?? '').trim();
+      if (v === '') continue;
+      const st = stats[i];
+      st.nonEmpty++;
+      if (!isNumber(v)) continue;
+      const n = Number(v);
+      st.numeric++;
+      if (n < st.min) st.min = n;
+      if (n > st.max) st.max = n;
+      if (!Number.isInteger(n)) st.integers = false;
+    }
+  }
+  const columns = stats.map((st, i) => {
+    const mostlyNumeric = st.numeric > 0 && st.numeric * 2 >= st.nonEmpty;
+    const min = mostlyNumeric ? st.min : null;
+    const max = mostlyNumeric ? st.max : null;
     return {
-      column: i + 1, header: header >= 0 ? (rows[header][i] ?? '').trim() : '', nonEmpty: values.length, numeric: nums.length,
-      min, max, logged: mostlyNumeric ? loggedGuess(min, max, { integers: nums.every(Number.isInteger) }) : null
+      column: i + 1, header: header >= 0 ? (rows[header][i] ?? '').trim() : '', nonEmpty: st.nonEmpty, numeric: st.numeric,
+      min, max, logged: mostlyNumeric ? loggedGuess(min, max, { integers: st.integers }) : null
     };
   });
   const text = rows.map((r) => filled(r).join(' ')).filter(Boolean).join('\n');
@@ -134,7 +140,7 @@ export async function runInventory({ workArea, sampleCount }) {
     if (!existsSync(path)) throw new Error(`input/${file} is missing from ${workArea}; run proteomics.js fetch again`);
     if (sha256File(path) !== sha256) throw new Error(`input/${file} changed since fetch; run proteomics.js fetch again`);
     const sheets = [];
-    for (const { name, rows } of await sheetsOf(path, file)) {
+    for await (const { name, rows } of sheetsOf(path, file)) {
       const { sheet, text } = describeSheet(name, rows);
       sheets.push(sheet);
       const mentions = descriptionMentions(name, text, sampleCount);

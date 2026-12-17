@@ -926,6 +926,14 @@
       "verify-dnaseq",
       "verify-chipseq"
     ],
+    "scripts/lib/staging-pull.js": [
+      "verify-bulk-rnaseq",
+      "load-proposals",
+      "verify-genome",
+      "verify-functional-update",
+      "verify-dnaseq",
+      "verify-chipseq"
+    ],
     "scripts/lib/file-hash.js": [
       "propose-genome-assembly",
       "verify-bulk-rnaseq",

@@ -48,7 +48,7 @@ async function main() {
     if (!/^origin\/rebuild\d+$/.test(values.against ?? '')) throw new Error('fetch needs --against origin/rebuildRR');
     const pendingGenomes = [...new Set(manifest.organisms.flatMap((o) => pendingGenomesNaming(git, o.proposedOrganismAbbrev)))];
     const record = runFetch({
-      workArea, proposalId, staging: manifest.staging, stagingPath: `${staging.root}/${proposalId}`,
+      workArea, proposalId, staging: manifest.staging, stagingHost: staging.host, stagingPath: `${staging.root}/${proposalId}`,
       remote: createRemote({ host: staging.host }), against: values.against, pendingGenomes
     });
     console.error(`Fetched ${record.files.map((f) => f.path).join(', ')}`);
