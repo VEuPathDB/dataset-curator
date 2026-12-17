@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { preprocessedFiles, stagingProblems, stagedCopies } from '../shared/scripts/dataset-types/proteomics.js';
+import * as proteomics from '../shared/scripts/dataset-types/proteomics.js';
+import { preprocessedFiles, stagingProblems, stagedCopies } from '../shared/scripts/dataset-types/proteomics/delivery.js';
 import { proteomicsProposal, proteomicsWorkArea, STAGING, TMT, PEP } from './proteomics-work-area.js';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -88,4 +89,12 @@ test('stagingProblems: a proteomics proposal stages its supplements, each with a
   assert.deepEqual(stagingProblems(proposalDir), ['manifest "staging" records no sha256 for tmt.tab, so the staged file cannot be checked']);
   write([]);
   assert.deepEqual(stagingProblems(proposalDir), ['manifest "staging" lists no files; a proteomics proposal stages its supplementary files']);
+});
+
+test('the type module loads its delivery hooks lazily', async () => {
+  assert.equal(proteomics.preprocessedFiles, undefined);
+  const hooks = await proteomics.deliveryHooks();
+  assert.equal(hooks.preprocessedFiles, preprocessedFiles);
+  assert.equal(hooks.stagedCopies, stagedCopies);
+  assert.equal(hooks.stagingProblems, stagingProblems);
 });

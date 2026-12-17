@@ -75,7 +75,8 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
   if (!PREPARABLE.includes(status)) {
     throw new Error(`The ticket ${ref.url} is at "${ticket.statusOption(status)}"; prepare the delivery while it is "${ticket.statusOption('proposed')}" or "${ticket.statusOption('verifying')}"`);
   }
-  const datasetType = await loadType(manifest.datasetType);
+  const loaded = await loadType(manifest.datasetType);
+  const datasetType = loaded.deliveryHooks ? { ...loaded, ...await loaded.deliveryHooks() } : loaded;
   const relDir = proposalRelativePath(proposalId);
   const classOf = memoClassOf(null, (_, className) => readDatasetClassOnRef(git, against, className));
   const entries = assertValidEntries(relDir, manifest, datasetType, { read: readerOnRef(git, 'origin/master'), classOf });

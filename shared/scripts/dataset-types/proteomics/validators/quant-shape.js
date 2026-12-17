@@ -10,7 +10,8 @@ const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
 
 /**
  * Each quant tab as QuantitativeProteomicsAnalysis reads it: ID then the entry's samples, unique non-empty IDs,
- * one value per column, each numeric or blank (R's read.table reads a blank numeric field as NA).
+ * one value per column, each numeric or blank. A blank reads as NA (Profiles.pm:189 read.table, profile_functions.R:73
+ * rowMeans na.rm), is written back as NA, and InsertStudyResults.pm:397 stores NA as null.
  */
 function tabProblems(text, file, sampleIds) {
   const lines = text.split('\n');

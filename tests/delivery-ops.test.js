@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, rmSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, symlinkSync, readdirSync, lstatSync } from 'node:fs';
+import { chmodSync, cpSync, rmSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, symlinkSync, readdirSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -486,7 +486,15 @@ test('a two-organism proteomics proposal delivers each entry\'s final/ under its
     const convert = createHash('sha256').update(readFileSync(join(workArea, 'convert.json'))).digest('hex');
     const report = { schemaVersion: 1, accession: 'MSV000101814', datasetType: 'proteomics', proposalTree: git.objectId('origin/master', 'Proposals/MSV000101814'), against: 'origin/rebuild02', workspace: root, tools: {}, findings: [], verdict: 'pass', preprocess: { convert } };
     const ticket = stubTicket({ status: 'verifying', existingComments: [formatReportComment(report)] });
-    const { dir } = await prepareDelivery({ git, ticket, workspace: root, against: 'origin/rebuild02', proposalId: 'MSV000101814', remoteOf: localRemote() });
+    const run = () => prepareDelivery({ git, ticket, workspace: root, against: 'origin/rebuild02', proposalId: 'MSV000101814', remoteOf: localRemote() });
+    const input = join(workArea, 'input/tmt.tab');
+    chmodSync(input, 0o644);
+    writeFileSync(input, 'tampered');
+    await assert.rejects(run, /input\/tmt\.tab differs from the proposal's staged sha256/);
+    rmSync(input);
+    await assert.rejects(run, /input\/tmt\.tab is missing/);
+    writeFileSync(input, INPUTS['tmt.tab']);
+    const { dir } = await run();
     const ls = (rel) => readdirSync(join(dir, rel)).sort();
     assert.deepEqual(ls('AmoebaDB/acasNeff2021/quantitativeMassSpec/Stefely_Encystation_TMT/2026-12-16/final'), ['Stefely_Encystation_TMT.tab', 'analysisConfig.xml']);
     assert.deepEqual(ls('AmoebaDB/acasNeff2021/massSpec/Stefely_Encystation_TMT_peptides/2026-12-16/final'), ['TMT_peptides.tab']);
