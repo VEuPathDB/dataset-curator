@@ -108,7 +108,7 @@ column got the same guess). Go through each key with the data loader:
 | `file`, `sheet` | Which supplement and tab (a delimited file's sheet is its file name) |
 | `headerRow` | 1-based row of the header; data starts on the next row |
 | `idColumn` | 1-based column of the gene or protein IDs |
-| `level` | `gene`, or `protein-group` with `groupSeparator` (e.g. `;`) to split groups; each member becomes a row, the first of a repeated ID kept |
+| `level` | `gene`, or `protein-group` with `groupSeparator` (e.g. `;`) to split groups; each member becomes a row. An ID's own row (not split from a group) always wins, wherever it is; an ID only in groups takes its first group's values (`group-values`) |
 | `idStrip` | optional regexes removed from each ID (e.g. `"\\.\\d+$"`, `"-p\\d+$"`) |
 | `rowFilter` | optional `{ "column": n, "equals": "Pk" }`: keep only rows whose cell equals the text (an organism column, a "reverse/contaminant" flag) |
 | `measure` | what the values are: raw intensity, reporter abundance, normalised, Z-score, ratio to a reference channel. One measure per entry; a second measure is a second entry |
@@ -197,10 +197,11 @@ ApiCommonData sha), and exits 1 on an error. Explain each finding:
 
 - `no-rows` (error): the tab has no data rows; check the sheet, header row,
   ID column and row filter.
-- `duplicate-id` (warning): IDs repeated after splitting and stripping; the
-  first row kept. Expected for split protein groups, but the kept row may be
-  a group's rather than the gene's own: check the sampled IDs. Many from a
-  gene-level sheet suggest the wrong ID column.
+- `duplicate-id` (warning): IDs with more than one row of their own after
+  stripping; the first kept. Many suggest the wrong ID column or `idStrip`.
+- `group-values` (warning): IDs with no row of their own, carrying the
+  values of the first protein group naming them. Confirm with the data
+  loader that group values are acceptable for them.
 - `no-values` (warning): rows blank in every mapped column, left out.
 - `no-proteins` (error): MassSpecTransform wrote no proteins for a sample;
   check class, `skipLines`, `headerRegex` and columns.
@@ -243,8 +244,9 @@ node scripts/prepare-delivery.js --workspace <root> --against origin/rebuildRR <
 Per entry, `final/` holds the quant `.tab` and `analysisConfig.xml`, or one
 peptide `.tab` per sample; `workspace/` beside it the extracted sheet, the
 mapping, the props files and `convert.json`: the recipe that, rerun against
-`fromProvider/`, reproduces `final/`. `fromProvider/` holds the staged
-supplements, copied from `input/`. prepare-delivery refuses a work area
+`fromProvider/`, reproduces `final/`. Every entry's `fromProvider/` holds
+all of the proposal's staged supplements, copied from `input/`, not only
+the one it was converted from. prepare-delivery refuses a work area
 changed since validation, or an entry whose convert recorded an error.
 `delivery.json` records the conversion's, input's and mapping's sha256s and,
 for peptides, the ApiCommonData sha.

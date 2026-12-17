@@ -84,12 +84,11 @@ export function mappingProblems(mapping, samples) {
 
 const finding = (check, severity, message, items) => ({ check, severity, count: items.length, message, sample: items.slice(0, SAMPLE_LIMIT) });
 
-/** The gene x sample tab from a sheet's rows: values as written, protein groups split, the first of each ID kept. */
+/** The gene x sample tab from a sheet's rows, values as written: an ID's own row wins; an ID only in protein groups takes its first group's. */
 export function quantTab(rows, mapping) {
   const strip = (mapping.idStrip ?? []).map((re) => new RegExp(re));
   const cell = (row, col) => (row[col - 1] ?? '').trim();
-  const seen = new Set();
-  const out = [];
+  const byId = new Map();
   const dups = [];
   const empty = [];
   let filtered = 0;
@@ -100,17 +99,25 @@ export function quantTab(rows, mapping) {
     const values = mapping.samples.map((s) => cell(row, s.column));
     if (values.every((v) => v === '')) { empty.push(raw); continue; }
     const members = mapping.level === 'protein-group' && mapping.groupSeparator ? raw.split(mapping.groupSeparator) : [raw];
-    for (const member of members) {
-      const id = strip.reduce((acc, re) => acc.replace(re, ''), member.trim());
-      if (!id) continue;
-      if (seen.has(id)) { dups.push(id); continue; }
-      seen.add(id);
-      out.push([id, ...values].join('\t'));
+    const ids = members.map((m) => strip.reduce((acc, re) => acc.replace(re, ''), m.trim())).filter(Boolean);
+    const own = ids.length === 1;
+    for (const id of ids) {
+      const seen = byId.get(id) ?? byId.set(id, {}).get(id);
+      if (!own) { seen.group ??= values; continue; }
+      if (seen.own) dups.push(id);
+      else seen.own = values;
     }
+  }
+  const out = [];
+  const fromGroups = [];
+  for (const [id, { own, group }] of byId) {
+    if (!own) fromGroups.push(id);
+    out.push([id, ...(own ?? group)].join('\t'));
   }
   const findings = [];
   if (!out.length) findings.push(finding('no-rows', 'error', 'the converted tab has no data rows; check the sheet, header row, ID column and row filter', []));
-  if (dups.length) findings.push(finding('duplicate-id', 'warning', 'IDs repeated after splitting and stripping; the first row of each was kept', dups));
+  if (dups.length) findings.push(finding('duplicate-id', 'warning', 'IDs with more than one row of their own after stripping; the first was kept', dups));
+  if (fromGroups.length) findings.push(finding('group-values', 'warning', 'IDs with no row of their own carry the values of the first protein group naming them', fromGroups));
   if (empty.length) findings.push(finding('no-values', 'warning', 'rows with no value in any mapped sample column were left out', empty));
   const header = ['ID', ...mapping.samples.map((s) => s.sampleId)].join('\t');
   return { text: `${[header, ...out].join('\n')}\n`, rows: out.length, filtered, findings };

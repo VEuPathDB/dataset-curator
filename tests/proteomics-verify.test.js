@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { runFetch, runInventory, formatInventory, loggedGuess, descriptionMentions, proposeMapping, writeMapping, runQuantConvert, entrySamples, runPeptideConvert } from '../shared/scripts/dataset-types/proteomics/commands.js';
+import { quantTab } from '../shared/scripts/dataset-types/proteomics/quant.js';
 import { workbook } from './xlsx-helpers.js';
 import { createToolResolver } from '../shared/scripts/lib/validation-env.js';
 import { needsValidationRoot, realValidationTools } from './helpers.js';
@@ -411,4 +412,21 @@ test('MassSpecTransform converts tab B with the real build', needsValidationRoot
   assert.deepEqual(record.findings.filter((f) => f.severity === 'error'), []);
   const tab = readFileSync(join(s.workArea, 'final', 'massSpecPreprocessedNoOrfs__tabB_peptides', 'pf_A.tab'), 'utf-8');
   assert.match(tab, /PF3D7_0101/);
+});
+
+const groupMapping = { headerRow: 1, idColumn: 1, level: 'protein-group', groupSeparator: ';', samples: [{ sampleId: 'A', column: 2 }] };
+
+test('quantTab: a gene\'s own row wins over a protein group listed before it', () => {
+  const tab = quantTab([['ID', 'A'], ['G1;G2', '5'], ['G2', '7']], groupMapping);
+  assert.deepEqual(tab.text.trimEnd().split('\n').slice(1), ['G1\t5', 'G2\t7']);
+  assert.equal(tab.findings.find((f) => f.check === 'duplicate-id'), undefined);
+  const group = tab.findings.find((f) => f.check === 'group-values');
+  assert.deepEqual([group.severity, group.sample], ['warning', ['G1']]);
+});
+
+test('quantTab: an ID only in groups keeps its first group\'s values and is reported; repeated own rows stay duplicate-id', () => {
+  const tab = quantTab([['ID', 'A'], ['G1;G2', '5'], ['G3;G2', '6'], ['G4', '1'], ['G4', '2']], groupMapping);
+  assert.deepEqual(tab.text.trimEnd().split('\n').slice(1), ['G1\t5', 'G2\t5', 'G3\t6', 'G4\t1']);
+  assert.deepEqual(tab.findings.find((f) => f.check === 'group-values').sample, ['G1', 'G2', 'G3']);
+  assert.deepEqual(tab.findings.find((f) => f.check === 'duplicate-id').sample, ['G4']);
 });
