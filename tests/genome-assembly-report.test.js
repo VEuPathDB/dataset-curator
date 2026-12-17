@@ -67,6 +67,8 @@ test('classifySequence ranks by role, location type and accession', () => {
     { rank: 'organelle', organelle: 'mitochondrion', soTerm: 'mitochondrial_chromosome' });
   assert.deepEqual(classifySequence(row('assembled-molecule', 'Apicoplast', 'CM000004.1')),
     { rank: 'organelle', organelle: 'apicoplast', soTerm: 'apicoplast_chromosome' });
+  assert.deepEqual(classifySequence(row('assembled-molecule', 'Kinetoplast', 'CM000006.1')),
+    { rank: 'organelle', organelle: 'kinetoplast', soTerm: 'kinetoplast' });
   assert.deepEqual(classifySequence(row('unplaced-scaffold', 'na', 'na')), { problem: 'missingAccession' });
   assert.deepEqual(classifySequence(row('mystery-role', 'na', 'KZ000002.1')), { problem: 'unknownRole' });
   assert.deepEqual(classifySequence(row('assembled-molecule', 'Linkage Group', 'CM000005.1')), { problem: 'unknownLocationType' });

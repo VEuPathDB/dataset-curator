@@ -12,7 +12,8 @@ const COLUMNS = {
 const ORGANELLES = {
   Mitochondrion: { organelle: 'mitochondrion', soTerm: 'mitochondrial_chromosome' },
   Apicoplast: { organelle: 'apicoplast', soTerm: 'apicoplast_chromosome' },
-  Chloroplast: { organelle: 'chloroplast', soTerm: 'chloroplast_chromosome' }
+  Chloroplast: { organelle: 'chloroplast', soTerm: 'chloroplast_chromosome' },
+  Kinetoplast: { organelle: 'kinetoplast', soTerm: 'kinetoplast' }
 };
 const NUCLEAR_ROLES = new Set(['assembled-molecule', 'unlocalized-scaffold', 'unplaced-scaffold', 'alt-scaffold', 'fix-patch', 'novel-patch']);
 const NUCLEAR_LOCATIONS = new Set(['Chromosome', 'na']);
