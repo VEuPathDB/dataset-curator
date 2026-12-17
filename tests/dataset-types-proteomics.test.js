@@ -121,6 +121,15 @@ test('deriveEntries refuses an entry naming no staged file, or one not staged', 
   assert.throws(() => proteomics.deriveEntries(dir, unstaged, classDefs), new RegExp(`entry ${PEPTIDE}/Stefely_Encystation_TMT_peptides names staged file missing\\.tab, which was not staged \\(run stage-file\\.js\\)`));
 });
 
+test('deriveEntries refuses an entry whose staged file the manifest staging does not list', (t) => {
+  const dir = staged(t);
+  const path = join(dir, 'manifest.json');
+  const m = JSON.parse(readFileSync(path, 'utf-8'));
+  m.staging = m.staging.filter((s) => s.path !== 'peptides.tab');
+  writeFileSync(path, JSON.stringify(m));
+  assert.throws(() => proteomics.deriveEntries(dir, overrideEntries(), classDefs), new RegExp(`entry ${PEPTIDE}/Stefely_Encystation_TMT_peptides names staged file peptides\\.tab, which manifest "staging" does not list`));
+});
+
 test('deriveEntries refuses a malformed entries override', (t) => {
   const dir = staged(t);
   assert.throws(() => proteomics.deriveEntries(dir, undefined, classDefs), /proteomics needs "entries" in --overrides: a non-empty array/);

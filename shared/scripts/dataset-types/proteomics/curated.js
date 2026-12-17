@@ -26,6 +26,7 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
     if (typeof o.staged !== 'string' || !o.staged) throw new Error(`entries[${i}].staged is required: the name of the staged file the entry loads`);
     const staged = readInputJson(dir, stagedFileInputName(m.accession, o.staged), { optional: true });
     if (!staged) throw new Error(`entry ${entryKey(o)} names staged file ${o.staged}, which was not staged (run stage-file.js)`);
+    if (!(m.staging ?? []).some((s) => s?.path === o.staged)) throw new Error(`entry ${entryKey(o)} names staged file ${o.staged}, which manifest "staging" does not list; pass stage-file.js's "staging" in --overrides`);
     const source = { type: 'server', paths: [staged.path] };
     const record = { schemaVersion: DATASET_SCHEMA_VERSION, props: { ...CLASS_PROP_DEFAULTS[o.datasetClass], ...o.props }, source };
     assertValidDataset(record, classDef, {}, `entries[${i}] (${entryKey(o)})`);

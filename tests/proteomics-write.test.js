@@ -18,6 +18,7 @@ const manifestInput = {
 };
 
 const overrides = {
+  staging: ['tmt.tab', 'peptides.tab'].map((path) => ({ path, sha256: '0'.repeat(64) })),
   entries: [
     { datasetClass: QUANT, name: 'Encystation_TMT', version: '2026-12-16', organism: 'tfakST1', props: { hasTimeSeries: 'true' }, staged: 'tmt.tab', samples: [{ sampleId: 'T0', label: '0h' }] },
     { datasetClass: PEPTIDE, name: 'Encystation_TMT', version: '2026-12-16', organism: 'tfakST1', props: { genomeVersion: '$$genomeVersion$$' }, staged: 'peptides.tab', samples: [{ sampleId: 'P', label: 'Peptides' }] }
