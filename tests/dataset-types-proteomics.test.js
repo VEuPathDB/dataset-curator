@@ -354,3 +354,12 @@ test('hasMultipleSamples follows the entry\'s sample count unless the curator se
 test('presenter.shared refuses organisms', () => {
   assert.throws(() => proteomics.derivePresenter(src, { shared: { organisms: ['acasNeff2021'] } }), /presenter\.shared has unknown keys organisms/);
 });
+
+test('presenterProblems reports an undeclared injector prop in a hand-edited presenter.json', (t) => {
+  const dir = staged(t);
+  const p = readCurated(dir, 'presenter.json');
+  p.entries[TMT].injectorProps = { hasPTMs: 'true' };
+  writeCurated(dir, 'presenter.json', p);
+  assert.deepEqual(proteomics.presenterProblems(dir), [`entry ${TMT}: injectorProps.hasPTMs is not a ${QUANT_INJECTOR} prop`]);
+  assert.throws(() => proteomics.renderPresenters(dir, { build: '02' }), /injectorProps\.hasPTMs is not a/);
+});

@@ -45,6 +45,11 @@ function organismOf(dir, m, entry) {
   return { abbrev: o.organismAbbrev ?? o.proposedOrganismAbbrev, project: o.project };
 }
 
+function undeclaredInjectorProps(entry, props) {
+  const c = classOf(entry.datasetClass);
+  return Object.keys(props ?? {}).filter((k) => !(k in c.defaults)).map((k) => `entry ${entryKey(entry)}: injectorProps.${k} is not a ${c.injector} prop`);
+}
+
 const sampleCount = (dir, entry) => readCuratedJson(dir, SAMPLES_FILENAME).entries?.[entryKey(entry)]?.samples?.length ?? 0;
 
 export const presenterNames = (dir) => {
@@ -81,9 +86,8 @@ export function derivePresenter(dir, overrides = {}) {
   if (unknown.length) throw new Error(`presenter override names ${unknown.join(', ')}, which datasets.json does not hold`);
   for (const [key, o] of Object.entries(entries)) {
     refuseUnknown(`presenter.entries.${key}`, o, ENTRY_FIELDS);
-    const c = classOf(datasets.find((e) => entryKey(e) === key).datasetClass);
-    const undeclared = Object.keys(o?.injectorProps ?? {}).find((k) => !(k in c.defaults));
-    if (undeclared) throw new Error(`entry ${key}: injectorProps.${undeclared} is not a ${c.injector} prop`);
+    const bad = undeclaredInjectorProps(datasets.find((e) => entryKey(e) === key), o?.injectorProps);
+    if (bad.length) throw new Error(bad[0]);
   }
   const seed = repositorySeed(dir, m.accession);
   return {
@@ -107,12 +111,14 @@ const flatPresenter = (record, key) => ({ schemaVersion: record.schemaVersion, .
 /** Every entry's merged presenter checked as any type's one presenter is; entries and datasets.json must name the same keys. */
 export function presenterProblems(dir) {
   const record = parseJson(presenterPath(dir));
-  const keys = datasetsOf(dir, loadManifest(dir), { lenient: true }).map(entryKey);
+  const datasets = datasetsOf(dir, loadManifest(dir), { lenient: true });
+  const keys = datasets.map(entryKey);
   const recorded = Object.keys(record?.entries ?? {});
   return [
-    ...keys.flatMap((key) => (recorded.includes(key)
-      ? validatePresenter(flatPresenter(record, key), { requiredFields }).map((e) => `entry ${key}: ${e}`)
-      : [`curated/presenter.json has no entry ${key}; re-run write-proposal.js`])),
+    ...datasets.flatMap((e, i) => (recorded.includes(keys[i])
+      ? [...validatePresenter(flatPresenter(record, keys[i]), { requiredFields }).map((err) => `entry ${keys[i]}: ${err}`),
+        ...(CLASSES[e.datasetClass] ? undeclaredInjectorProps(e, record.entries[keys[i]].injectorProps) : [])]
+      : [`curated/presenter.json has no entry ${keys[i]}; re-run write-proposal.js`])),
     ...recorded.filter((k) => !keys.includes(k)).map((k) => `curated/presenter.json names ${k}, which datasets.json does not hold`)
   ];
 }
