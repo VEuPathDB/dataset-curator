@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createGit } from '../shared/scripts/lib/git-ops.js';
 import { startProposal, writeProposal } from '../shared/scripts/lib/proposal-ops.js';
-import { fixtures, initRepo, stubTicket } from './helpers.js';
+import { fixtures, initRepo, stubTicket, addProteomicsClasses } from './helpers.js';
 
 const REBUILD = 'rebuild02';
 const ACCESSION = 'MSV000101814';
@@ -16,23 +16,6 @@ const manifestInput = {
   contacts: { primary: 'jane.doe', additional: [] },
   skill: { name: 'propose-proteomics', version: '0.0.0' }
 };
-
-const classXml = (name, datasetName, dir, props) => `  <datasetClass class="${name}" category="" datasetFileHint="">
-${['projectName', 'organismAbbrev', 'name', 'version', ...props].map((p) => `    <prop name="${p}">x</prop>`).join('\n')}
-    <datasetLoader datasetName="${datasetName}" version="\${version}" plugin="ApiCommonData::Load::Plugin::LoadNothing" scope="organism" organismAbbrev="\${organismAbbrev}">
-      <manualGet fileOrDir="\${projectName}/\${organismAbbrev}/${dir}/\${name}/\${version}/final"/>
-    </datasetLoader>
-  </datasetClass>
-`;
-
-function addClasses(repo) {
-  const path = join(repo, 'Model/lib/xml/datasetClass/classes.xml');
-  const extra = classXml(QUANT, '${organismAbbrev}_quantitativeMassSpec_${name}_RSRC', 'quantitativeMassSpec', ['hasTimeSeries'])
-    + classXml(PEPTIDE, '${organismAbbrev}_massSpec_${name}_RSRC', 'massSpec', ['genomeVersion', 'fileNameRegex']);
-  writeFileSync(path, readFileSync(path, 'utf-8').replace('</datasetClasses>', `${extra}</datasetClasses>`));
-  execFileSync('git', ['-C', repo, 'commit', '-q', '-am', 'proteomics classes']);
-  execFileSync('git', ['-C', repo, 'push', '-q', 'origin', 'master']);
-}
 
 const overrides = {
   entries: [
@@ -48,10 +31,25 @@ const overrides = {
   }
 };
 
-async function write(over) {
+const PENDING = 'tfakST-1';
+
+/** GCA_000001.1 on master proposing tfakST-1, its curated organism record saying isReferenceStrain. */
+function pendingGenome(repo, isReferenceStrain) {
+  const dir = join(repo, 'Proposals/GCA_000001.1');
+  cpSync(join(fixtures, 'proposals/GCA_000001.1'), dir, { recursive: true });
+  writeFileSync(join(dir, 'curated/organism.json'), JSON.stringify({ isReferenceStrain }) + '\n');
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'pending genome']);
+  execFileSync('git', ['-C', repo, 'push', '-q', 'origin', 'master']);
+}
+
+const onOrganism = (over, organism) => ({ ...over, entries: over.entries.map((e) => ({ ...e, organism })) });
+
+async function write(over, { pending, warn = () => {} } = {}) {
   const { repo, root } = initRepo('proteomics-write-');
-  addClasses(repo);
+  addProteomicsClasses(repo);
   execFileSync('git', ['-C', repo, 'push', '-q', 'origin', `master:${REBUILD}`]);
+  if (pending) pendingGenome(repo, pending);
   const git = createGit(repo);
   await startProposal({ git, ticket: stubTicket(), accession: ACCESSION, datasetType: 'proteomics' });
   mkdirSync(join(root, 'tmp'), { recursive: true });
@@ -59,7 +57,8 @@ async function write(over) {
   cpSync(join(fixtures, 'proposals', ACCESSION, 'inputs', `${ACCESSION}_staged.json`), input);
   const path = join(root, 'overrides.json');
   writeFileSync(path, JSON.stringify(over));
-  return writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: [input], curated: [], warn: () => {}, overrides: path });
+  const input0 = pending ? { ...manifestInput, organism: PENDING } : manifestInput;
+  return writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput: input0, curator: 'someone@apidb.org', inputs: [input], curated: [], warn, overrides: path });
 }
 
 const readJson = (dir, f) => JSON.parse(readFileSync(join(dir, 'curated', f), 'utf-8'));
@@ -80,4 +79,21 @@ test('write-proposal checks each proteomics entry presenter, naming the entry', 
   const bad = structuredClone(overrides);
   bad.presenter.entries[`${PEPTIDE}/Encystation_TMT`].shortAttribution = '';
   await assert.rejects(write(bad), new RegExp(`entry ${PEPTIDE}/Encystation_TMT: shortAttribution is required and is empty`));
+});
+
+test('write-proposal takes a pending reference-strain organism, warning it is not loaded', async () => {
+  const warnings = [];
+  const { dir } = await write(onOrganism(overrides, PENDING), { pending: 'true', warn: (w) => warnings.push(w) });
+  assert.ok(warnings.some((w) => w.includes(`${PENDING} is not loaded: genome proposal GCA_000001.1 proposes it`)));
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8')).organisms[0].source, { proposal: 'GCA_000001.1' });
+});
+
+test('write-proposal refuses a pending organism its genome proposal marks not the reference strain', async () => {
+  await assert.rejects(write(onOrganism(overrides, PENDING), { pending: 'false' }), new RegExp(`${PENDING} is not the reference strain of its species`));
+});
+
+test('write-proposal refuses a proteomics proposal whose samples.json disagrees with its entries', async () => {
+  const bad = structuredClone(overrides);
+  bad.entries[1].samples = [];
+  await assert.rejects(write(bad), new RegExp(`Curated artifacts of ${ACCESSION} disagree:\\n  - entry ${PEPTIDE}/Encystation_TMT has no samples in samples.json`));
 });

@@ -32,6 +32,14 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
   return { entries, ownRecords: { [SAMPLES_FILENAME]: { schemaVersion: SAMPLES_SCHEMA_VERSION, entries: samples } } };
 }
 
+/** The one organism an entry loads into, as samples.json names it, by the manifest's settled abbreviation. */
+export function entryOrganisms(dir, entry) {
+  const named = readCuratedJson(dir, SAMPLES_FILENAME).entries?.[entryKey(entry)]?.organism;
+  const o = manifestOrganism(loadManifest(dir), named);
+  if (!o) throw new Error(`entry ${entryKey(entry)}: samples.json names no organism of the manifest`);
+  return [o.organismAbbrev ?? o.proposedOrganismAbbrev];
+}
+
 export function checkCurated(dir) {
   const m = loadManifest(dir);
   const recorded = readCuratedJson(dir, SAMPLES_FILENAME).entries ?? {};

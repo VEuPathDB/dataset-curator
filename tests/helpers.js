@@ -328,3 +328,21 @@ export function stageDnaseqWithSamples(t, n, opts = {}) {
     edit: (a) => { for (const i of extra) a.samples.push({ runs: [`SRR9${i}`], factors: { strain: `X${i}`, host: 'soil' } }); }
   });
 }
+
+const classXml = (name, datasetName, dir, props) => `  <datasetClass class="${name}" category="" datasetFileHint="">
+${['projectName', 'organismAbbrev', 'name', 'version', ...props].map((p) => `    <prop name="${p}">x</prop>`).join('\n')}
+    <datasetLoader datasetName="${datasetName}" version="\${version}" plugin="ApiCommonData::Load::Plugin::LoadNothing" scope="organism" organismAbbrev="\${organismAbbrev}">
+      <manualGet fileOrDir="\${projectName}/\${organismAbbrev}/${dir}/\${name}/\${version}/final"/>
+    </datasetLoader>
+  </datasetClass>
+`;
+
+/** Adds the two proteomics classes to classes.xml on the current branch, and pushes it. */
+export function addProteomicsClasses(repo) {
+  const path = join(repo, 'Model/lib/xml/datasetClass/classes.xml');
+  const extra = classXml('quantitativeMassSpecProfiles', '${organismAbbrev}_quantitativeMassSpec_${name}_RSRC', 'quantitativeMassSpec', ['hasTimeSeries'])
+    + classXml('massSpecPreprocessedNoOrfs', '${organismAbbrev}_massSpec_${name}_RSRC', 'massSpec', ['genomeVersion', 'fileNameRegex']);
+  writeFileSync(path, readFileSync(path, 'utf-8').replace('</datasetClasses>', `${extra}</datasetClasses>`));
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-am', 'proteomics classes']);
+  execFileSync('git', ['-C', repo, 'push', '-q', 'origin', 'HEAD']);
+}

@@ -322,6 +322,7 @@ functions run in both phases and read only the manifest and those records;
 | `deriveIdentity(dir, { primaryContactName })` | 1 | single-entry types: default `name` and `version` of the one entry. A multi-organism name must be unique across all organisms |
 | `deriveDataset(dir, classDef, overrides.dataset)` | 1 | single-entry types: the one entry's `{ props, source }` (returned as a schemaVersion 1 record), checked against the class |
 | `entryProblems(dir, manifest, entry, classDef)` | both | optional; the type's own render-time rules for one entry, as a list of problems. `renderDatasets` checks every entry's props against the class, runs this when they pass, and renders the `<dataset>` element itself |
+| `entryOrganisms(dir, entry)` | 2 | optional, for a multi-organism type whose entries each belong to some of its organisms: the settled abbreviations the entry loads into. Default: every organism of the proposal (`organismsOfEntry` in `_common.js`). Load inserts each entry only into those organisms' files, and build fitness checks it only against them. Proteomics: the one organism `curated/samples.json` names |
 | `normalizeCurated(dir, datasetOverrides)` | 1 | types with loading artifacts: rewrites the staged sample annotations in normalized form (sample ids, labels) |
 | `deriveArtifacts(dir)` | 1 | types with loading artifacts: `{ "<abbrev>/<file>": text }`, each organism's files derived from that organism's samples |
 | `derivedCuratedFiles` | 1 | the base file names that `deriveArtifacts` rewrites on every write, under each `curated/<abbrev>/` |
@@ -524,12 +525,13 @@ keeps ids already recorded and adds those given with `--external-id`.
 ### Adding a dataset type
 
 1. Create `shared/scripts/dataset-types/<type>.js` implementing the contract above; the dataset exports are needed only once the type has a `classes.xml` class.
-2. Add a fixture under `tests/fixtures/proposals/` (with `curated/presenter.json` from `derivePresenter`, and any overrides under `tests/fixtures/overrides/`) and tests in `tests/dataset-types.test.js`.
-3. Add a literal-path lazy loader in `dataset-types/index.js`, its static facts to `dataset-types/meta.js`, and its organism rule to `dataset-types/organism-rules.js`.
-4. List the module (and its subtree) in `package.json` `sharedFiles` only for the skills that handle the type: its `propose-` and `verify-` skills and `load-proposals`. Don't add it to the others.
-5. Add the type to `ticket.github.typeLabels` in `shared/resources/curator.config.json`.
-6. Create the `propose-<type>` skill.
-7. Run `node bin/sync-shared.js --check` and `node bin/skill-closure.js`, and update `.gitattributes` for any skill-local file.
+2. A type with several entries and presenters per proposal chosen at propose (proteomics) adds `deriveEntries` with its `ownRecordFiles`, `renderPresenters` with a `presenterProblems` check of its nested `presenter.json`, and `entryOrganisms` when an entry belongs to only some of its organisms.
+3. Add a fixture under `tests/fixtures/proposals/` (with `curated/presenter.json` from `derivePresenter`, and any overrides under `tests/fixtures/overrides/`) and tests in `tests/dataset-types.test.js`.
+4. Add a literal-path lazy loader in `dataset-types/index.js`, its static facts to `dataset-types/meta.js`, and its organism rule to `dataset-types/organism-rules.js`.
+5. List the module (and its subtree) in `package.json` `sharedFiles` only for the skills that handle the type: its `propose-` and `verify-` skills and `load-proposals`. Don't add it to the others.
+6. Add the type to `ticket.github.typeLabels` in `shared/resources/curator.config.json`.
+7. Create the `propose-<type>` skill.
+8. Run `node bin/sync-shared.js --check` and `node bin/skill-closure.js`, and update `.gitattributes` for any skill-local file.
 
 ### Genome pipeline (`shared/scripts/genome/`)
 

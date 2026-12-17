@@ -513,6 +513,9 @@ export function entryForOrganism(manifest, entry, classDef, organism, { constant
   }
 }
 
+/** The organisms an entry loads into: the type's entryOrganisms(dir, entry), else every organism of the proposal. */
+export const organismsOfEntry = (datasetType, dir, manifest, entry) => datasetType.entryOrganisms?.(dir, entry) ?? organismsOf(manifest);
+
 /** Every entry for every organism: [{ entry, label, organism, datasetName, target, relative, file }], organism by organism. */
 export function entryDeliveries(manifest, entries, { classOf, constants = {}, datasetType = {} }) {
   return organismsOf(manifest).flatMap((organism) => entries.map((entry) => {
@@ -622,8 +625,8 @@ export function blankPropErrors(entry, classDef, allowed = []) {
  * and rendered. Props are checked against the class, then (when those are right) by the type's optional
  * entryProblems(proposalDir, manifest, entry, classDef). Callers guard against zero entries.
  */
-export function renderDatasets(proposalDir, manifest, datasetType, classOf, { skip = [] } = {}) {
-  return datasetsOf(proposalDir, manifest).filter((entry) => !isAmendedEntry(skip, entry)).map((entry) => {
+export function renderDatasets(proposalDir, manifest, datasetType, classOf, { skip = [], keep = () => true } = {}) {
+  return datasetsOf(proposalDir, manifest).filter((entry) => !isAmendedEntry(skip, entry) && keep(entry)).map((entry) => {
     let classDef;
     try { classDef = classOf(entry.datasetClass); } catch (err) { throw new Error(`${entryLabel(entry)}: ${err.message}`); }
     const classProblems = entryPropErrors(entry, classDef);
