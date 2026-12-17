@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, chmodS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { runFetch, runInventory, formatInventory, loggedGuess, descriptionMentions } from '../shared/scripts/dataset-types/proteomics/commands.js';
+import { runFetch, runInventory, formatInventory, loggedGuess, descriptionMentions, proposeMapping, writeMapping, runQuantConvert } from '../shared/scripts/dataset-types/proteomics/commands.js';
 import { workbook } from './xlsx-helpers.js';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -147,4 +147,112 @@ test('runInventory describes a column of 200k values', async () => {
   fetchWith(s, [{ path: 'big.tsv', sha256: sha(big) }]);
   const [file] = (await runInventory({ workArea: s.workArea, sampleCount: 1 })).files;
   assert.deepEqual(file.sheets[0].columns[1], { column: 2, header: 'Intensity', nonEmpty: n, numeric: n, min: 1, max: n, logged: 'raw' });
+});
+
+const KEPT = [1, 2, 3, 4, 6, 7, 8, 9];
+const QUANT_SAMPLES = KEPT.map((i) => ({ sampleId: `pk_F${i}`, label: `F${i}` }));
+const QUANT_ENTRY = { datasetClass: 'quantitativeMassSpecProfiles', name: 'S9_abundance' };
+const qRow = (acc, org, base) => [acc, org, `${acc} protein`, ...CHANNELS.map((_, i) => base + i + 0.125)];
+const QUANT_BOOK = workbook([
+  { name: 'Notes', rows: [['About'], ['x']] },
+  {
+    name: 'S9', rows: [
+      ['Supplementary Table S9'],
+      ['Accession', 'Organism', 'Description', ...CHANNELS],
+      qRow('PKNH_0101-p1', 'Pk', 15000),
+      qRow('PKNH_0102.1;PKNH_0104.1', 'Pk', 2000),
+      qRow('P12345', 'Hs', 900),
+      qRow('PKNH_0101.1', 'Pk', 7),
+      ['PKNH_0103', 'Pk', 'no quant']
+    ]
+  }
+]);
+
+async function quantArea() {
+  const s = staged();
+  writeFileSync(join(s.stagingPath, 'q.xlsx'), QUANT_BOOK);
+  fetchWith(s, [{ path: 'q.xlsx', sha256: sha(QUANT_BOOK) }]);
+  await runInventory({ workArea: s.workArea, sampleCount: 8 });
+  return s;
+}
+
+const confirmed = (proposal) => ({
+  ...proposal, level: 'protein-group', groupSeparator: ';', idStrip: ['-p\\d+$', '\\.\\d+$'], rowFilter: { column: 2, equals: 'Pk' }
+});
+
+test('proposeMapping guesses sheet, header, ID and sample columns and logged from inventory.json', async () => {
+  const s = await quantArea();
+  const { mapping, evidence } = proposeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  assert.equal(mapping.file, 'q.xlsx');
+  assert.equal(mapping.sheet, 'S9');
+  assert.equal(mapping.headerRow, 2);
+  assert.equal(mapping.idColumn, 1);
+  assert.equal(mapping.logged, 'no');
+  assert.equal(mapping.measure, 'Abundance');
+  assert.deepEqual(mapping.samples, KEPT.map((i) => ({ sampleId: `pk_F${i}`, column: 3 + i })));
+  assert.ok(evidence.some((e) => /S9/.test(e)));
+});
+
+test('writeMapping refuses samples that differ from the entry and records the input digest', async () => {
+  const s = await quantArea();
+  const { mapping } = proposeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  assert.throws(() => writeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES, mapping: { ...mapping, samples: mapping.samples.slice(1) } }), /missing pk_F1/);
+  assert.throws(() => writeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES, mapping: { ...mapping, logged: 'ln' } }), /logged/);
+  const path = writeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES, mapping: confirmed(mapping) });
+  assert.equal(path, join(s.workArea, 'mapping', 'quantitativeMassSpecProfiles__S9_abundance.json'));
+  assert.equal(JSON.parse(readFileSync(path, 'utf-8')).input.sha256, sha(QUANT_BOOK));
+});
+
+test('runQuantConvert writes the gene x sample tab, analysisConfig.xml, workspace copies and convert.json', async () => {
+  const s = await quantArea();
+  const { mapping } = proposeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  writeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES, mapping: confirmed(mapping) });
+  const record = await runQuantConvert({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  const dir = join(s.workArea, 'final', 'quantitativeMassSpecProfiles__S9_abundance');
+  const lines = readFileSync(join(dir, 'S9_abundance.tab'), 'utf-8').trimEnd().split('\n');
+  assert.equal(lines[0], ['ID', ...QUANT_SAMPLES.map((x) => x.sampleId)].join('\t'));
+  const vals = (base) => KEPT.map((i) => String(base + i - 1 + 0.125));
+  assert.deepEqual(lines.slice(1), [
+    ['PKNH_0101', ...vals(15000)].join('\t'),
+    ['PKNH_0102', ...vals(2000)].join('\t'),
+    ['PKNH_0104', ...vals(2000)].join('\t')
+  ]);
+  const dup = record.findings.find((f) => f.check === 'duplicate-id');
+  assert.deepEqual([dup.count, dup.sample], [1, ['PKNH_0101']]);
+  assert.ok(record.findings.some((f) => f.check === 'no-values' && f.count === 1));
+  const xml = readFileSync(join(dir, 'analysisConfig.xml'), 'utf-8');
+  assert.match(xml, /<step class="ApiCommonData::Load::QuantitativeProteomicsAnalysis">/);
+  assert.match(xml, /<property name="profileSetName" value="S9_abundance"\/>/);
+  assert.match(xml, /<property name="inputFile" value="S9_abundance\.tab"\/>/);
+  assert.match(xml, /<property name="makePercentiles" value="1"\/>/);
+  assert.match(xml, /<property name="isLogged" value="0"\/>/);
+  assert.equal((xml.match(/<step /g) ?? []).length, 1);
+  const ws = join(s.workArea, 'workspace', 'quantitativeMassSpecProfiles__S9_abundance');
+  assert.match(readFileSync(join(ws, 'S9.tsv'), 'utf-8'), /^Supplementary Table S9\t/);
+  assert.ok(existsSync(join(ws, 'mapping.json')));
+  const conv = JSON.parse(readFileSync(join(s.workArea, 'convert.json'), 'utf-8'));
+  const e = conv.entries['quantitativeMassSpecProfiles/S9_abundance'];
+  assert.equal(e.input.sha256, sha(QUANT_BOOK));
+  assert.equal(e.outputs['final/quantitativeMassSpecProfiles__S9_abundance/S9_abundance.tab'], sha(readFileSync(join(dir, 'S9_abundance.tab'))));
+  assert.ok(e.mapping);
+});
+
+test('runQuantConvert writes isLogged 1 for a logged measure', async () => {
+  const s = await quantArea();
+  const { mapping } = proposeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  writeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES, mapping: { ...confirmed(mapping), logged: 'log2' } });
+  await runQuantConvert({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  const xml = readFileSync(join(s.workArea, 'final', 'quantitativeMassSpecProfiles__S9_abundance', 'analysisConfig.xml'), 'utf-8');
+  assert.match(xml, /<property name="isLogged" value="1"\/>/);
+});
+
+test('runQuantConvert refuses a mapping whose recorded input digest differs from fetch.json', async () => {
+  const s = await quantArea();
+  const { mapping } = proposeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  writeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES, mapping: confirmed(mapping) });
+  const fetchJson = join(s.workArea, 'fetch.json');
+  const f = JSON.parse(readFileSync(fetchJson, 'utf-8'));
+  f.files[0].sha256 = 'e'.repeat(64);
+  writeFileSync(fetchJson, JSON.stringify(f));
+  await assert.rejects(() => runQuantConvert({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES }), /mapping .* was confirmed against q\.xlsx [0-9a-f]{64}, but fetch\.json has e{64}/);
 });

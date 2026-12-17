@@ -1,0 +1,127 @@
+import { escapeXml } from '../_common.js';
+
+export const LEVELS = ['protein-group', 'gene'];
+export const LOGGED = ['no', 'log2', 'log10'];
+const SAMPLE_LIMIT = 5;
+
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const tokenMatch = (header, word) => new RegExp(`(^|[^A-Za-z0-9])${escapeRegex(word)}($|[^A-Za-z0-9])`, 'i').test(header);
+const ID_HEADER = /accession|protein|gene|\bid\b/i;
+const LOGGED_OF = { raw: 'no', 'log2?': 'log2', 'log10?': 'log10' };
+
+/** A first guess at an entry's quant mapping from inventory.json, with the evidence for each choice; the loader confirms it. */
+export function guessMapping(inventory, samples) {
+  const evidence = [];
+  let best = null;
+  for (const f of inventory.files) {
+    for (const s of f.sheets) {
+      const numeric = s.columns.filter((c) => c.min !== null).length;
+      if (!best || numeric > best.numeric) best = { file: f.file, sheet: s, numeric };
+    }
+  }
+  if (!best) throw new Error('inventory.json describes no sheets');
+  const { sheet } = best;
+  evidence.push(`${best.file} / ${sheet.name}: most numeric columns (${best.numeric}); header row ${sheet.headerRow ?? 'none'}`);
+  const text = sheet.columns.filter((c) => c.min === null && c.nonEmpty);
+  const id = text.find((c) => ID_HEADER.test(c.header)) ?? text[0];
+  evidence.push(id ? `ID column ${id.column} (${id.header || 'no header'})` : 'no text column for IDs');
+  const mapped = samples.map((s) => {
+    const c = sheet.columns.find((col) => col.min !== null && (tokenMatch(col.header, s.label) || tokenMatch(col.header, s.sampleId)));
+    evidence.push(c ? `${s.sampleId} (${s.label}) -> column ${c.column} (${c.header})` : `${s.sampleId} (${s.label}): no column header names it`);
+    return { sampleId: s.sampleId, column: c?.column ?? null };
+  });
+  const cols = mapped.map((m) => sheet.columns[m.column - 1]).filter(Boolean);
+  const guesses = [...new Set(cols.map((c) => c.logged))];
+  const logged = guesses.length === 1 ? LOGGED_OF[guesses[0]] ?? null : null;
+  evidence.push(`logged: column guesses ${guesses.join(', ') || 'none'}; always confirm`);
+  const measure = cols.length ? commonWords(cols.map((c) => c.header), samples) : null;
+  return {
+    mapping: {
+      file: best.file, sheet: sheet.name, headerRow: sheet.headerRow, idColumn: id?.column ?? null, level: 'gene',
+      measure, logged, samples: mapped
+    },
+    evidence
+  };
+}
+
+function commonWords(headers, samples) {
+  const strip = new Set(samples.flatMap((s) => [s.label, s.sampleId].map((w) => w.toLowerCase())));
+  const words = headers.map((h) => h.split(/\s+/).filter((w) => !strip.has(w.toLowerCase())));
+  return words[0].filter((w) => words.every((ws) => ws.includes(w))).join(' ') || null;
+}
+
+const isInt = (v) => Number.isInteger(v) && v >= 1;
+
+/** Why mapping cannot convert an entry with samples; [] when it can. */
+export function mappingProblems(mapping, samples) {
+  const m = mapping ?? {};
+  const problems = [];
+  if (typeof m.file !== 'string' || !m.file) problems.push('file is required');
+  if (typeof m.sheet !== 'string' || !m.sheet) problems.push('sheet is required');
+  if (!isInt(m.headerRow)) problems.push('headerRow must be a row number');
+  if (!isInt(m.idColumn)) problems.push('idColumn must be a column number');
+  if (!LEVELS.includes(m.level)) problems.push(`level must be one of ${LEVELS.join(', ')}`);
+  if (m.groupSeparator !== undefined && (typeof m.groupSeparator !== 'string' || !m.groupSeparator)) problems.push('groupSeparator must be a non-empty string');
+  for (const re of m.idStrip ?? []) {
+    try { new RegExp(re); } catch { problems.push(`idStrip ${re} is not a regex`); }
+  }
+  if (m.rowFilter !== undefined && (!isInt(m.rowFilter?.column) || typeof m.rowFilter?.equals !== 'string')) problems.push('rowFilter needs column (a number) and equals (a string)');
+  if (typeof m.measure !== 'string' || !m.measure) problems.push('measure is required');
+  if (!LOGGED.includes(m.logged)) problems.push(`logged must be one of ${LOGGED.join(', ')}`);
+  const mapped = Array.isArray(m.samples) ? m.samples : [];
+  for (const s of mapped) if (!isInt(s?.column)) problems.push(`sample ${s?.sampleId} needs a column number`);
+  const ids = mapped.map((s) => s?.sampleId);
+  const want = samples.map((s) => s.sampleId);
+  const dup = ids.filter((id, i) => ids.indexOf(id) !== i);
+  if (dup.length) problems.push(`samples repeat ${[...new Set(dup)].join(', ')}`);
+  const missing = want.filter((id) => !ids.includes(id));
+  if (missing.length) problems.push(`samples are missing ${missing.join(', ')}`);
+  const extra = ids.filter((id) => !want.includes(id));
+  if (extra.length) problems.push(`samples ${extra.join(', ')} are not the entry's`);
+  return problems;
+}
+
+const finding = (check, severity, message, items) => ({ check, severity, count: items.length, message, sample: items.slice(0, SAMPLE_LIMIT) });
+
+/** The gene x sample tab from a sheet's rows: values as written, protein groups split, the first of each ID kept. */
+export function quantTab(rows, mapping) {
+  const strip = (mapping.idStrip ?? []).map((re) => new RegExp(re));
+  const cell = (row, col) => (row[col - 1] ?? '').trim();
+  const seen = new Set();
+  const out = [];
+  const dups = [];
+  const empty = [];
+  let filtered = 0;
+  for (const row of rows.slice(mapping.headerRow)) {
+    const raw = cell(row, mapping.idColumn);
+    if (!raw) continue;
+    if (mapping.rowFilter && cell(row, mapping.rowFilter.column) !== mapping.rowFilter.equals) { filtered++; continue; }
+    const values = mapping.samples.map((s) => cell(row, s.column));
+    if (values.every((v) => v === '')) { empty.push(raw); continue; }
+    const members = mapping.level === 'protein-group' && mapping.groupSeparator ? raw.split(mapping.groupSeparator) : [raw];
+    for (const member of members) {
+      const id = strip.reduce((acc, re) => acc.replace(re, ''), member.trim());
+      if (!id) continue;
+      if (seen.has(id)) { dups.push(id); continue; }
+      seen.add(id);
+      out.push([id, ...values].join('\t'));
+    }
+  }
+  const findings = [];
+  if (dups.length) findings.push(finding('duplicate-id', 'warning', 'IDs repeated after splitting and stripping; the first row of each was kept', dups));
+  if (empty.length) findings.push(finding('no-values', 'warning', 'rows with no value in any mapped sample column were left out', empty));
+  const header = ['ID', ...mapping.samples.map((s) => s.sampleId)].join('\t');
+  return { text: `${[header, ...out].join('\n')}\n`, rows: out.length, filtered, findings };
+}
+
+/** analysisConfig.xml with the one QuantitativeProteomicsAnalysis step for a quant entry. */
+export function quantAnalysisConfig(name, file, logged) {
+  const prop = (n, v) => `    <property name="${n}" value="${escapeXml(v)}"/>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<xml>
+  <step class="ApiCommonData::Load::QuantitativeProteomicsAnalysis">
+${[prop('profileSetName', name), prop('inputFile', file), prop('makePercentiles', '1'), prop('isLogged', logged === 'no' ? '0' : '1')].join('\n')}
+  </step>
+</xml>
+`;
+}

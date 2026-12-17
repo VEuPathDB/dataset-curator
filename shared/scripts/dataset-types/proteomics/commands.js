@@ -1,17 +1,20 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { extname, join } from 'node:path';
-import { writeJsonAtomic } from '../../genome/workdir.js';
+import { dirname, extname, join } from 'node:path';
+import { writeFileAtomic, writeJsonAtomic } from '../../genome/workdir.js';
 import { sha256File } from '../../lib/file-hash.js';
-import { listSheets, readSheet } from '../../lib/xlsx.js';
+import { listSheets, readSheet, sheetToTsv } from '../../lib/xlsx.js';
+import { guessMapping, mappingProblems, quantAnalysisConfig, quantTab } from './quant.js';
 import { pullStaging } from '../../lib/staging-pull.js';
 
 export const FETCH_SCHEMA_VERSION = 1;
 export const INVENTORY_SCHEMA_VERSION = 1;
+export const MAPPING_SCHEMA_VERSION = 1;
+export const CONVERT_SCHEMA_VERSION = 1;
 const HEADER_SCAN = 20;
 const DESCRIPTION_TEXT_LIMIT = 2000;
 
 export const workFiles = (workArea) => ({
-  inputDir: join(workArea, 'input'), fetchJson: join(workArea, 'fetch.json'), inventoryJson: join(workArea, 'inventory.json')
+  inputDir: join(workArea, 'input'), fetchJson: join(workArea, 'fetch.json'), inventoryJson: join(workArea, 'inventory.json'), convertJson: join(workArea, 'convert.json')
 });
 
 /**
@@ -151,6 +154,83 @@ export async function runInventory({ workArea, sampleCount }) {
   rmSync(files.inventoryJson, { force: true });
   const record = { schemaVersion: INVENTORY_SCHEMA_VERSION, proposalId: fetched.proposalId, sampleCount, files: out, flags };
   writeJsonAtomic(files.inventoryJson, record);
+  return record;
+}
+
+const entryKey = (entry) => `${entry.datasetClass}/${entry.name}`;
+const entryDir = (entry) => `${entry.datasetClass}__${entry.name}`;
+export const mappingPath = (workArea, entry) => join(workArea, 'mapping', `${entryDir(entry)}.json`);
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));
+
+function readRecord(path, what, step) {
+  if (!existsSync(path)) throw new Error(`no ${what} in ${dirname(path)}; run proteomics.js ${step} first`);
+  return readJson(path);
+}
+
+/** The entry's proposed quant mapping, guessed from inventory.json, for the data loader to edit and confirm. */
+export function proposeMapping({ workArea, samples }) {
+  return guessMapping(readRecord(workFiles(workArea).inventoryJson, 'inventory.json', 'inventory'), samples);
+}
+
+/** Saves a confirmed mapping (with the fetched input's digest) as mapping/<class>__<name>.json. */
+export function writeMapping({ workArea, entry, samples, mapping }) {
+  const { input, ...rest } = mapping;
+  const problems = mappingProblems(rest, samples);
+  if (problems.length) throw new Error(`mapping for ${entryKey(entry)}:\n  - ${problems.join('\n  - ')}`);
+  const fetched = readRecord(workFiles(workArea).fetchJson, 'fetch.json', 'fetch');
+  const file = fetched.files.find((f) => f.path === rest.file);
+  if (!file) throw new Error(`mapping for ${entryKey(entry)} names ${rest.file}, which fetch.json does not list`);
+  const path = mappingPath(workArea, entry);
+  mkdirSync(dirname(path), { recursive: true });
+  writeJsonAtomic(path, { schemaVersion: MAPPING_SCHEMA_VERSION, entry: entryKey(entry), ...rest, input: { file: file.path, sha256: file.sha256 } });
+  return path;
+}
+
+async function rowsOf(path, file, sheet) {
+  for await (const s of sheetsOf(path, file)) if (s.name === sheet) return s.rows;
+  throw new Error(`${file} has no sheet ${sheet}`);
+}
+
+/** Converts a quant entry by its confirmed mapping into final/<class>__<name>/ and records it in convert.json. */
+export async function runQuantConvert({ workArea, entry, samples }) {
+  const files = workFiles(workArea);
+  const key = entryKey(entry);
+  const mPath = mappingPath(workArea, entry);
+  const mapping = readRecord(mPath, `mapping for ${key}`, 'map --write');
+  const problems = mappingProblems(mapping, samples);
+  if (problems.length) throw new Error(`mapping for ${key} cannot convert:\n  - ${problems.join('\n  - ')}`);
+  const fetched = readRecord(files.fetchJson, 'fetch.json', 'fetch');
+  const current = fetched.files.find((f) => f.path === mapping.input?.file);
+  if (!current || current.sha256 !== mapping.input.sha256) {
+    throw new Error(`mapping for ${key} was confirmed against ${mapping.input?.file} ${mapping.input?.sha256}, but fetch.json has ${current?.sha256 ?? 'no such file'}; run proteomics.js map again`);
+  }
+  const inputPath = join(files.inputDir, current.path);
+  if (sha256File(inputPath) !== current.sha256) throw new Error(`input/${current.path} changed since fetch; run proteomics.js fetch again`);
+  const rows = await rowsOf(inputPath, current.path, mapping.sheet);
+  const tab = quantTab(rows, mapping);
+  const tabName = `${entry.name}.tab`;
+  const finalDir = join(workArea, 'final', entryDir(entry));
+  const wsDir = join(workArea, 'workspace', entryDir(entry));
+  const { tsv, replaced } = sheetToTsv(rows);
+  const outputs = {
+    [join('final', entryDir(entry), tabName)]: tab.text,
+    [join('final', entryDir(entry), 'analysisConfig.xml')]: quantAnalysisConfig(entry.name, tabName, mapping.logged),
+    [join('workspace', entryDir(entry), `${mapping.sheet}.tsv`)]: tsv,
+    [join('workspace', entryDir(entry), 'mapping.json')]: readFileSync(mPath, 'utf-8')
+  };
+  for (const dir of [finalDir, wsDir]) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+  }
+  for (const [rel, text] of Object.entries(outputs)) writeFileAtomic(join(workArea, rel), text);
+  const findings = replaced ? [...tab.findings, { check: 'cells-flattened', severity: 'info', count: replaced, message: 'cells with tabs or newlines had them replaced by spaces in the extracted TSV', sample: [] }] : tab.findings;
+  const record = {
+    entry: key, input: mapping.input, mapping: sha256File(mPath), rows: tab.rows, filtered: tab.filtered, logged: mapping.logged,
+    outputs: Object.fromEntries(Object.keys(outputs).map((rel) => [rel, sha256File(join(workArea, rel))])), findings
+  };
+  const previous = existsSync(files.convertJson) ? readJson(files.convertJson) : null;
+  const entries = previous?.schemaVersion === CONVERT_SCHEMA_VERSION ? previous.entries : {};
+  writeJsonAtomic(files.convertJson, { schemaVersion: CONVERT_SCHEMA_VERSION, proposalId: fetched.proposalId, entries: { ...entries, [key]: record } });
   return record;
 }
 

@@ -5,6 +5,9 @@
  *
  *   fetch     <proposal> --workspace <root> --against origin/rebuildRR   pull every staged file into input/, checking digests
  *   inventory <proposal> --workspace <root>                              describe every sheet; writes inventory.json
+ *   map       <proposal> --workspace <root> --entry <class>/<name> [--write --from <json>]
+ *             without --write: print the proposed mapping for the data loader to edit and confirm
+ *   convert   <proposal> --workspace <root> [--entry <class>/<name>]       write final/ and convert.json for each quant entry
  */
 import { parseArgs } from 'node:util';
 import { openWorkspace } from './lib/config.js';
@@ -13,11 +16,20 @@ import { readOnRef, proposalRelativePath } from './lib/manifest.js';
 import { createRemote } from './lib/remote.js';
 import { openDeliveryDir, workAreaOf } from './lib/validation-workspace.js';
 import { pendingGenomesNaming } from './lib/organisms.js';
-import { readerOnRef } from './dataset-types/_common.js';
-import { runFetch, runInventory, formatInventory } from './dataset-types/proteomics/commands.js';
+import { readFileSync } from 'node:fs';
+import { datasetsOf, readerOnRef } from './dataset-types/_common.js';
+import { runFetch, runInventory, formatInventory, proposeMapping, writeMapping, runQuantConvert } from './dataset-types/proteomics/commands.js';
 import { SAMPLES_FILENAME } from './dataset-types/proteomics/curated.js';
 
 const TYPE = 'proteomics';
+const QUANT = 'quantitativeMassSpecProfiles';
+
+function curatedEntries(git, proposalId, manifest) {
+  const read = readerOnRef(git, 'origin/master');
+  const samples = JSON.parse(read(`${proposalRelativePath(proposalId)}/curated/${SAMPLES_FILENAME}`) ?? '{}').entries ?? {};
+  return datasetsOf(proposalRelativePath(proposalId), manifest, { read })
+    .map((e) => ({ entry: { datasetClass: e.datasetClass, name: e.name }, samples: samples[`${e.datasetClass}/${e.name}`]?.samples ?? [] }));
+}
 
 function proposalSampleCount(git, proposalId) {
   const text = readerOnRef(git, 'origin/master')(`${proposalRelativePath(proposalId)}/curated/${SAMPLES_FILENAME}`);
@@ -28,11 +40,14 @@ function proposalSampleCount(git, proposalId) {
 
 async function main() {
   const { values, positionals: [command, proposalId] } = parseArgs({
-    options: { workspace: { type: 'string' }, against: { type: 'string' } },
+    options: {
+      workspace: { type: 'string' }, against: { type: 'string' }, entry: { type: 'string' },
+      write: { type: 'boolean', default: false }, from: { type: 'string' }
+    },
     allowPositionals: true
   });
-  if (!['fetch', 'inventory'].includes(command) || !proposalId || !values.workspace) {
-    console.error('Usage: node proteomics.js fetch|inventory <proposal> --workspace <root> [--against origin/rebuildRR]');
+  if (!['fetch', 'inventory', 'map', 'convert'].includes(command) || !proposalId || !values.workspace) {
+    console.error('Usage: node proteomics.js fetch|inventory|map|convert <proposal> --workspace <root> [--against origin/rebuildRR] [--entry <class>/<name>] [--write --from <json>]');
     process.exit(1);
   }
   const config = openWorkspace();
@@ -54,6 +69,35 @@ async function main() {
     console.error(`Fetched ${record.files.map((f) => f.path).join(', ')}`);
     if (pendingGenomes.length) console.error(`Genome proposal ${pendingGenomes.join(', ')} names an organism of ${proposalId}: validation will fail until it loads`);
     console.log(workArea);
+    return;
+  }
+  if (command === 'map' || command === 'convert') {
+    const all = curatedEntries(git, proposalId, manifest);
+    const chosen = values.entry ? all.filter((e) => `${e.entry.datasetClass}/${e.entry.name}` === values.entry) : all;
+    if (values.entry && !chosen.length) throw new Error(`${proposalId} has no entry ${values.entry}; entries: ${all.map((e) => `${e.entry.datasetClass}/${e.entry.name}`).join(', ')}`);
+    if (command === 'map') {
+      if (chosen.length !== 1 || !values.entry) throw new Error('map needs --entry <class>/<name>');
+      const [{ entry, samples }] = chosen;
+      if (entry.datasetClass !== QUANT) throw new Error(`map handles ${QUANT} entries; ${values.entry} is ${entry.datasetClass}`);
+      if (!values.write) {
+        console.log(JSON.stringify(proposeMapping({ workArea, entry, samples }), null, 2));
+        return;
+      }
+      if (!values.from) throw new Error('map --write needs --from <json file> holding the confirmed mapping');
+      const parsed = JSON.parse(readFileSync(values.from, 'utf-8'));
+      console.log(writeMapping({ workArea, entry, samples, mapping: parsed.mapping ?? parsed }));
+      return;
+    }
+    let errors = false;
+    for (const { entry, samples } of chosen) {
+      if (entry.datasetClass !== QUANT) { console.error(`${entry.datasetClass}/${entry.name}: not a quant entry; skipped`); continue; }
+      const record = await runQuantConvert({ workArea, entry, samples });
+      for (const f of record.findings) console.error(`${f.severity} ${f.check} (${f.count}): ${f.message}${f.sample.length ? ` [${f.sample.join(', ')}]` : ''}`);
+      console.error(`${record.entry}: ${record.rows} IDs, ${record.filtered} rows filtered out`);
+      errors ||= record.findings.some((f) => f.severity === 'error');
+    }
+    console.log(workArea);
+    if (errors) process.exit(1);
     return;
   }
   const record = await runInventory({ workArea, sampleCount: proposalSampleCount(git, proposalId) });
