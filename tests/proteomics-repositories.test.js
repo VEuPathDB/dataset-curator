@@ -4,8 +4,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  fetchRepositoryMetadata, fetchRepositoryRecord, repositoryInputName, repositoryUrl
+  fetchRepositoryMetadata, fetchRepositoryRecord, repositoryUrl, assertRepositoryAccession
 } from '../shared/scripts/lib/proteomics-repositories.js';
+import { repositoryInputName } from '../shared/scripts/dataset-types/proteomics/curated.js';
 import * as proteomics from '../shared/scripts/dataset-types/proteomics.js';
 
 const fixtures = new URL('./fixtures/proteomics-repositories/', import.meta.url).pathname;
@@ -62,7 +63,7 @@ test('404, network error, malformed JSON and an unknown accession each give unav
   const garbled = await fetchRepositoryRecord('MSV000079514', serving('<html>oops'));
   assert.match(garbled.unavailable, /not JSON/);
   const unknown = await fetchRepositoryRecord('GSE12345', serving('{}'));
-  assert.match(unknown.unavailable, /neither a PRIDE PXD nor a MassIVE MSV/);
+  assert.match(unknown.unavailable, /not a PRIDE PXD or MassIVE MSV accession/);
   assert.equal(repositoryInputName('PXD000001'), 'PXD000001_repository.json');
 });
 
@@ -107,4 +108,21 @@ test('derivePresenter is unchanged without the record or when it is unavailable'
   assert.deepEqual(plain.shared.pubmedIds, []);
   assert.deepEqual(plain.shared.links, []);
   assert.ok(Object.values(plain.entries).every((e) => e.summary === '' && e.description === ''));
+});
+
+test('a hanging repository times out to unavailable', async () => {
+  const hang = (url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  const r = await fetchRepositoryRecord('PXD000001', { fetch: hang, timeoutMs: 20 });
+  assert.match(r.unavailable, /timed out|abort/i);
+});
+
+test('an accession that is not PXD or MSV digits is refused before any URL or path', async () => {
+  for (const bad of ['PXD', 'pxd000001', 'PXD0001/../x', 'MSV12a', 'PXD000001 ', '../MSV1']) {
+    assert.throws(() => assertRepositoryAccession(bad), /not a PRIDE PXD or MassIVE MSV accession/);
+    assert.throws(() => repositoryUrl(bad), /not a PRIDE PXD or MassIVE MSV accession/);
+    const { fetch, calls } = serving('{}');
+    assert.ok((await fetchRepositoryRecord(bad, { fetch })).unavailable);
+    assert.deepEqual(calls, []);
+  }
+  assert.doesNotThrow(() => assertRepositoryAccession('MSV000079514'));
 });

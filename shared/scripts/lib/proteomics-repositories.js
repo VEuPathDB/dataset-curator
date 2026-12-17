@@ -7,6 +7,11 @@
  *   https://massive.ucsd.edu/ProteoSAFe/proxi/v0.1/datasets/{MSV}
  */
 
+export { repositoryInputName } from '../dataset-types/proteomics/curated.js';
+
+const TIMEOUT_MS = 30_000;
+const ACCESSION = /^(PXD|MSV)\d+$/;
+
 const SOURCES = {
   PXD: {
     repository: 'PRIDE',
@@ -43,20 +48,21 @@ const distinct = (xs) => [...new Set(xs.filter((x) => x !== undefined && x !== n
 const names = (cvs) => distinct((cvs ?? []).map((c) => c.name));
 const cvValues = (groups, pick) => distinct((groups ?? []).flat().filter(pick).map((t) => t.value));
 
-export const repositoryInputName = (accession) => `${accession}_repository.json`;
+export function assertRepositoryAccession(accession) {
+  if (!ACCESSION.test(accession)) throw new Error(`${JSON.stringify(accession)} is not a PRIDE PXD or MassIVE MSV accession (PXD/MSV followed by digits)`);
+}
 
 function sourceOf(accession) {
-  const s = SOURCES[String(accession).slice(0, 3).toUpperCase()];
-  if (!s) throw new Error(`${accession} is neither a PRIDE PXD nor a MassIVE MSV accession`);
-  return s;
+  assertRepositoryAccession(accession);
+  return SOURCES[accession.slice(0, 3)];
 }
 
 export const repositoryUrl = (accession) => sourceOf(accession).api(accession);
 
-export async function fetchRepositoryMetadata(accession, { fetch = globalThis.fetch } = {}) {
+export async function fetchRepositoryMetadata(accession, { fetch = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
   const source = sourceOf(accession);
   const url = source.api(accession);
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`${source.repository} ${url}: HTTP ${res.status}`);
   const body = await res.text();
   let json;

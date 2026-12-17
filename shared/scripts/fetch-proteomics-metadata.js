@@ -10,7 +10,7 @@
 
 import { mkdirSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
-import { fetchRepositoryRecord, repositoryInputName } from './lib/proteomics-repositories.js';
+import { assertRepositoryAccession, fetchRepositoryRecord, repositoryInputName } from './lib/proteomics-repositories.js';
 
 async function main() {
   const accession = process.argv[2];
@@ -18,6 +18,7 @@ async function main() {
     console.error('Usage: node fetch-proteomics-metadata.js <PXD... | MSV...>');
     process.exit(1);
   }
+  assertRepositoryAccession(accession);
   const record = await fetchRepositoryRecord(accession);
   const dir = resolve('.curation/tmp');
   mkdirSync(dir, { recursive: true });

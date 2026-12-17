@@ -856,9 +856,6 @@
     "scripts/check-released-organism.js": [
       "propose-dnaseq"
     ],
-    "scripts/lib/proteomics-repositories.js": [
-      "load-proposals"
-    ],
     "scripts/lib/sra-runinfo.js": [
       "propose-bulk-rnaseq",
       "propose-dnaseq",
