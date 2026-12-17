@@ -4,8 +4,10 @@ import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, chmodS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { runFetch, runInventory, formatInventory, loggedGuess, descriptionMentions, proposeMapping, writeMapping, runQuantConvert, entrySamples } from '../shared/scripts/dataset-types/proteomics/commands.js';
+import { runFetch, runInventory, formatInventory, loggedGuess, descriptionMentions, proposeMapping, writeMapping, runQuantConvert, entrySamples, runPeptideConvert } from '../shared/scripts/dataset-types/proteomics/commands.js';
 import { workbook } from './xlsx-helpers.js';
+import { createToolResolver } from '../shared/scripts/lib/validation-env.js';
+import { needsValidationRoot, realValidationTools } from './helpers.js';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const CHANNELS = Array.from({ length: 10 }, (_, i) => `Abundance F${i + 1}`);
@@ -277,4 +279,136 @@ test('runQuantConvert reports an output with no data rows as an error', async ()
   const record = await runQuantConvert({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
   assert.equal(record.rows, 0);
   assert.ok(record.findings.some((f) => f.check === 'no-rows' && f.severity === 'error'));
+});
+
+const PEP_ENTRY = { datasetClass: 'massSpecPreprocessedNoOrfs', name: 'tabB_peptides' };
+const PEP_SAMPLES = [{ sampleId: 'pf_A', label: 'A' }, { sampleId: 'pf_B', label: 'B' }];
+const PM_TEXT = 'package ApiCommonData::Load::MassSpecTransform;\n1;\npackage ApiCommonData::Load::MassSpecTransform::EveryLineIsPeptideLine;\n1;\n';
+const PEP_MAPPING = {
+  file: 'tabB.txt', sheet: 'tabB.txt', skipLines: 0, headerRegex: '^Sequence', delimiter: '\t',
+  class: 'ApiCommonData::Load::MassSpecTransform::EveryLineIsPeptideLine',
+  proteinIdColumn: 3, peptideSequenceColumn: 1,
+  samples: [{ sampleId: 'pf_A', peptideSpectrumColumn: 4 }, { sampleId: 'pf_B', peptideSpectrumColumn: 2 }]
+};
+
+function peptideTool(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'mst-'));
+  const module = join(dir, 'MassSpecTransform.pm');
+  writeFileSync(module, PM_TEXT);
+  return { perl: '/usr/bin/perl', env: { PERL5LIB: '/build/lib/perl' }, version: 'acd5ha', script: '/build/bin/parseSimpleMassSpec.pl', module };
+}
+
+const fakePerl = (calls, { proteins = 1 } = {}) => (cmd, args, opts) => {
+  calls.push({ cmd, args, opts });
+  const out = args[args.indexOf('-output_file') + 1];
+  writeFileSync(out, '# source_id\tdescription\nPF3D7_0101\t\n'.repeat(proteins));
+  return '';
+};
+
+async function peptideArea() {
+  const s = staged();
+  fetchWith(s);
+  writeMapping({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, mapping: PEP_MAPPING });
+  return s;
+}
+
+test('runPeptideConvert writes one 0-based props file per sample and runs parseSimpleMassSpec once each', async (t) => {
+  const s = await peptideArea();
+  const calls = [];
+  const tool = peptideTool(t);
+  const record = await runPeptideConvert({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, tool, exec: fakePerl(calls) });
+  const ws = join(s.workArea, 'workspace', 'massSpecPreprocessedNoOrfs__tabB_peptides');
+  const final = join(s.workArea, 'final', 'massSpecPreprocessedNoOrfs__tabB_peptides');
+  assert.equal(readFileSync(join(ws, 'tabB.txt.tsv'), 'utf-8'), TAB_B);
+  assert.equal(readFileSync(join(ws, 'pf_A.props'), 'utf-8'), [
+    'class=ApiCommonData::Load::MassSpecTransform::EveryLineIsPeptideLine', 'skipLines=0', 'headerRegex=^Sequence', 'delimiter=\\t',
+    'proteinIdColumn=2', 'geneSourceIdColumn=', 'peptideSequenceColumn=0', 'peptideSpectrumColumn=3', 'peptideIonScoreColumn=', ''
+  ].join('\n'));
+  assert.match(readFileSync(join(ws, 'pf_B.props'), 'utf-8'), /^peptideSpectrumColumn=1$/m);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].args, [tool.script, '-data_file', join(ws, 'tabB.txt.tsv'), '-output_file', join(final, 'pf_A.tab'), '-config_file', join(ws, 'pf_A.props')]);
+  assert.equal(calls[0].cmd, tool.perl);
+  assert.equal(calls[0].opts.env, tool.env);
+  assert.deepEqual(calls[0].opts.stdio, ['ignore', 'pipe', 'pipe']);
+  assert.equal(record.apiCommonData, 'acd5ha');
+  assert.deepEqual(record.findings, []);
+  const conv = JSON.parse(readFileSync(join(s.workArea, 'convert.json'), 'utf-8'));
+  const e = conv.entries['massSpecPreprocessedNoOrfs/tabB_peptides'];
+  assert.equal(e.apiCommonData, 'acd5ha');
+  assert.equal(e.class, PEP_MAPPING.class);
+  assert.deepEqual(Object.keys(e.outputs).filter((k) => k.startsWith('final/')).sort(), [
+    'final/massSpecPreprocessedNoOrfs__tabB_peptides/pf_A.tab', 'final/massSpecPreprocessedNoOrfs__tabB_peptides/pf_B.tab'
+  ]);
+});
+
+test('runPeptideConvert writes trimPeptideRegex and optional columns when given, and a never-matching headerRegex when none', async (t) => {
+  const s = staged();
+  fetchWith(s);
+  const { headerRegex, ...rest } = PEP_MAPPING;
+  writeMapping({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, mapping: { ...rest, skipLines: 1, geneSourceIdColumn: 3, peptideIonScoreColumn: 4, trimPeptideRegex: '^(.+)$' } });
+  await runPeptideConvert({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, tool: peptideTool(t), exec: fakePerl([]) });
+  const props = readFileSync(join(s.workArea, 'workspace', 'massSpecPreprocessedNoOrfs__tabB_peptides', 'pf_A.props'), 'utf-8');
+  for (const line of ['skipLines=1', 'headerRegex=(?!)', 'geneSourceIdColumn=2', 'peptideIonScoreColumn=3', 'trimPeptideRegex=^(.+)$']) assert.match(props, new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
+});
+
+test('runPeptideConvert stops on a class not in the build\'s MassSpecTransform.pm, running nothing', async (t) => {
+  const s = staged();
+  fetchWith(s);
+  writeMapping({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, mapping: { ...PEP_MAPPING, class: 'ApiCommonData::Load::MassSpecTransform::NewPaper' } });
+  const calls = [];
+  await assert.rejects(() => runPeptideConvert({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, tool: peptideTool(t), exec: fakePerl(calls) }),
+    /needs a new MassSpecTransform subclass in ApiCommonData \(ApiCommonData::Load::MassSpecTransform::NewPaper not in acd5ha\)/);
+  assert.equal(calls.length, 0);
+});
+
+test('runPeptideConvert reports a sample output with no proteins as an error, and a Perl failure with its output', async (t) => {
+  const s = await peptideArea();
+  const record = await runPeptideConvert({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, tool: peptideTool(t), exec: fakePerl([], { proteins: 0 }) });
+  const f = record.findings.find((x) => x.check === 'no-proteins');
+  assert.equal(f.severity, 'error');
+  assert.deepEqual(f.sample, ['pf_A', 'pf_B']);
+  const failing = () => { const e = new Error('exit 255'); e.stderr = 'Could not resolve Required Colulmns'; throw e; };
+  await assert.rejects(() => runPeptideConvert({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, tool: peptideTool(t), exec: failing }), /pf_A: .*Could not resolve Required Colulmns/);
+});
+
+test('writeMapping checks a peptide mapping: columns, samples, class and props-safe values', async () => {
+  const s = staged();
+  fetchWith(s);
+  const bad = (m) => () => writeMapping({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, mapping: { ...PEP_MAPPING, ...m } });
+  assert.throws(bad({ proteinIdColumn: 0 }), /proteinIdColumn must be a column number/);
+  assert.throws(bad({ samples: PEP_MAPPING.samples.slice(1) }), /missing pf_A/);
+  assert.throws(bad({ samples: [{ sampleId: 'pf_A' }, PEP_MAPPING.samples[1]] }), /sample pf_A needs a peptideSpectrumColumn/);
+  assert.throws(bad({ class: 'Other::Class' }), /class must be ApiCommonData::Load::MassSpecTransform or one of its subclasses/);
+  assert.throws(bad({ delimiter: ',' }), /delimiter must be a tab/);
+  assert.throws(bad({ headerRegex: ' ^Seq' }), /headerRegex cannot start or end with whitespace/);
+  assert.throws(bad({ trimPeptideRegex: '(' }), /trimPeptideRegex .* is not a regex/);
+  assert.throws(bad({ skipLines: -1 }), /skipLines must be 0 or more/);
+});
+
+test('massSpecTransform is missing when the build lacks parseSimpleMassSpec.pl or MassSpecTransform.pm', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mst-ws-'));
+  const buildDir = join(dir, 'build');
+  mkdirSync(join(buildDir, 'lib/perl/ApiCommonData/Load'), { recursive: true });
+  mkdirSync(join(buildDir, 'bin'));
+  writeFileSync(join(dir, 'perl'), '');
+  const ws = { dir, buildDir, env: {}, repos: { ApiCommonData: { sha: 'acd5ha' } }, executables: { perl: join(dir, 'perl') } };
+  const resolve = () => createToolResolver(ws).resolveTool('massSpecTransform');
+  assert.match(resolve().missing, /parseSimpleMassSpec\.pl/);
+  writeFileSync(join(buildDir, 'bin/parseSimpleMassSpec.pl'), '');
+  assert.match(resolve().missing, /MassSpecTransform\.pm/);
+  writeFileSync(join(buildDir, 'lib/perl/ApiCommonData/Load/MassSpecTransform.pm'), PM_TEXT);
+  const { tool } = resolve();
+  assert.equal(tool.script, join(buildDir, 'bin/parseSimpleMassSpec.pl'));
+  assert.equal(tool.module, join(buildDir, 'lib/perl/ApiCommonData/Load/MassSpecTransform.pm'));
+  assert.equal(tool.version, 'acd5ha');
+});
+
+test('MassSpecTransform converts tab B with the real build', needsValidationRoot, async (t) => {
+  const { tool, missing } = realValidationTools('proteomics').resolveTool('massSpecTransform');
+  assert.equal(missing, undefined);
+  const s = await peptideArea();
+  const record = await runPeptideConvert({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, tool });
+  assert.deepEqual(record.findings.filter((f) => f.severity === 'error'), []);
+  const tab = readFileSync(join(s.workArea, 'final', 'massSpecPreprocessedNoOrfs__tabB_peptides', 'pf_A.tab'), 'utf-8');
+  assert.match(tab, /PF3D7_0101/);
 });

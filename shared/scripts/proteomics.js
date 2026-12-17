@@ -7,19 +7,22 @@
  *   inventory <proposal> --workspace <root>                              describe every sheet; writes inventory.json
  *   map       <proposal> --workspace <root> --entry <class>/<name> [--write --from <json>]
  *             without --write: print the proposed mapping for the data loader to edit and confirm
- *   convert   <proposal> --workspace <root> [--entry <class>/<name>]       write final/ and convert.json for each quant entry
+ *   convert   <proposal> --workspace <root> [--entry <class>/<name>]       write final/ and convert.json for each entry
+ *             (peptide entries run the validation workspace's parseSimpleMassSpec.pl)
  */
 import { parseArgs } from 'node:util';
 import { openWorkspace } from './lib/config.js';
 import { createGit } from './lib/git-ops.js';
 import { readOnRef, proposalRelativePath } from './lib/manifest.js';
 import { createRemote } from './lib/remote.js';
-import { openDeliveryDir, workAreaOf } from './lib/validation-workspace.js';
+import { openDeliveryDir, openVerifyWorkspace, workAreaOf } from './lib/validation-workspace.js';
+import { createToolResolver } from './lib/validation-env.js';
 import { pendingGenomesNaming } from './lib/organisms.js';
 import { readFileSync } from 'node:fs';
 import { datasetsOf, readerOnRef } from './dataset-types/_common.js';
-import { runFetch, runInventory, formatInventory, proposeMapping, writeMapping, runQuantConvert, entrySamples } from './dataset-types/proteomics/commands.js';
+import { runFetch, runInventory, formatInventory, proposeMapping, writeMapping, runQuantConvert, runPeptideConvert, entrySamples } from './dataset-types/proteomics/commands.js';
 import { SAMPLES_FILENAME } from './dataset-types/proteomics/curated.js';
+import { PEPTIDE_CLASS } from './dataset-types/proteomics/peptides.js';
 
 const TYPE = 'proteomics';
 const QUANT = 'quantitativeMassSpecProfiles';
@@ -80,8 +83,8 @@ async function main() {
     if (command === 'map') {
       if (chosen.length !== 1 || !values.entry) throw new Error('map needs --entry <class>/<name>');
       const [{ entry, samples }] = chosen;
-      if (entry.datasetClass !== QUANT) throw new Error(`map handles ${QUANT} entries; ${values.entry} is ${entry.datasetClass}`);
       if (!values.write) {
+        if (entry.datasetClass !== QUANT) throw new Error(`map proposes ${QUANT} mappings only; write the ${entry.datasetClass} mapping by hand and pass it with --write --from`);
         console.log(JSON.stringify(proposeMapping({ workArea, entry, samples }), null, 2));
         return;
       }
@@ -91,11 +94,25 @@ async function main() {
       return;
     }
     let errors = false;
+    let massSpecTransform;
+    const transformTool = () => {
+      if (!massSpecTransform) {
+        const resolved = createToolResolver(openVerifyWorkspace({ root: values.workspace, datasetType: TYPE, proposalId })).resolveTool('massSpecTransform');
+        if (resolved.missing) throw new Error(`massSpecTransform is missing: ${resolved.missing}`);
+        massSpecTransform = resolved.tool;
+      }
+      return massSpecTransform;
+    };
     for (const { entry, samples } of chosen) {
-      if (entry.datasetClass !== QUANT) { console.error(`${entry.datasetClass}/${entry.name}: not a quant entry; skipped`); continue; }
-      const record = await runQuantConvert({ workArea, entry, samples });
+      const peptide = entry.datasetClass === PEPTIDE_CLASS;
+      if (!peptide && entry.datasetClass !== QUANT) { console.error(`${entry.datasetClass}/${entry.name}: neither a quant nor a peptide entry; skipped`); continue; }
+      const record = peptide
+        ? await runPeptideConvert({ workArea, entry, samples, tool: transformTool() })
+        : await runQuantConvert({ workArea, entry, samples });
       for (const f of record.findings) console.error(`${f.severity} ${f.check} (${f.count}): ${f.message}${f.sample.length ? ` [${f.sample.join(', ')}]` : ''}`);
-      console.error(`${record.entry}: ${record.rows} IDs, ${record.filtered} rows filtered out`);
+      console.error(peptide
+        ? `${record.entry}: ${Object.entries(record.proteins).map(([id, n]) => `${id} ${n} proteins`).join(', ')} (ApiCommonData ${record.apiCommonData})`
+        : `${record.entry}: ${record.rows} IDs, ${record.filtered} rows filtered out`);
       errors ||= record.findings.some((f) => f.severity === 'error');
     }
     console.log(workArea);

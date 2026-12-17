@@ -5,6 +5,8 @@ import { sha256File } from '../../lib/file-hash.js';
 import { listSheets, readSheet, sheetToTsv } from '../../lib/xlsx.js';
 import { guessMapping, mappingProblems, quantAnalysisConfig, quantTab } from './quant.js';
 import { pullStaging } from '../../lib/staging-pull.js';
+import { PEPTIDE_CLASS, peptideMappingProblems, peptideProps, proteinCount, transformClasses } from './peptides.js';
+import { defaultExec, failureOutput } from '../../lib/tools/exec.js';
 
 export const FETCH_SCHEMA_VERSION = 1;
 export const INVENTORY_SCHEMA_VERSION = 1;
@@ -180,9 +182,11 @@ export function proposeMapping({ workArea, samples }) {
 }
 
 /** Saves a confirmed mapping (with the fetched input's digest) as mapping/<class>__<name>.json. */
+const problemsOf = (entry) => (entry.datasetClass === PEPTIDE_CLASS ? peptideMappingProblems : mappingProblems);
+
 export function writeMapping({ workArea, entry, samples, mapping }) {
   const { input, ...rest } = mapping;
-  const problems = mappingProblems(rest, samples);
+  const problems = problemsOf(entry)(rest, samples);
   if (problems.length) throw new Error(`mapping for ${entryKey(entry)}:\n  - ${problems.join('\n  - ')}`);
   const fetched = readRecord(workFiles(workArea).fetchJson, 'fetch.json', 'fetch');
   const file = fetched.files.find((f) => f.path === rest.file);
@@ -198,13 +202,13 @@ async function rowsOf(path, file, sheet) {
   throw new Error(`${file} has no sheet ${sheet}`);
 }
 
-/** Converts a quant entry by its confirmed mapping into final/<class>__<name>/ and records it in convert.json. */
-export async function runQuantConvert({ workArea, entry, samples }) {
+/** The entry's confirmed mapping and its input's rows, refusing a mapping or input stale against fetch.json. */
+async function confirmedInput(workArea, entry, samples) {
   const files = workFiles(workArea);
   const key = entryKey(entry);
   const mPath = mappingPath(workArea, entry);
   const mapping = readRecord(mPath, `mapping for ${key}`, 'map --write');
-  const problems = mappingProblems(mapping, samples);
+  const problems = problemsOf(entry)(mapping, samples);
   if (problems.length) throw new Error(`mapping for ${key} cannot convert:\n  - ${problems.join('\n  - ')}`);
   const fetched = readRecord(files.fetchJson, 'fetch.json', 'fetch');
   const current = fetched.files.find((f) => f.path === mapping.input?.file);
@@ -213,11 +217,34 @@ export async function runQuantConvert({ workArea, entry, samples }) {
   }
   const inputPath = join(files.inputDir, current.path);
   if (sha256File(inputPath) !== current.sha256) throw new Error(`input/${current.path} changed since fetch; run proteomics.js fetch again`);
-  const rows = await rowsOf(inputPath, current.path, mapping.sheet);
+  return { key, mPath, mapping, fetched, rows: await rowsOf(inputPath, current.path, mapping.sheet) };
+}
+
+function freshDirs(workArea, entry) {
+  const dirs = { finalDir: join(workArea, 'final', entryDir(entry)), wsDir: join(workArea, 'workspace', entryDir(entry)) };
+  for (const dir of Object.values(dirs)) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+  }
+  return dirs;
+}
+
+function recordConvert(workArea, proposalId, key, record) {
+  const { convertJson } = workFiles(workArea);
+  const previous = existsSync(convertJson) ? readJson(convertJson) : null;
+  const entries = previous?.schemaVersion === CONVERT_SCHEMA_VERSION ? previous.entries : {};
+  writeJsonAtomic(convertJson, { schemaVersion: CONVERT_SCHEMA_VERSION, proposalId, entries: { ...entries, [key]: record } });
+  return record;
+}
+
+const flattened = (replaced) => (replaced ? [{ check: 'cells-flattened', severity: 'info', count: replaced, message: 'cells with tabs or newlines had them replaced by spaces in the extracted TSV', sample: [] }] : []);
+const digests = (workArea, rels) => Object.fromEntries(rels.map((rel) => [rel, sha256File(join(workArea, rel))]));
+
+/** Converts a quant entry by its confirmed mapping into final/<class>__<name>/ and records it in convert.json. */
+export async function runQuantConvert({ workArea, entry, samples }) {
+  const { key, mPath, mapping, fetched, rows } = await confirmedInput(workArea, entry, samples);
   const tab = quantTab(rows, mapping);
   const tabName = `${entry.name}.tab`;
-  const finalDir = join(workArea, 'final', entryDir(entry));
-  const wsDir = join(workArea, 'workspace', entryDir(entry));
   const { tsv, replaced } = sheetToTsv(rows);
   const outputs = {
     [join('final', entryDir(entry), tabName)]: tab.text,
@@ -225,20 +252,48 @@ export async function runQuantConvert({ workArea, entry, samples }) {
     [join('workspace', entryDir(entry), `${mapping.sheet}.tsv`)]: tsv,
     [join('workspace', entryDir(entry), 'mapping.json')]: readFileSync(mPath, 'utf-8')
   };
-  for (const dir of [finalDir, wsDir]) {
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-  }
+  freshDirs(workArea, entry);
   for (const [rel, text] of Object.entries(outputs)) writeFileAtomic(join(workArea, rel), text);
-  const findings = replaced ? [...tab.findings, { check: 'cells-flattened', severity: 'info', count: replaced, message: 'cells with tabs or newlines had them replaced by spaces in the extracted TSV', sample: [] }] : tab.findings;
-  const record = {
+  return recordConvert(workArea, fetched.proposalId, key, {
     entry: key, input: mapping.input, mapping: sha256File(mPath), rows: tab.rows, filtered: tab.filtered, logged: mapping.logged,
-    outputs: Object.fromEntries(Object.keys(outputs).map((rel) => [rel, sha256File(join(workArea, rel))])), findings
-  };
-  const previous = existsSync(files.convertJson) ? readJson(files.convertJson) : null;
-  const entries = previous?.schemaVersion === CONVERT_SCHEMA_VERSION ? previous.entries : {};
-  writeJsonAtomic(files.convertJson, { schemaVersion: CONVERT_SCHEMA_VERSION, proposalId: fetched.proposalId, entries: { ...entries, [key]: record } });
-  return record;
+    outputs: digests(workArea, Object.keys(outputs)), findings: [...tab.findings, ...flattened(replaced)]
+  });
+}
+
+/**
+ * Converts a peptide entry through the build's parseSimpleMassSpec.pl, one output per sample, into
+ * final/<class>__<name>/<sampleId>.tab; tool is the massSpecTransform tool. A class the build lacks stops.
+ */
+export async function runPeptideConvert({ workArea, entry, samples, tool, exec = defaultExec }) {
+  const { key, mPath, mapping, fetched, rows } = await confirmedInput(workArea, entry, samples);
+  if (!transformClasses(readFileSync(tool.module, 'utf-8')).includes(mapping.class)) {
+    throw new Error(`${key} needs a new MassSpecTransform subclass in ApiCommonData (${mapping.class} not in ${tool.version})`);
+  }
+  const { finalDir, wsDir } = freshDirs(workArea, entry);
+  const { tsv, replaced } = sheetToTsv(rows);
+  const tsvPath = join(wsDir, `${mapping.sheet}.tsv`);
+  writeFileAtomic(tsvPath, tsv);
+  writeFileAtomic(join(wsDir, 'mapping.json'), readFileSync(mPath, 'utf-8'));
+  const rels = [join('workspace', entryDir(entry), `${mapping.sheet}.tsv`), join('workspace', entryDir(entry), 'mapping.json')];
+  const proteins = {};
+  for (const sample of mapping.samples) {
+    const propsPath = join(wsDir, `${sample.sampleId}.props`);
+    const outPath = join(finalDir, `${sample.sampleId}.tab`);
+    writeFileAtomic(propsPath, peptideProps(mapping, sample));
+    try {
+      exec(tool.perl, [tool.script, '-data_file', tsvPath, '-output_file', outPath, '-config_file', propsPath], { env: tool.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) { throw new Error(`${key} ${sample.sampleId}: parseSimpleMassSpec.pl failed: ${failureOutput(e)}`); }
+    proteins[sample.sampleId] = existsSync(outPath) ? proteinCount(readFileSync(outPath, 'utf-8')) : 0;
+    rels.push(join('workspace', entryDir(entry), `${sample.sampleId}.props`), join('final', entryDir(entry), `${sample.sampleId}.tab`));
+  }
+  const empty = Object.keys(proteins).filter((id) => !proteins[id]);
+  const findings = empty.length
+    ? [{ check: 'no-proteins', severity: 'error', count: empty.length, message: 'MassSpecTransform wrote no proteins; check the class, skip lines, header regex and columns', sample: empty }]
+    : [];
+  return recordConvert(workArea, fetched.proposalId, key, {
+    entry: key, input: mapping.input, mapping: sha256File(mPath), class: mapping.class, apiCommonData: tool.version, proteins,
+    outputs: digests(workArea, rels.filter((rel) => existsSync(join(workArea, rel)))), findings: [...findings, ...flattened(replaced)]
+  });
 }
 
 const range = (c) => (c.min === null ? '' : `, ${c.min}..${c.max}${c.logged ? `, ${c.logged}` : ''}`);
