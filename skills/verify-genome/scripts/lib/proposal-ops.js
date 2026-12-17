@@ -242,16 +242,22 @@ function assertNamesAreFree(git, rebuildRef, m, entries, type, proposalId, class
   }
 }
 
+/** Where a type's dataset entries come from, and whether its presenter is derived from them. */
+function entrySourceOf(datasetType) {
+  const kind = datasetType.singleEntry ? 'single' : datasetType.deriveEntries ? 'chosen' : 'preprocessing';
+  return { kind, presenterAfterEntries: kind === 'chosen' };
+}
+
 /**
  * The identity of a single-entry type's one dataset: curator overrides first, then what the type
- * derives from the inputs. Other types' entries come from deriveEntries or preprocessing, so they get null.
+ * derives from the inputs. Other types' entries are chosen or come from preprocessing, so they get null.
  */
-function entryIdentityFor(datasetType, stagedDir, manifest, overrides, repoPath) {
-  if (overrides.entries !== undefined && !datasetType.deriveEntries) {
+function entryIdentityFor(datasetType, entrySource, stagedDir, manifest, overrides, repoPath) {
+  if (overrides.entries !== undefined && entrySource.kind !== 'chosen') {
     throw new Error(`${manifest.datasetType} proposals take no entries override`);
   }
-  if (!datasetType.singleEntry) {
-    const source = datasetType.deriveEntries ? 'the "entries" override' : 'preprocessing';
+  if (entrySource.kind !== 'single') {
+    const source = entrySource.kind === 'chosen' ? 'the "entries" override' : 'preprocessing';
     if (overrides.name !== undefined || overrides.version !== undefined) {
       throw new Error(`${manifest.datasetType} proposals take no name or version; their dataset entries come from ${source}`);
     }
@@ -508,18 +514,19 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
       const update = datasetType.deriveUpdate(staged, overrideValues.update ?? {}, { name: overrideValues.name });
       writeFileSync(join(staged, 'curated', datasetType.ownRecordFiles[0]), JSON.stringify(update, null, 2) + '\n');
     }
-    const identity = entryIdentityFor(datasetType, staged, full, overrideValues, repoPath);
-    // Read before the proposal directory is replaced; a single-entry type re-derives its entry instead.
-    const kept = identity || datasetType.deriveEntries ? null : keptFromPreprocessing(git, repoPath, proposalId, full, workingManifest !== undefined);
+    const entrySource = entrySourceOf(datasetType);
+    const identity = entryIdentityFor(datasetType, entrySource, staged, full, overrideValues, repoPath);
+    // Read before the proposal directory is replaced; other types re-derive their entries instead.
+    const kept = entrySource.kind !== 'preprocessing' ? null : keptFromPreprocessing(git, repoPath, proposalId, full, workingManifest !== undefined);
     datasetType.normalizeCurated?.(staged, overrideValues.dataset);
 
     let presenter = null;
-    // A type deriving several entries derives its presenter from them, once datasets.json is written.
+    const ownsPresenter = !datasetType.amendsPresenters;
     const writePresenter = () => {
       presenter = derivedPresenter(datasetType, staged, overrideValues.presenter, proposalId);
     };
-    if (!datasetType.amendsPresenters) {
-      if (!datasetType.deriveEntries) writePresenter();
+    if (ownsPresenter) {
+      if (!entrySource.presenterAfterEntries) writePresenter();
     } else if (overrideValues.presenter !== undefined) {
       throw new Error(`${manifestInput.datasetType} proposals have no presenter of their own; drop "presenter" from --overrides`);
     }
@@ -539,16 +546,20 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
 
     const classOf = memoClassOf(repoPath);
     let entries;
-    if (identity) {
-      const { props, source } = datasetType.deriveDataset(staged, classOf(identity.datasetClass), overrideValues.dataset);
-      entries = [{ ...identity, props, source }];
-    } else if (datasetType.deriveEntries) {
-      entries = chosenEntries(datasetType, staged, full, overrideValues.entries, classOf);
-    } else {
-      entries = kept.entries;
+    switch (entrySource.kind) {
+      case 'single': {
+        const { props, source } = datasetType.deriveDataset(staged, classOf(identity.datasetClass), overrideValues.dataset);
+        entries = [{ ...identity, props, source }];
+        break;
+      }
+      case 'chosen':
+        entries = chosenEntries(datasetType, staged, full, overrideValues.entries, classOf);
+        break;
+      default:
+        entries = kept.entries;
     }
     writeFileSync(join(staged, 'curated', DATASETS_FILENAME), JSON.stringify({ schemaVersion: DATASETS_SCHEMA_VERSION, datasets: entries }, null, 2) + '\n');
-    if (datasetType.deriveEntries && !datasetType.amendsPresenters) writePresenter();
+    if (ownsPresenter && entrySource.presenterAfterEntries) writePresenter();
     assertValidEntries(staged, full, datasetType, { classOf });
     // Own records have no artifacts step to check them; check them once the entry exists.
     if (datasetType.ownRecordFiles?.length) datasetType.assertCuratedAgree(staged);
