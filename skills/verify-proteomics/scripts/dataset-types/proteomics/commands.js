@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { writeFileAtomic, writeJsonAtomic } from '../../genome/workdir.js';
 import { sha256File } from '../../lib/file-hash.js';
 import { listSheets, readSheet, sheetToTsv } from '../../lib/xlsx.js';
@@ -249,7 +249,7 @@ export async function runQuantConvert({ workArea, entry, samples }) {
   const outputs = {
     [join('final', entryDir(entry), tabName)]: tab.text,
     [join('final', entryDir(entry), 'analysisConfig.xml')]: quantAnalysisConfig(entry.name, tabName, mapping.logged),
-    [join('workspace', entryDir(entry), `${mapping.sheet}.tsv`)]: tsv,
+    [join('workspace', entryDir(entry), `${basename(mapping.sheet)}.tsv`)]: tsv,
     [join('workspace', entryDir(entry), 'mapping.json')]: readFileSync(mPath, 'utf-8')
   };
   freshDirs(workArea, entry);
@@ -271,10 +271,10 @@ export async function runPeptideConvert({ workArea, entry, samples, tool, exec =
   }
   const { finalDir, wsDir } = freshDirs(workArea, entry);
   const { tsv, replaced } = sheetToTsv(rows);
-  const tsvPath = join(wsDir, `${mapping.sheet}.tsv`);
+  const tsvPath = join(wsDir, `${basename(mapping.sheet)}.tsv`);
   writeFileAtomic(tsvPath, tsv);
   writeFileAtomic(join(wsDir, 'mapping.json'), readFileSync(mPath, 'utf-8'));
-  const rels = [join('workspace', entryDir(entry), `${mapping.sheet}.tsv`), join('workspace', entryDir(entry), 'mapping.json')];
+  const rels = [join('workspace', entryDir(entry), `${basename(mapping.sheet)}.tsv`), join('workspace', entryDir(entry), 'mapping.json')];
   const proteins = {};
   for (const sample of mapping.samples) {
     const propsPath = join(wsDir, `${sample.sampleId}.props`);

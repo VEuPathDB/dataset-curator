@@ -203,6 +203,8 @@ ApiCommonData sha), and exits 1 on an error. Explain each finding:
   values of the first protein group naming them. Confirm with the data
   loader that group values are acceptable for them.
 - `no-values` (warning): rows blank in every mapped column, left out.
+- `na-blanked` (info): the count of NA-like cells (`NA`, `NaN`, `#N/A`,
+  `Inf`, `-Inf`, any case) written as blanks, which load as NA.
 - `no-proteins` (error): MassSpecTransform wrote no proteins for a sample;
   check class, `skipLines`, `headerRegex` and columns.
 - `cells-flattened` (info): cells with tabs or newlines had them replaced by

@@ -316,6 +316,17 @@ test('checkCurated reports a sample without a non-empty sampleId and label', (t)
   assert.deepEqual(proteomics.checkCurated(dir), [`entry ${TMT}: sample 2 needs sampleId and label`]);
 });
 
+test('deriveEntries and checkCurated refuse a sampleId that is not a safe file name', (t) => {
+  const dir = staged(t);
+  for (const id of ['../x', 'a/b', 'a\\b', 'a b', '..']) {
+    const bad = overrideEntries();
+    bad[0].samples = [{ sampleId: 'A', label: 'A' }, { sampleId: id, label: 'B' }];
+    assert.throws(() => proteomics.deriveEntries(dir, bad, classDefs), /sample 1 sampleId .* cannot be a file name/);
+  }
+  editSamples(dir, (e) => { e[TMT].samples[2] = { ...e[TMT].samples[2], sampleId: '../T24' }; });
+  assert.match(proteomics.checkCurated(dir).join('\n'), new RegExp(`entry ${TMT}: sample 2 sampleId \\.\\./T24 cannot be a file name`));
+});
+
 test('deriveEntries refuses two entries with the same class and name', (t) => {
   const dir = staged(t);
   const twice = overrideEntries();

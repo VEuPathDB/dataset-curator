@@ -10,8 +10,13 @@ const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 export const entryKey = (e) => `${e.datasetClass}/${e.name}`;
 const isText = (v) => typeof v === 'string' && v !== '';
 const hasNoOrganism = (organism) => organism === undefined || organism === null || organism === '';
-const sampleProblems = (key, samples) => (Array.isArray(samples) ? samples : []).flatMap((s, i) =>
-  (isObject(s) && isText(s.sampleId) && isText(s.label) ? [] : [`entry ${key}: sample ${i} needs sampleId and label`]));
+/** Whether a sampleId can name the sample's output files: no path separators, whitespace or "..". */
+export const isSafeSampleId = (id) => isText(id) && !/[/\\\s]/.test(id) && !id.includes('..');
+export const unsafeSampleIdMessage = (id) => `sampleId ${id} cannot be a file name: no /, \\, whitespace or ..`;
+const sampleProblems = (key, samples) => (Array.isArray(samples) ? samples : []).flatMap((s, i) => {
+  if (!(isObject(s) && isText(s.sampleId) && isText(s.label))) return [`entry ${key}: sample ${i} needs sampleId and label`];
+  return isSafeSampleId(s.sampleId) ? [] : [`entry ${key}: sample ${i} ${unsafeSampleIdMessage(s.sampleId)}`];
+});
 
 /** The manifest organism an entry names, by its settled or its proposed abbreviation (samples.json keeps the proposed one). */
 export const manifestOrganism = (m, named) => m.organisms.find((o) => o.organismAbbrev === named || o.proposedOrganismAbbrev === named);

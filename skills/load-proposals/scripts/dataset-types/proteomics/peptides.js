@@ -1,3 +1,5 @@
+import { isSafeSampleId, unsafeSampleIdMessage } from './curated.js';
+
 export const PEPTIDE_CLASS = 'massSpecPreprocessedNoOrfs';
 export const BASE_TRANSFORM = 'ApiCommonData::Load::MassSpecTransform';
 const NEVER = '(?!)';
@@ -33,6 +35,7 @@ export function peptideMappingProblems(mapping, samples) {
   const mapped = Array.isArray(m.samples) ? m.samples : [];
   if (!mapped.length) problems.push('samples must list at least one sample');
   for (const s of mapped) if (!isColumn(s?.peptideSpectrumColumn)) problems.push(`sample ${s?.sampleId} needs a peptideSpectrumColumn`);
+  for (const s of mapped) if (!isSafeSampleId(s?.sampleId)) problems.push(unsafeSampleIdMessage(s?.sampleId));
   const ids = mapped.map((s) => s?.sampleId);
   const want = samples.map((s) => s.sampleId);
   const dup = ids.filter((id, i) => ids.indexOf(id) !== i);

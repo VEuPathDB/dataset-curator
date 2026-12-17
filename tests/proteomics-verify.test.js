@@ -430,3 +430,41 @@ test('quantTab: an ID only in groups keeps its first group\'s values and is repo
   assert.deepEqual(tab.findings.find((f) => f.check === 'group-values').sample, ['G1', 'G2', 'G3']);
   assert.deepEqual(tab.findings.find((f) => f.check === 'duplicate-id').sample, ['G4']);
 });
+
+test('quantTab: members that strip to one ID are that ID\'s own row, not group values', () => {
+  const tab = quantTab([['ID', 'A'], ['PF3D7_x.1;PF3D7_x.2', '5']], { ...groupMapping, idStrip: ['\\.\\d+$'] });
+  assert.deepEqual(tab.text.trimEnd().split('\n').slice(1), ['PF3D7_x\t5']);
+  assert.equal(tab.findings.find((f) => f.check === 'group-values'), undefined);
+});
+
+test('quantTab: NA-like cells become blanks and are counted in na-blanked', () => {
+  const mapping = { headerRow: 1, idColumn: 1, level: 'gene', samples: [{ sampleId: 'A', column: 2 }, { sampleId: 'B', column: 3 }, { sampleId: 'C', column: 4 }] };
+  const tab = quantTab([['ID', 'A', 'B', 'C'], ['G1', 'NaN', '#N/A', '3'], ['G2', 'NA', 'Inf', '-Inf'], ['G3', 'nan', '1', '2']], mapping);
+  assert.deepEqual(tab.text.trimEnd().split('\n').slice(1), ['G1\t\t\t3', 'G3\t\t1\t2']);
+  const f = tab.findings.find((x) => x.check === 'na-blanked');
+  assert.deepEqual([f.severity, f.count], ['info', 6]);
+  assert.deepEqual(tab.findings.find((x) => x.check === 'no-values').sample, ['G2']);
+  assert.equal(quantTab([['ID', 'A'], ['G1', '1']], { ...mapping, samples: mapping.samples.slice(0, 1) }).findings.find((x) => x.check === 'na-blanked'), undefined);
+});
+
+test('writeMapping refuses a peptide sampleId that is not a safe file name', async () => {
+  const s = staged();
+  fetchWith(s);
+  for (const id of ['../x', 'a/b', 'a\\b', 'a b', '..']) {
+    const samples = [{ sampleId: id, label: 'A' }, PEP_SAMPLES[1]];
+    const mapping = { ...PEP_MAPPING, samples: [{ sampleId: id, peptideSpectrumColumn: 4 }, PEP_MAPPING.samples[1]] };
+    assert.throws(() => writeMapping({ workArea: s.workArea, entry: PEP_ENTRY, samples, mapping }), /sampleId .* cannot be a file name/);
+  }
+});
+
+test('runPeptideConvert keeps workspace/ flat for a staged file in a subdirectory, with matching digests', async (t) => {
+  const s = staged();
+  mkdirSync(join(s.stagingPath, 'sub'));
+  writeFileSync(join(s.stagingPath, 'sub', 'tabB.txt'), TAB_B);
+  fetchWith(s, [...s.staging, { path: 'sub/tabB.txt', sha256: sha(TAB_B) }]);
+  writeMapping({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, mapping: { ...PEP_MAPPING, file: 'sub/tabB.txt', sheet: 'sub/tabB.txt' } });
+  const record = await runPeptideConvert({ workArea: s.workArea, entry: PEP_ENTRY, samples: PEP_SAMPLES, tool: peptideTool(t), exec: fakePerl([]) });
+  const rel = join('workspace', 'massSpecPreprocessedNoOrfs__tabB_peptides', 'tabB.txt.tsv');
+  assert.equal(readFileSync(join(s.workArea, rel), 'utf-8'), TAB_B);
+  assert.equal(record.outputs[rel], sha(TAB_B));
+});

@@ -84,7 +84,9 @@ export function mappingProblems(mapping, samples) {
 
 const finding = (check, severity, message, items) => ({ check, severity, count: items.length, message, sample: items.slice(0, SAMPLE_LIMIT) });
 
-/** The gene x sample tab from a sheet's rows, values as written: an ID's own row wins; an ID only in protein groups takes its first group's. */
+const NA_LIKE = /^(NA|N\/A|#N\/A|NaN|[-+]?Inf(inity)?)$/i;
+
+/** The gene x sample tab from a sheet's rows, values as written (NA-like cells blanked): an ID's own row wins; an ID only in protein groups takes its first group's. */
 export function quantTab(rows, mapping) {
   const strip = (mapping.idStrip ?? []).map((re) => new RegExp(re));
   const cell = (row, col) => (row[col - 1] ?? '').trim();
@@ -92,14 +94,15 @@ export function quantTab(rows, mapping) {
   const dups = [];
   const empty = [];
   let filtered = 0;
+  let blanked = 0;
   for (const row of rows.slice(mapping.headerRow)) {
     const raw = cell(row, mapping.idColumn);
     if (!raw) continue;
     if (mapping.rowFilter && cell(row, mapping.rowFilter.column) !== mapping.rowFilter.equals) { filtered++; continue; }
-    const values = mapping.samples.map((s) => cell(row, s.column));
+    const values = mapping.samples.map((s) => cell(row, s.column)).map((v) => (NA_LIKE.test(v) ? (blanked++, '') : v));
     if (values.every((v) => v === '')) { empty.push(raw); continue; }
     const members = mapping.level === 'protein-group' && mapping.groupSeparator ? raw.split(mapping.groupSeparator) : [raw];
-    const ids = members.map((m) => strip.reduce((acc, re) => acc.replace(re, ''), m.trim())).filter(Boolean);
+    const ids = [...new Set(members.map((m) => strip.reduce((acc, re) => acc.replace(re, ''), m.trim())).filter(Boolean))];
     const own = ids.length === 1;
     for (const id of ids) {
       const seen = byId.get(id) ?? byId.set(id, {}).get(id);
@@ -119,6 +122,7 @@ export function quantTab(rows, mapping) {
   if (dups.length) findings.push(finding('duplicate-id', 'warning', 'IDs with more than one row of their own after stripping; the first was kept', dups));
   if (fromGroups.length) findings.push(finding('group-values', 'warning', 'IDs with no row of their own carry the values of the first protein group naming them', fromGroups));
   if (empty.length) findings.push(finding('no-values', 'warning', 'rows with no value in any mapped sample column were left out', empty));
+  if (blanked) findings.push({ check: 'na-blanked', severity: 'info', count: blanked, message: 'NA-like cells (NA, NaN, #N/A, Inf, -Inf) were written as blanks, which load as NA', sample: [] });
   const header = ['ID', ...mapping.samples.map((s) => s.sampleId)].join('\t');
   return { text: `${[header, ...out].join('\n')}\n`, rows: out.length, filtered, findings };
 }
