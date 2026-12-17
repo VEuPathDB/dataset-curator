@@ -1,5 +1,6 @@
-import { openSync, readSync, closeSync, fstatSync, readFileSync } from 'node:fs';
-import { inflateRawSync } from 'node:zlib';
+import { openSync, readSync, closeSync, fstatSync, readFileSync, createReadStream } from 'node:fs';
+import { inflateRawSync, createInflateRaw } from 'node:zlib';
+import { StringDecoder } from 'node:string_decoder';
 import { posix } from 'node:path';
 
 const EOCD_SIG = 0x06054b50;
@@ -70,17 +71,37 @@ function openArchive(path) {
   }
 }
 
-function readEntry(archive, name) {
+function locateEntry(archive, name) {
   const entry = archive.entries.get(name);
   if (!entry) return null;
   if (entry.flags & 1) throw new Error(`${archive.path} is password-protected; ask the provider for an unprotected copy`);
+  if (entry.method !== 0 && entry.method !== 8) {
+    throw new Error(`${archive.path}: zip entry ${name} uses unsupported compression method ${entry.method}`);
+  }
   const header = readAt(archive.fd, entry.offset, 30);
   if (header.readUInt32LE(0) !== LOCAL_SIG) throw new Error(`${archive.path}: corrupt zip entry ${name}`);
   const start = entry.offset + 30 + header.readUInt16LE(26) + header.readUInt16LE(28);
-  const body = readAt(archive.fd, start, entry.compressedSize);
-  if (entry.method === 0) return body.toString('utf8');
-  if (entry.method === 8) return inflateRawSync(body).toString('utf8');
-  throw new Error(`${archive.path}: zip entry ${name} uses unsupported compression method ${entry.method}`);
+  return { start, length: entry.compressedSize, deflated: entry.method === 8 };
+}
+
+function readEntry(archive, name) {
+  const loc = locateEntry(archive, name);
+  if (!loc) return null;
+  const body = readAt(archive.fd, loc.start, loc.length);
+  return (loc.deflated ? inflateRawSync(body) : body).toString('utf8');
+}
+
+async function* entryText(path, loc, chunkSize) {
+  if (loc.length === 0) return;
+  const raw = createReadStream(path, { start: loc.start, end: loc.start + loc.length - 1, highWaterMark: chunkSize });
+  let source = raw;
+  if (loc.deflated) {
+    source = raw.pipe(createInflateRaw({ chunkSize: Math.max(64, chunkSize) }));
+    raw.on('error', (err) => source.destroy(err));
+  }
+  const decoder = new StringDecoder('utf8');
+  for await (const chunk of source) yield decoder.write(chunk);
+  yield decoder.end();
 }
 
 function withArchive(path, fn) {
@@ -156,17 +177,21 @@ export function listSheets(path) {
   return withArchive(path, (archive) => sheetTargets(archive).map(({ name, index }) => ({ name, index })));
 }
 
-export function readSheet(path, name) {
-  return withArchive(path, (archive) => {
+const ROW_END = '</row>';
+
+export async function readSheet(path, name, { chunkSize = 1 << 20 } = {}) {
+  const { loc, strings } = withArchive(path, (archive) => {
     const sheets = sheetTargets(archive);
     const sheet = sheets.find((s) => s.name === name);
     if (!sheet) throw new Error(`sheet "${name}" is not in ${path}; its sheets are: ${sheets.map((s) => s.name).join(', ')}`);
-    const xml = readEntry(archive, sheet.part);
-    if (xml == null) throw new Error(`${path}: sheet "${name}" part ${sheet.part} is missing`);
-    const strings = sharedStrings(archive);
-    const sparse = [];
-    let maxColumn = 0;
-    let nextRow = 0;
+    const loc = locateEntry(archive, sheet.part);
+    if (loc == null) throw new Error(`${path}: sheet "${name}" part ${sheet.part} is missing`);
+    return { loc, strings: sharedStrings(archive) };
+  });
+  const sparse = [];
+  let maxColumn = 0;
+  let nextRow = 0;
+  const parseRows = (xml) => {
     for (const rm of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const r = attr(rm[1], 'r');
       const rowIndex = r ? Number(r) - 1 : nextRow;
@@ -181,9 +206,18 @@ export function readSheet(path, name) {
       maxColumn = Math.max(maxColumn, cells.length);
       sparse[rowIndex] = cells;
     }
-    const rows = Array.from(sparse, (cells) => Array.from({ length: maxColumn }, (_, i) => cells?.[i] ?? ''));
-    return { rows, maxColumn };
-  });
+  };
+  let tail = '';
+  for await (const text of entryText(path, loc, chunkSize)) {
+    tail += text;
+    const cut = tail.lastIndexOf(ROW_END);
+    if (cut < 0) continue;
+    parseRows(tail.slice(0, cut + ROW_END.length));
+    tail = tail.slice(cut + ROW_END.length);
+  }
+  parseRows(tail);
+  const rows = Array.from(sparse, (cells) => Array.from({ length: maxColumn }, (_, i) => cells?.[i] ?? ''));
+  return { rows, maxColumn };
 }
 
 export function sheetToTsv(rows) {
