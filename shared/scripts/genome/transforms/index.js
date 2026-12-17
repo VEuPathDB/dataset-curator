@@ -2,7 +2,7 @@ import { features, idOf } from '../gff.js';
 import { levelOf } from '../feature-types.js';
 import { addExonPerCds } from './add-exon-per-cds.js';
 import { addMrnaToGeneCds } from './add-mrna-to-gene-cds.js';
-import { addTranslations } from './add-translations.js';
+import { addTranslations, addTranslationsProblems } from './add-translations.js';
 import { collapseSplitGenes } from './collapse-split-genes.js';
 import { dropFeaturesOn, dropFeaturesOnProblems } from './drop-features-on.js';
 import { missingAsDot } from './missing-as-dot.js';
@@ -22,7 +22,7 @@ export const TRANSFORMS = {
   addMrnaToGeneCds: { kind: 'structural', run: addMrnaToGeneCds, argProblems: noArgs, handFixCodes: [] },
   parentOrphanRnas: { kind: 'structural', run: parentOrphanRnas, argProblems: noArgs, handFixCodes: ['ORPHAN_OPPOSITE_STRANDS'] },
   addExonPerCds: { kind: 'structural', run: addExonPerCds, argProblems: noArgs, handFixCodes: [] },
-  addTranslations: { kind: 'attributes', run: addTranslations, argProblems: noArgs, handFixCodes: [] },
+  addTranslations: { kind: 'attributes', run: addTranslations, argProblems: addTranslationsProblems, handFixCodes: [] },
   stripAttributes: { kind: 'attributes', run: stripAttributes, argProblems: stripAttributesProblems, handFixCodes: [] }
 };
 export const CANONICAL_ORDER = Object.keys(TRANSFORMS);

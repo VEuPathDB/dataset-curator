@@ -152,7 +152,10 @@ from it (matched by CDS `protein_id`, else by input transcript ID); without
 the protein file ISF computes translations. Its findings, group `proteins`:
 `unmatchedProtein` (error: a transcript's protein is missing from the file),
 `unclaimedProtein` (warning: a protein no transcript claims) and
-`sharedProteinId` (warning: one protein ID on several transcripts).
+`sharedProteinId` (warning: one protein ID on several transcripts). When the
+file names each protein as its transcript ID plus a fixed suffix (for example
+`.polypeptide`), and the user confirms it, give the suffix as
+`{ "name": "addTranslations", "args": { "proteinIdSuffix": "<suffix>" } }`.
 
 A `proteinFileUnknown` survey warning (and the same build warning) means
 `fetch.json` predates the protein file, so none was looked for: run fetch
