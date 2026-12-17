@@ -58,6 +58,6 @@ test('a deriveEntries type refuses an own record not in ownRecordFiles', async (
 });
 
 test('a deriveEntries type still refuses name and dataset overrides', async () => {
-  await assert.rejects(write([PRODUCTS], { name: 'X' }), /genome-assembly proposals take no name or version/);
-  await assert.rejects(write([PRODUCTS], { dataset: { props: {} } }), /genome-assembly proposals take no dataset overrides/);
+  await assert.rejects(write([PRODUCTS], { name: 'X' }), /genome-assembly proposals take no name or version; their dataset entries come from the "entries" override$/);
+  await assert.rejects(write([PRODUCTS], { dataset: { props: {} } }), /genome-assembly proposals take no dataset overrides; their dataset entries come from the "entries" override$/);
 });

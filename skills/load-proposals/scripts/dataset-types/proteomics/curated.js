@@ -53,7 +53,8 @@ export function checkCurated(dir) {
     }
     seen.add(key);
     const r = recorded[key];
-    if (r && !manifestOrganism(m, r.organism)) errors.push(`entry ${key}: organism ${r.organism} is not in the manifest`);
+    if (r && r.organism === undefined) errors.push(`entry ${key} names no organism`);
+    else if (r && !manifestOrganism(m, r.organism)) errors.push(`entry ${key}: organism ${r.organism} is not in the manifest`);
     if (!Array.isArray(r?.samples) || !r.samples.length) {
       errors.push(`entry ${key} has no samples in samples.json`);
       continue;

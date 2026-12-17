@@ -58,6 +58,12 @@ test('an entry whose organism is not in the manifest is reported', (t) => {
   assert.throws(() => proteomics.assertCuratedAgree(dir), /organism tfakST1 is not in the manifest/);
 });
 
+test('an entry whose samples.json record names no organism is reported', (t) => {
+  const dir = staged(t);
+  editSamples(dir, (e) => { delete e[TMT].organism; });
+  assert.deepEqual(proteomics.checkCurated(dir), [`entry ${TMT} names no organism`]);
+});
+
 test('an entry with no samples is reported, whether absent or empty', (t) => {
   const dir = staged(t);
   editSamples(dir, (e) => { e[TMT].samples = []; delete e[`${PEPTIDE}/Stefely_Encystation_TMT_peptides`]; });

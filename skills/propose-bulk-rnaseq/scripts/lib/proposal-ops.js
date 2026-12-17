@@ -251,11 +251,12 @@ function entryIdentityFor(datasetType, stagedDir, manifest, overrides, repoPath)
     throw new Error(`${manifest.datasetType} proposals take no entries override`);
   }
   if (!datasetType.singleEntry) {
+    const source = datasetType.deriveEntries ? 'the "entries" override' : 'preprocessing';
     if (overrides.name !== undefined || overrides.version !== undefined) {
-      throw new Error(`${manifest.datasetType} proposals take no name or version; their dataset entries come from preprocessing`);
+      throw new Error(`${manifest.datasetType} proposals take no name or version; their dataset entries come from ${source}`);
     }
     if (overrides.dataset) {
-      throw new Error(`${manifest.datasetType} proposals take no dataset overrides; their dataset entries come from preprocessing`);
+      throw new Error(`${manifest.datasetType} proposals take no dataset overrides; their dataset entries come from ${source}`);
     }
     return null;
   }
@@ -272,7 +273,6 @@ function entryIdentityFor(datasetType, stagedDir, manifest, overrides, repoPath)
   return identity;
 }
 
-/** The entries a deriveEntries type's curator chose, each a valid literal identity; its own records are written to curated/. */
 /** Derives and writes curated/presenter.json, checked by the type's presenterProblems or else as one flat presenter. */
 function derivedPresenter(datasetType, staged, overrides, proposalId) {
   const presenter = datasetType.derivePresenter(staged, overrides);
@@ -287,6 +287,7 @@ function derivedPresenter(datasetType, staged, overrides, proposalId) {
   return presenter;
 }
 
+/** The entries a deriveEntries type's curator chose, each a valid literal identity; its own records are written to curated/. */
 function chosenEntries(datasetType, stagedDir, manifest, entryOverrides, classOf) {
   const classDefs = Object.fromEntries(datasetType.datasetClasses.map((c) => [c, classOf(c)]));
   const { entries, ownRecords = {} } = datasetType.deriveEntries(stagedDir, entryOverrides, classDefs);
