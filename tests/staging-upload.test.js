@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { stageFile } from '../shared/scripts/lib/staging-upload.js';
+import { stageFile, writeStagedRecords } from '../shared/scripts/lib/staging-upload.js';
 
 /** Local "host": sh runs for real, rsync copies the file into the target directory; every call is recorded. */
 function localExec() {
@@ -114,4 +114,18 @@ test('stageFile refuses a proposal id that is not a plain name', () => {
   const { root, file } = setup();
   assert.throws(() => stageFile({ host: null, root, proposalId: '../x', localPath: file, exec: localExec().exec }), /plain directory name/);
   assert.equal(existsSync(join(root, 'x')), false);
+});
+
+test('writeStagedRecords keeps one record per staged file and the legacy record naming the last', () => {
+  const { root, file } = setup();
+  const second = join(root, '..', 'peptides.tab');
+  writeFileSync(second, 'p\n');
+  const { exec } = localExec();
+  const tmp = mkdtempSync(join(tmpdir(), 'staged-'));
+  for (const f of [file, second]) writeStagedRecords(tmp, 'p1', stageFile({ host: null, root, proposalId: 'p1', localPath: f, exec }));
+  const read = (n) => JSON.parse(readFileSync(join(tmp, n), 'utf-8'));
+  assert.equal(read('p1_staged_products.tsv.json').path, join(root, 'p1', 'products.tsv'));
+  assert.equal(read('p1_staged_peptides.tab.json').path, join(root, 'p1', 'peptides.tab'));
+  assert.deepEqual(read('p1_staged.json'), read('p1_staged_peptides.tab.json'));
+  assert.deepEqual(Object.keys(read('p1_staged.json')), ['schemaVersion', 'host', 'path', 'file', 'sha256', 'bytes']);
 });

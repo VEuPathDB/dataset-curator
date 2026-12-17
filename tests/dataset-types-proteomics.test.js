@@ -35,8 +35,8 @@ function editDatasets(dir, edit) {
 
 const TMT = `${QUANT}/Stefely_Encystation_TMT`;
 const overrideEntries = () => [
-  { datasetClass: QUANT, name: 'Stefely_Encystation_TMT', version: '2026-12-16', organism: 'acasNeff2021', props: { hasTimeSeries: 'true' }, samples: [{ sampleId: 'T0', label: 'Trophozoite 0h' }] },
-  { datasetClass: PEPTIDE, name: 'Stefely_Encystation_TMT_peptides', version: '2026-12-16', organism: 'acasNeff2021', props: { genomeVersion: '$$genomeVersion$$', fileNameRegex: '.*\\.tab$' }, samples: [{ sampleId: 'P1', label: 'Peptides' }] }
+  { datasetClass: QUANT, name: 'Stefely_Encystation_TMT', version: '2026-12-16', organism: 'acasNeff2021', props: { hasTimeSeries: 'true' }, staged: 'tmt.tab', samples: [{ sampleId: 'T0', label: 'Trophozoite 0h' }] },
+  { datasetClass: PEPTIDE, name: 'Stefely_Encystation_TMT_peptides', version: '2026-12-16', organism: 'acasNeff2021', props: { genomeVersion: '$$genomeVersion$$', fileNameRegex: '.*\\.tab$' }, staged: 'peptides.tab', samples: [{ sampleId: 'P1', label: 'Peptides' }] }
 ];
 
 test('proteomics exports its contract', () => {
@@ -95,12 +95,30 @@ test('deriveEntries writes entries without organism and samples.json keyed by cl
   const dir = staged(t);
   const { entries, ownRecords } = proteomics.deriveEntries(dir, overrideEntries(), classDefs);
   assert.deepEqual(entries.map((e) => Object.keys(e)), [['datasetClass', 'name', 'version', 'props', 'source'], ['datasetClass', 'name', 'version', 'props', 'source']]);
-  assert.deepEqual(entries[0].source, { type: 'server', paths: ['/veupathdb/dataStaging/MSV000101814/supplement.xlsx'] });
+  assert.deepEqual(entries[0].source, { type: 'server', paths: ['/veupathdb/dataStaging/MSV000101814/tmt.tab'] });
   assert.deepEqual(Object.keys(ownRecords), ['samples.json']);
   assert.deepEqual(ownRecords['samples.json'].entries[`${PEPTIDE}/Stefely_Encystation_TMT_peptides`], { organism: 'acasNeff2021', samples: [{ sampleId: 'P1', label: 'Peptides' }] });
   writeCurated(dir, 'datasets.json', { schemaVersion: 2, datasets: entries });
   writeCurated(dir, 'samples.json', ownRecords['samples.json']);
   assert.deepEqual(proteomics.checkCurated(dir), []);
+});
+
+test('deriveEntries gives each entry the path of the staged file it names', (t) => {
+  const dir = staged(t);
+  const three = overrideEntries();
+  three.splice(1, 0, { ...three[0], name: 'Stefely_Encystation_LFQ', staged: 'lfq.tab' });
+  const { entries } = proteomics.deriveEntries(dir, three, classDefs);
+  assert.deepEqual(entries.map((e) => e.source.paths), ['tmt', 'lfq', 'peptides'].map((f) => [`/veupathdb/dataStaging/MSV000101814/${f}.tab`]));
+});
+
+test('deriveEntries refuses an entry naming no staged file, or one not staged', (t) => {
+  const dir = staged(t);
+  const none = overrideEntries();
+  delete none[0].staged;
+  assert.throws(() => proteomics.deriveEntries(dir, none, classDefs), /entries\[0\]\.staged is required/);
+  const unstaged = overrideEntries();
+  unstaged[1].staged = 'missing.tab';
+  assert.throws(() => proteomics.deriveEntries(dir, unstaged, classDefs), new RegExp(`entry ${PEPTIDE}/Stefely_Encystation_TMT_peptides names staged file missing\\.tab, which was not staged \\(run stage-file\\.js\\)`));
 });
 
 test('deriveEntries refuses a malformed entries override', (t) => {

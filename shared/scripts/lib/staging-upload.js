@@ -1,5 +1,5 @@
 import { basename, join } from 'node:path';
-import { statSync } from 'node:fs';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { defaultExec, failureOutput } from './tools/exec.js';
 import { sha256File } from './file-hash.js';
 import { PRESENT, SSH_OPTIONS, shellQuote } from './remote.js';
@@ -46,4 +46,13 @@ export function stageFile({ host, root, proposalId, localPath, exec = defaultExe
   const after = remoteSha();
   if (after !== sha256) throw new Error(`${where} ${after === null ? `lacks ${file}` : `holds ${file} with sha256 ${after}`} after upload, expected ${sha256}; re-run once your file is final; a data loader must remove ${host ? `${host}:${path}` : path}`);
   return { ...result, alreadyStaged: false };
+}
+
+/** Writes <dir>/<proposalId>_staged_<file>.json for each staged file, and <proposalId>_staged.json naming the latest. */
+export function writeStagedRecords(dir, proposalId, staged) {
+  const record = JSON.stringify({ schemaVersion: 1, host: staged.host, path: staged.path, file: staged.file, sha256: staged.sha256, bytes: staged.bytes }, null, 2) + '\n';
+  mkdirSync(dir, { recursive: true });
+  const legacy = join(dir, `${proposalId}_staged.json`);
+  for (const path of [join(dir, `${proposalId}_staged_${staged.file}.json`), legacy]) writeFileSync(path, record);
+  return legacy;
 }

@@ -42,6 +42,8 @@ export function readInputJson(proposalDir, filename, { optional = false } = {}) 
 
 /** The record stage-file.js writes for a staged file, as write-proposal copies it into inputs/. */
 export const stagedInputName = (accession) => `${accession}_staged.json`;
+/** The per-file record stage-file.js writes beside it, so one proposal can stage several files. */
+export const stagedFileInputName = (accession, file) => `${accession}_staged_${file}.json`;
 
 export function readCuratedJson(proposalDir, filename) {
   const path = join(proposalDir, 'curated', filename);

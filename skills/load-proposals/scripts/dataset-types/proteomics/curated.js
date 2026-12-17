@@ -1,8 +1,8 @@
-import { loadManifest, readCuratedJson, readInputJson, stagedInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
+import { loadManifest, readCuratedJson, readInputJson, stagedFileInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
 
 export const SAMPLES_FILENAME = 'samples.json';
 export const SAMPLES_SCHEMA_VERSION = 1;
-const OVERRIDE_KEYS = ['datasetClass', 'name', 'version', 'organism', 'props', 'samples'];
+const OVERRIDE_KEYS = ['datasetClass', 'name', 'version', 'organism', 'props', 'staged', 'samples'];
 
 const CLASS_PROP_DEFAULTS = { massSpecPreprocessedNoOrfs: { fileNameRegex: '\\.tab$' } };
 const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -15,7 +15,6 @@ export const manifestOrganism = (m, named) => m.organisms.find((o) => o.organism
 export function deriveEntries(dir, overrideEntries, classDefs) {
   const m = loadManifest(dir);
   if (!Array.isArray(overrideEntries) || !overrideEntries.length) throw new Error('proteomics needs "entries" in --overrides: a non-empty array of entries');
-  const source = { type: 'server', paths: [readInputJson(dir, stagedInputName(m.accession)).path] };
   const entries = [];
   const samples = {};
   overrideEntries.forEach((o, i) => {
@@ -24,6 +23,10 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
     if (unknown.length) throw new Error(`entries[${i}] has unknown keys ${unknown.join(', ')}; allowed: ${OVERRIDE_KEYS.join(', ')}`);
     const classDef = classDefs[o.datasetClass];
     if (!classDef) throw new Error(`entries[${i}].datasetClass must be one of ${Object.keys(classDefs).join(', ')}`);
+    if (typeof o.staged !== 'string' || !o.staged) throw new Error(`entries[${i}].staged is required: the name of the staged file the entry loads`);
+    const staged = readInputJson(dir, stagedFileInputName(m.accession, o.staged), { optional: true });
+    if (!staged) throw new Error(`entry ${entryKey(o)} names staged file ${o.staged}, which was not staged (run stage-file.js)`);
+    const source = { type: 'server', paths: [staged.path] };
     const record = { schemaVersion: DATASET_SCHEMA_VERSION, props: { ...CLASS_PROP_DEFAULTS[o.datasetClass], ...o.props }, source };
     assertValidDataset(record, classDef, {}, `entries[${i}] (${entryKey(o)})`);
     entries.push({ datasetClass: o.datasetClass, name: o.name, version: o.version, props: record.props, source });
