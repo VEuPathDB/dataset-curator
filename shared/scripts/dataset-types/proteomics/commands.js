@@ -167,6 +167,13 @@ function readRecord(path, what, step) {
   return readJson(path);
 }
 
+/** An entry's samples from samples.json; throws when the entry has none. */
+export function entrySamples(samplesJson, entry) {
+  const samples = samplesJson?.entries?.[entryKey(entry)]?.samples;
+  if (!Array.isArray(samples) || !samples.length) throw new Error(`entry ${entryKey(entry)} has no samples in samples.json`);
+  return samples;
+}
+
 /** The entry's proposed quant mapping, guessed from inventory.json, for the data loader to edit and confirm. */
 export function proposeMapping({ workArea, samples }) {
   return guessMapping(readRecord(workFiles(workArea).inventoryJson, 'inventory.json', 'inventory'), samples);

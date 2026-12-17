@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, chmodS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { runFetch, runInventory, formatInventory, loggedGuess, descriptionMentions, proposeMapping, writeMapping, runQuantConvert } from '../shared/scripts/dataset-types/proteomics/commands.js';
+import { runFetch, runInventory, formatInventory, loggedGuess, descriptionMentions, proposeMapping, writeMapping, runQuantConvert, entrySamples } from '../shared/scripts/dataset-types/proteomics/commands.js';
 import { workbook } from './xlsx-helpers.js';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -255,4 +255,26 @@ test('runQuantConvert refuses a mapping whose recorded input digest differs from
   f.files[0].sha256 = 'e'.repeat(64);
   writeFileSync(fetchJson, JSON.stringify(f));
   await assert.rejects(() => runQuantConvert({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES }), /mapping .* was confirmed against q\.xlsx [0-9a-f]{64}, but fetch\.json has e{64}/);
+});
+
+test('entrySamples throws for an entry absent from samples.json', () => {
+  const json = { schemaVersion: 1, entries: { 'quantitativeMassSpecProfiles/S9_abundance': { organism: 'pk', samples: QUANT_SAMPLES } } };
+  assert.deepEqual(entrySamples(json, QUANT_ENTRY), QUANT_SAMPLES);
+  assert.throws(() => entrySamples(json, { ...QUANT_ENTRY, name: 'other' }), /quantitativeMassSpecProfiles\/other has no samples in samples\.json/);
+  assert.throws(() => entrySamples({ entries: { 'quantitativeMassSpecProfiles/S9_abundance': { samples: [] } } }, QUANT_ENTRY), /has no samples/);
+});
+
+test('mappingProblems refuses a mapping with no samples', async () => {
+  const s = await quantArea();
+  const { mapping } = proposeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  assert.throws(() => writeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: [], mapping: { ...confirmed(mapping), samples: [] } }), /samples must list at least one sample/);
+});
+
+test('runQuantConvert reports an output with no data rows as an error', async () => {
+  const s = await quantArea();
+  const { mapping } = proposeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  writeMapping({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES, mapping: { ...confirmed(mapping), rowFilter: { column: 2, equals: 'Mm' } } });
+  const record = await runQuantConvert({ workArea: s.workArea, entry: QUANT_ENTRY, samples: QUANT_SAMPLES });
+  assert.equal(record.rows, 0);
+  assert.ok(record.findings.some((f) => f.check === 'no-rows' && f.severity === 'error'));
 });

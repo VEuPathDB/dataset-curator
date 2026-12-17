@@ -69,6 +69,7 @@ export function mappingProblems(mapping, samples) {
   if (typeof m.measure !== 'string' || !m.measure) problems.push('measure is required');
   if (!LOGGED.includes(m.logged)) problems.push(`logged must be one of ${LOGGED.join(', ')}`);
   const mapped = Array.isArray(m.samples) ? m.samples : [];
+  if (!mapped.length) problems.push('samples must list at least one sample');
   for (const s of mapped) if (!isInt(s?.column)) problems.push(`sample ${s?.sampleId} needs a column number`);
   const ids = mapped.map((s) => s?.sampleId);
   const want = samples.map((s) => s.sampleId);
@@ -108,6 +109,7 @@ export function quantTab(rows, mapping) {
     }
   }
   const findings = [];
+  if (!out.length) findings.push(finding('no-rows', 'error', 'the converted tab has no data rows; check the sheet, header row, ID column and row filter', []));
   if (dups.length) findings.push(finding('duplicate-id', 'warning', 'IDs repeated after splitting and stripping; the first row of each was kept', dups));
   if (empty.length) findings.push(finding('no-values', 'warning', 'rows with no value in any mapped sample column were left out', empty));
   const header = ['ID', ...mapping.samples.map((s) => s.sampleId)].join('\t');

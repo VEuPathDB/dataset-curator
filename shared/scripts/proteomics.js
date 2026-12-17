@@ -18,7 +18,7 @@ import { openDeliveryDir, workAreaOf } from './lib/validation-workspace.js';
 import { pendingGenomesNaming } from './lib/organisms.js';
 import { readFileSync } from 'node:fs';
 import { datasetsOf, readerOnRef } from './dataset-types/_common.js';
-import { runFetch, runInventory, formatInventory, proposeMapping, writeMapping, runQuantConvert } from './dataset-types/proteomics/commands.js';
+import { runFetch, runInventory, formatInventory, proposeMapping, writeMapping, runQuantConvert, entrySamples } from './dataset-types/proteomics/commands.js';
 import { SAMPLES_FILENAME } from './dataset-types/proteomics/curated.js';
 
 const TYPE = 'proteomics';
@@ -26,9 +26,11 @@ const QUANT = 'quantitativeMassSpecProfiles';
 
 function curatedEntries(git, proposalId, manifest) {
   const read = readerOnRef(git, 'origin/master');
-  const samples = JSON.parse(read(`${proposalRelativePath(proposalId)}/curated/${SAMPLES_FILENAME}`) ?? '{}').entries ?? {};
-  return datasetsOf(proposalRelativePath(proposalId), manifest, { read })
-    .map((e) => ({ entry: { datasetClass: e.datasetClass, name: e.name }, samples: samples[`${e.datasetClass}/${e.name}`]?.samples ?? [] }));
+  const samplesJson = JSON.parse(read(`${proposalRelativePath(proposalId)}/curated/${SAMPLES_FILENAME}`) ?? '{}');
+  return datasetsOf(proposalRelativePath(proposalId), manifest, { read }).map((e) => {
+    const entry = { datasetClass: e.datasetClass, name: e.name };
+    return { entry, samples: entrySamples(samplesJson, entry) };
+  });
 }
 
 function proposalSampleCount(git, proposalId) {
