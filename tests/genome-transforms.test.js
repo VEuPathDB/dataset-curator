@@ -201,10 +201,19 @@ test('addTranslations with proteinIdSuffix matches a protein named as the input 
   assert.deepEqual(r.findings.map((f) => [f.check, f.sample]), [['unclaimedProtein', ['rna-A1']]]);
 });
 
-test('addTranslations args: proteinIdSuffix must be a non-empty string; nothing else is allowed', () => {
+test('addTranslations with proteinIdPrefix and proteinIdSuffix matches a protein named with both around the input transcript ID', () => {
+  const policy = settle(coding('gene-A', 'rna-A1'));
+  const r = addTranslations(policy.graph, { proteinIdPrefix: 'cds.', proteinIdSuffix: '-p1' },
+    { proteins: new Map(Object.entries({ 'cds.rna-A1-p1': 'MA' })), inputIdOf: policy.inputIdOf });
+  assert.equal(translationOf(r.graph, 'A1'), 'MA');
+  assert.deepEqual(r.findings, []);
+});
+
+test('addTranslations args: proteinIdPrefix and proteinIdSuffix must be non-empty strings; nothing else is allowed', () => {
   assert.deepEqual(addTranslationsProblems({}), []);
-  assert.deepEqual(addTranslationsProblems({ proteinIdSuffix: '.polypeptide' }), []);
+  assert.deepEqual(addTranslationsProblems({ proteinIdPrefix: 'cds.', proteinIdSuffix: '.polypeptide' }), []);
   assert.deepEqual(addTranslationsProblems({ proteinIdSuffix: '' }), ['args.proteinIdSuffix must be a non-empty string']);
+  assert.deepEqual(addTranslationsProblems({ proteinIdPrefix: 7 }), ['args.proteinIdPrefix must be a non-empty string']);
   assert.deepEqual(addTranslationsProblems({ suffix: '.p' }), ['unknown args: suffix']);
 });
 

@@ -548,8 +548,8 @@ conversion. Each module is listed in `sharedFiles` for the skills that reach it.
 `suggestedRecipe`; the curator copies that into `recipe.json`. The preview's
 findings are taken before the suggested `stripAttributes`, so they still list
 the attributes that recipe strips. `addTranslations` reads `protein_id` and
-the final transcripts (its optional `proteinIdSuffix` is appended to the input
-transcript ID in the fallback match), so it comes after every structural transform and before
+the final transcripts (its optional `proteinIdPrefix` and `proteinIdSuffix`
+are put around the input transcript ID in the fallback match), so it comes after every structural transform and before
 `stripAttributes`; any other order is refused. `build` writes
 `ids.default.tsv`, `build/` and `build/build.json`; `finalize` writes
 `final/<partition>/` and `genome-build.json`. `ids.tsv` lines always name an

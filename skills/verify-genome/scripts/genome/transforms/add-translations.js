@@ -6,11 +6,14 @@ import { isfPseudoTranscriptIds } from '../isf-map.js';
 const NEXT = "check protein.faa against the GFF's protein_id values and input transcript IDs; take it up with the provider";
 const hasPseudoKey = (f) => f.attrs.some(([k]) => k === 'pseudo' || k === 'Pseudo');
 
+const AFFIXES = ['proteinIdPrefix', 'proteinIdSuffix'];
+
 export function addTranslationsProblems(args) {
   const problems = [];
-  const { proteinIdSuffix } = args;
-  if (proteinIdSuffix !== undefined && (typeof proteinIdSuffix !== 'string' || !proteinIdSuffix)) problems.push('args.proteinIdSuffix must be a non-empty string');
-  const unknown = Object.keys(args).filter((k) => k !== 'proteinIdSuffix');
+  for (const key of AFFIXES) {
+    if (args[key] !== undefined && (typeof args[key] !== 'string' || !args[key])) problems.push(`args.${key} must be a non-empty string`);
+  }
+  const unknown = Object.keys(args).filter((k) => !AFFIXES.includes(k));
   if (unknown.length) problems.push(`unknown args: ${unknown.join(', ')}`);
   return problems;
 }
@@ -18,9 +21,9 @@ export function addTranslationsProblems(args) {
 /**
  * Matches by CDS protein_id for every transcript first, then by input transcript ID one-to-one,
  * so a protein_id match always wins. Transcripts a transform created have no input ID.
- * `proteinIdSuffix` matches a protein named as the input transcript ID plus that suffix.
+ * `proteinIdPrefix` and `proteinIdSuffix` match a protein named as the input transcript ID with them around it.
  */
-export function addTranslations(input, { proteinIdSuffix = '' } = {}, { proteins, inputIdOf = new Map(), created = new Map() } = {}) {
+export function addTranslations(input, { proteinIdPrefix = '', proteinIdSuffix = '' } = {}, { proteins, inputIdOf = new Map(), created = new Map() } = {}) {
   if (!proteins) throw new Error('no protein file was fetched; remove addTranslations from recipe.json');
   const graph = cloneGraph(input);
   const { childrenOf } = indexGraph(graph);
@@ -32,7 +35,7 @@ export function addTranslations(input, { proteinIdSuffix = '' } = {}, { proteins
     const cds = childrenOf(t.id).filter((f) => f.type === 'CDS');
     if (!cds.length || pseudoTranscripts.has(t.id) || cds.some(hasPseudoKey)) return [];
     const proteinIds = [...new Set(cds.flatMap((f) => getValues(f, 'protein_id')))];
-    return [{ t, proteinIds, inputId: created.has(t.id) ? null : (inputIdOf.get(t.id) ?? t.id) + proteinIdSuffix, key: null }];
+    return [{ t, proteinIds, inputId: created.has(t.id) ? null : proteinIdPrefix + (inputIdOf.get(t.id) ?? t.id) + proteinIdSuffix, key: null }];
   });
 
   const claims = new Map();
