@@ -1,8 +1,9 @@
 import {
-  loadManifest, readCuratedJson, presenterPath, parseJson, validatePresenter, blankPropErrors, datasetsOf,
+  loadManifest, readCuratedJson, readInputJson, presenterPath, parseJson, validatePresenter, blankPropErrors, datasetsOf,
   escapeXml, injectorProps, requireBuild, presenterBodyXml, PRESENTER_SCHEMA_VERSION, PRESENTER_OVERRIDE_KEYS
 } from '../_common.js';
 import { SAMPLES_FILENAME, entryKey, manifestOrganism } from './curated.js';
+import { repositoryInputName } from '../../lib/proteomics-repositories.js';
 
 export const requiredFields = ['shortDisplayName', 'shortAttribution'];
 const QUANT = 'quantitativeMassSpecProfiles';
@@ -50,7 +51,16 @@ export const presenterNames = (dir) => {
   return datasetsOf(dir, m).map((e) => datasetNameFor(e.datasetClass, organismOf(dir, m, e).abbrev, e.name));
 };
 
-const emptyEntry = (e) => ({ displayName: e.name.replace(/_/g, ' '), shortDisplayName: '', shortAttribution: '', summary: '', description: '', injectorProps: {} });
+const emptyEntry = (e, seed) => ({
+  displayName: e.name.replace(/_/g, ' '), shortDisplayName: '', shortAttribution: '',
+  summary: seed?.title ?? '', description: seed?.description ?? '', injectorProps: {}
+});
+
+/** Repository metadata seeds only text and references; its species and instruments stay suggestions for the curator. */
+function repositorySeed(dir, accession) {
+  const r = readInputJson(dir, repositoryInputName(accession), { optional: true });
+  return r && !r.unavailable ? r : null;
+}
 
 function refuseUnknown(where, o, allowed) {
   const unknown = Object.keys(o ?? {}).filter((k) => !allowed.includes(k));
@@ -69,14 +79,17 @@ export function derivePresenter(dir, overrides = {}) {
   const unknown = Object.keys(entries).filter((k) => !keys.includes(k));
   if (unknown.length) throw new Error(`presenter override names ${unknown.join(', ')}, which datasets.json does not hold`);
   for (const [key, o] of Object.entries(entries)) refuseUnknown(`presenter.entries.${key}`, o, ENTRY_FIELDS);
+  const seed = repositorySeed(dir, m.accession);
   return {
     schemaVersion: PRESENTER_SCHEMA_VERSION,
     shared: {
       methodology: '', protocol: '', caveat: '', acknowledgement: '', releasePolicy: '',
-      pubmedIds: [], links: [], history: {}, ...shared
+      pubmedIds: seed?.pubmedIds ?? [],
+      links: seed?.url ? [{ text: `${seed.repository} ${m.accession}`, url: seed.url }] : [],
+      history: {}, ...shared
     },
     entries: Object.fromEntries(datasets.map((e) => {
-      const base = emptyEntry(e);
+      const base = emptyEntry(e, seed);
       const o = entries[entryKey(e)] ?? {};
       return [entryKey(e), { ...base, ...o, injectorProps: { ...base.injectorProps, ...o.injectorProps } }];
     }))

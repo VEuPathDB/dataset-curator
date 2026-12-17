@@ -1,0 +1,11 @@
+{
+  "accession": "PXD000001",
+  "title": "TMT spikes -  Using R and Bioconductor for proteomics data analysis",
+  "projectDescription": "Expected reporter ion ratios for spiked proteins.",
+  "doi": "10.6019/PXD000001",
+  "submitters": [{ "firstName": "Laurent", "lastName": "Gatto", "name": "Laurent Gatto" }],
+  "labPIs": [{ "name": "Laurent Gatto" }],
+  "instruments": [{ "@type": "CvParam", "cvLabel": "MS", "accession": "MS:1001742", "name": "LTQ Orbitrap Velos" }],
+  "organisms": [{ "@type": "CvParam", "cvLabel": "NEWT", "accession": "NEWT:554", "name": "Erwinia carotovora" }],
+  "references": [{ "referenceLine": "Gatto L, Christoforou A; Biochim Biophys Acta, 2013", "pubmedID": 23692960, "doi": "10.1016/j.bbapap.2013.04.032" }]
+}
