@@ -12,6 +12,7 @@ import { CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js'
 import { formatReportComment } from '../shared/scripts/lib/validation.js';
 import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
 import { fixtures, initRepo, stubTicket, stubGh, validationRoot, addProteomicsClasses } from './helpers.js';
+import { proteomicsWorkArea, STAGING, INPUTS } from './proteomics-work-area.js';
 import { genomeWorkArea, amendedProposal, editJson, ACCESSION, FETCH_URLS } from './genome-work-area.js';
 
 const TICKET = { system: 'github', id: '43', url: 'https://r/issues/43' };
@@ -445,7 +446,7 @@ test('the summary names no removed files when none were removed', () => {
   ].join('\n'));
 });
 
-test('a two-organism proteomics proposal places each entry under its own organism, read from origin/master without a working-tree copy', async () => {
+test('a two-organism proteomics proposal delivers each entry\'s final/ under its own organism, read from origin/master without a working-tree copy', async () => {
   const { repo } = initRepo('delivery-proteomics-');
   addProteomicsClasses(repo);
   const amoeba = 'Datasets/lib/xml/datasets/AmoebaDB';
@@ -462,7 +463,7 @@ test('a two-organism proteomics proposal places each entry under its own organis
   cpSync(join(fixtures, 'proposals/MSV000101814'), dir, { recursive: true });
   const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'));
   m.ticket = TICKET;
-  m.staging = [];
+  m.staging = STAGING;
   m.organisms.push({ proposedOrganismAbbrev: 'acasC32023', source: 'loaded', project: 'AmoebaDB' });
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(m, null, 2) + '\n');
   const samples = JSON.parse(readFileSync(join(dir, 'curated/samples.json'), 'utf-8'));
@@ -481,14 +482,19 @@ test('a two-organism proteomics proposal places each entry under its own organis
   const cwd = process.cwd();
   process.chdir(repo);
   try {
-    // Proteomics renders no final/ files yet, so the delivery stops listing each entry where it belongs.
-    const missing = await prepareDelivery({ git, ticket: stubTicket({ status: 'verifying' }), workspace: root, against: 'origin/rebuild02', proposalId: 'MSV000101814', remoteOf: localRemote() })
-      .then(() => [], (err) => err.message.split('\n  - ').slice(1).map((l) => l.split(': ')[1]));
-    assert.deepEqual(missing, [
-      'AmoebaDB/acasNeff2021/quantitativeMassSpec/Stefely_Encystation_TMT/2026-12-16/final/ is missing',
-      'AmoebaDB/acasNeff2021/massSpec/Stefely_Encystation_TMT_peptides/2026-12-16/final/ is missing',
-      'AmoebaDB/acasC32023/quantitativeMassSpec/Stefely_Encystation_LFQ/2026-12-16/final/ is missing'
-    ]);
+    const workArea = await proteomicsWorkArea(join(root, 'proteomics-validation/proposals/MSV000101814/preprocess'));
+    const convert = createHash('sha256').update(readFileSync(join(workArea, 'convert.json'))).digest('hex');
+    const report = { schemaVersion: 1, accession: 'MSV000101814', datasetType: 'proteomics', proposalTree: git.objectId('origin/master', 'Proposals/MSV000101814'), against: 'origin/rebuild02', workspace: root, tools: {}, findings: [], verdict: 'pass', preprocess: { convert } };
+    const ticket = stubTicket({ status: 'verifying', existingComments: [formatReportComment(report)] });
+    const { dir } = await prepareDelivery({ git, ticket, workspace: root, against: 'origin/rebuild02', proposalId: 'MSV000101814', remoteOf: localRemote() });
+    const ls = (rel) => readdirSync(join(dir, rel)).sort();
+    assert.deepEqual(ls('AmoebaDB/acasNeff2021/quantitativeMassSpec/Stefely_Encystation_TMT/2026-12-16/final'), ['Stefely_Encystation_TMT.tab', 'analysisConfig.xml']);
+    assert.deepEqual(ls('AmoebaDB/acasNeff2021/massSpec/Stefely_Encystation_TMT_peptides/2026-12-16/final'), ['TMT_peptides.tab']);
+    assert.deepEqual(ls('AmoebaDB/acasC32023/quantitativeMassSpec/Stefely_Encystation_LFQ/2026-12-16/final'), ['Stefely_Encystation_LFQ.tab', 'analysisConfig.xml']);
+    assert.equal(existsSync(join(dir, 'AmoebaDB/acasC32023/quantitativeMassSpec/Stefely_Encystation_TMT')), false);
+    assert.deepEqual(ls('AmoebaDB/acasC32023/quantitativeMassSpec/Stefely_Encystation_LFQ/2026-12-16/workspace'), ['convert.json', 'lfq.tab.tsv', 'mapping.json']);
+    const provider = 'AmoebaDB/acasNeff2021/quantitativeMassSpec/Stefely_Encystation_TMT/2026-12-16/fromProvider';
+    assert.equal(readFileSync(join(dir, provider, 'tmt.tab'), 'utf-8'), INPUTS['tmt.tab']);
   } finally {
     process.chdir(cwd);
   }

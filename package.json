@@ -651,6 +651,14 @@
       "load-proposals",
       "propose-proteomics"
     ],
+    "scripts/dataset-types/proteomics/delivery.js": [
+      "load-proposals",
+      "propose-proteomics"
+    ],
+    "scripts/dataset-types/proteomics/record.js": [
+      "load-proposals",
+      "propose-proteomics"
+    ],
     "scripts/dataset-types/chipseq.js": [
       "propose-chipseq",
       "load-proposals",

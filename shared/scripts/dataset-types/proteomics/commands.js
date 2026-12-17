@@ -7,11 +7,14 @@ import { guessMapping, mappingProblems, quantAnalysisConfig, quantTab } from './
 import { pullStaging } from '../../lib/staging-pull.js';
 import { PEPTIDE_CLASS, peptideMappingProblems, peptideProps, proteinCount, transformClasses } from './peptides.js';
 import { defaultExec, failureOutput } from '../../lib/tools/exec.js';
+import { entryKey } from './curated.js';
+import { CONVERT_SCHEMA_VERSION, entryDir, mappingPath } from './record.js';
+
+export { CONVERT_SCHEMA_VERSION, mappingPath };
 
 export const FETCH_SCHEMA_VERSION = 1;
 export const INVENTORY_SCHEMA_VERSION = 1;
 export const MAPPING_SCHEMA_VERSION = 1;
-export const CONVERT_SCHEMA_VERSION = 1;
 const HEADER_SCAN = 20;
 const DESCRIPTION_TEXT_LIMIT = 2000;
 
@@ -159,9 +162,6 @@ export async function runInventory({ workArea, sampleCount }) {
   return record;
 }
 
-const entryKey = (entry) => `${entry.datasetClass}/${entry.name}`;
-const entryDir = (entry) => `${entry.datasetClass}__${entry.name}`;
-export const mappingPath = (workArea, entry) => join(workArea, 'mapping', `${entryDir(entry)}.json`);
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));
 
 function readRecord(path, what, step) {
