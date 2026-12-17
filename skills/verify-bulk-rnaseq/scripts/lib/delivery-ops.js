@@ -124,7 +124,7 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
     if (problems.length) throw new Error(`${proposalId}: ${problems.join('; ')}`);
 
     return await withSettledProposal(exported, manifest, settled, async (d, m) => {
-      const locations = entryDeliveries(m, entries, { classOf, constants: constantsOf(d), datasetType });
+      const locations = entryDeliveries(m, entries, { classOf, constants: constantsOf(d), datasetType, dir: d });
       const finals = locations.map((l) => l.relative);
       const parts = datasetType.corpus ? corpusParts(datasetType, d, m, locations) : [];
       if (parts.length) {

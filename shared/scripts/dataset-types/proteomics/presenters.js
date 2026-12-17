@@ -1,8 +1,8 @@
 import {
   loadManifest, readCuratedJson, readInputJson, presenterPath, parseJson, validatePresenter, blankPropErrors, datasetsOf,
-  escapeXml, injectorProps, requireBuild, presenterBodyXml, PRESENTER_SCHEMA_VERSION, PRESENTER_OVERRIDE_KEYS
+  escapeXml, injectorProps, requireBuild, presenterBodyXml, PRESENTER_SCHEMA_VERSION, PRESENTER_OVERRIDE_KEYS, repositoryInputName
 } from '../_common.js';
-import { SAMPLES_FILENAME, entryKey, manifestOrganism, repositoryInputName } from './curated.js';
+import { SAMPLES_FILENAME, entryKey, manifestOrganism } from './curated.js';
 
 export const requiredFields = ['shortDisplayName', 'shortAttribution'];
 const QUANT = 'quantitativeMassSpecProfiles';

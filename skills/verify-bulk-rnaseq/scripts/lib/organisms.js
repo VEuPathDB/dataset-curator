@@ -72,6 +72,12 @@ export function pendingGenomeProposals(git, refs) {
 export const pendingGenomesNaming = (git, abbrev) => pendingGenomeProposals(git, ['origin/master'])
   .filter((g) => g.organism?.proposedOrganismAbbrev === abbrev).map((g) => g.accession);
 
+/** A pending genome proposal's isReferenceStrain from its curated organism record, or undefined before it has one. */
+export function pendingReferenceStrainFlag(git, ref, accession) {
+  try { return JSON.parse(git.showFile(ref, `${proposalRelativePath(accession)}/curated/organism.json`)).isReferenceStrain; }
+  catch { return undefined; }
+}
+
 /** The new organism of genome proposal accession as ref, or the history behind it, last had it; null if never. */
 export function genomeOrganismOf(git, ref, accession) {
   const path = `${proposalRelativePath(accession)}/${MANIFEST_FILENAME}`;

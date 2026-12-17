@@ -1,7 +1,6 @@
 import { loadManifest, readCuratedJson, readInputJson, stagedFileInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
 
 export const SAMPLES_FILENAME = 'samples.json';
-export const repositoryInputName = (accession) => `${accession}_repository.json`;
 export const SAMPLES_SCHEMA_VERSION = 1;
 const OVERRIDE_KEYS = ['datasetClass', 'name', 'version', 'organism', 'props', 'staged', 'samples'];
 

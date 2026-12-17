@@ -7,7 +7,7 @@
  *   https://massive.ucsd.edu/ProteoSAFe/proxi/v0.1/datasets/{MSV}
  */
 
-export { repositoryInputName } from '../dataset-types/proteomics/curated.js';
+export { repositoryInputName } from '../dataset-types/_common.js';
 
 const TIMEOUT_MS = 30_000;
 const ACCESSION = /^(PXD|MSV)\d+$/;

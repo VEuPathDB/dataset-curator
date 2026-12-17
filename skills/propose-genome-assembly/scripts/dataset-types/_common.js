@@ -8,6 +8,7 @@ export const PRESENTER_FILENAME = 'presenter.json';
 export const PRESENTER_SCHEMA_VERSION = 1;
 export const DATASET_FILENAME = 'dataset.json';
 export const DATASET_SCHEMA_VERSION = 1;
+export const repositoryInputName = (accession) => `${accession}_repository.json`;
 export const TEXT_FIELDS = [
   'displayName', 'shortDisplayName', 'shortAttribution', 'summary', 'description',
   'methodology', 'protocol', 'caveat', 'acknowledgement', 'releasePolicy'
@@ -518,9 +519,10 @@ export function entryForOrganism(manifest, entry, classDef, organism, { constant
 /** The organisms an entry loads into: the type's entryOrganisms(dir, entry), else every organism of the proposal. */
 export const organismsOfEntry = (datasetType, dir, manifest, entry) => datasetType.entryOrganisms?.(dir, entry) ?? organismsOf(manifest);
 
-/** Every entry for every organism: [{ entry, label, organism, datasetName, target, relative, file }], organism by organism. */
-export function entryDeliveries(manifest, entries, { classOf, constants = {}, datasetType = {} }) {
-  return organismsOf(manifest).flatMap((organism) => entries.map((entry) => {
+/** Each entry under each of its organisms (organismsOfEntry): [{ entry, label, organism, datasetName, target, relative, file }], organism by organism. */
+export function entryDeliveries(manifest, entries, { classOf, constants = {}, datasetType = {}, dir }) {
+  const owners = entries.map((entry) => organismsOfEntry(datasetType, dir, manifest, entry));
+  return organismsOf(manifest).flatMap((organism) => entries.filter((_, i) => owners[i].includes(organism)).map((entry) => {
     const { resolved, ...placed } = entryForOrganism(manifest, entry, classOf(entry.datasetClass), organism, { constants, datasetType });
     return { entry, label: entryLabel(entry), organism, ...placed };
   }));
@@ -582,7 +584,9 @@ export function entryTypeErrors(entries, { manifest, datasetType, classOf, const
       errors.push(...propErrors.map((p) => `${at}: ${p}`));
       continue;
     }
-    for (const organism of organismsOf(manifest)) {
+    let organisms;
+    try { organisms = proposalDir === undefined ? organismsOf(manifest) : organismsOfEntry(datasetType, proposalDir, manifest, e); } catch (err) { errors.push(`${at}: ${err.message}`); continue; }
+    for (const organism of organisms) {
       let placed;
       try { placed = entryForOrganism(manifest, e, classDef, organism, { constants, datasetType }); } catch (err) { errors.push(err.message); continue; }
       const { datasetName, relative } = placed;

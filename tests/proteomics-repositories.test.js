@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import {
   fetchRepositoryMetadata, fetchRepositoryRecord, repositoryUrl, assertRepositoryAccession
 } from '../shared/scripts/lib/proteomics-repositories.js';
-import { repositoryInputName } from '../shared/scripts/dataset-types/proteomics/curated.js';
+import { repositoryInputName } from '../shared/scripts/lib/proteomics-repositories.js';
 import * as proteomics from '../shared/scripts/dataset-types/proteomics.js';
 
 const fixtures = new URL('./fixtures/proteomics-repositories/', import.meta.url).pathname;

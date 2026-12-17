@@ -17,16 +17,10 @@ import { DATASET_TYPE_NAMES } from '../dataset-types/meta.js';
 import { memoClassOf, sameDatasetName } from './dataset-classes.js';
 import { datasetFileRelativePath, entryDatasetExists, namePatternClash, usesNamePattern } from './dataset-file.js';
 import { likeToRegExp } from './presenter-file.js';
-import { readOrganismIndex, pendingGenomeProposals, crossCheckOrganisms } from './organisms.js';
+import { readOrganismIndex, pendingGenomeProposals, crossCheckOrganisms, pendingReferenceStrainFlag } from './organisms.js';
 import { readProjectOrganisms, organismDatasetProps, projectFileRelativePath } from './project-organisms.js';
 
 export { PROPOSALS_DIR, proposalRelativePath, proposalBranch };
-
-/** A pending genome proposal's isReferenceStrain from its curated organism record, or undefined before it has one. */
-export function pendingReferenceStrainFlag(git, ref, accession) {
-  try { return JSON.parse(git.showFile(ref, `${proposalRelativePath(accession)}/curated/organism.json`)).isReferenceStrain; }
-  catch { return undefined; }
-}
 
 /**
  * Every stop message names how to get back on the proposal branch, except on

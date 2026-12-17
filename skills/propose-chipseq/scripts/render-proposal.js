@@ -50,7 +50,7 @@ async function main() {
     // A split proposal's entries copy the first's source, so one source serves every delivery.
     const { source } = entries[0];
     if (entries.some((e) => !isDeepStrictEqual(e.source, source))) throw new Error(`${manifest.accession}'s dataset entries read from different sources, but its artifacts take one`);
-    const deliveries = entryDeliveries(manifest, entries, { classOf, constants: constantsOf(proposalDir), datasetType }).map(({ organism, target, relative, entry }) => {
+    const deliveries = entryDeliveries(manifest, entries, { classOf, constants: constantsOf(proposalDir), datasetType, dir: proposalDir }).map(({ organism, target, relative, entry }) => {
       const { files } = datasetType.renderArtifacts(proposalDir, organism, entry);
       return { target, files, localDir: writeArtifacts(resolve(values.artifacts), relative, files) };
     });
