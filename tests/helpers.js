@@ -146,9 +146,10 @@ export function stubTicket({ status = 'proposed', statuses = {}, failCreates = 0
     async getBuild(ref) {
       calls.push(['getBuild', ref.id]);
       const b = ref.id in builds ? builds[ref.id] : build;
-      if (b === null) throw new Error(`Issue #${ref.id} has no "Build {build}" milestone; set one to choose the build`);
+      if (b === null) throw Object.assign(new Error(`Issue #${ref.id} has no "Build {build}" milestone; set one to choose the build`), { code: 'NO_BUILD' });
       return b;
     },
+    async setBuild(ref, b) { calls.push(['setBuild', ref.id, b]); builds[ref.id] = b; },
     async getRelease(ref) {
       calls.push(['getRelease', ref.id]);
       const r = ref.id in releases ? releases[ref.id] : release;

@@ -129,3 +129,11 @@ test('writeStagedRecords keeps one record per staged file and the legacy record 
   assert.deepEqual(read('p1_staged.json'), read('p1_staged_peptides.tab.json'));
   assert.deepEqual(Object.keys(read('p1_staged.json')), ['schemaVersion', 'host', 'path', 'file', 'sha256', 'bytes']);
 });
+
+test('writeStagedRecords returns the per-file record path', () => {
+  const { root, file } = setup();
+  const { exec } = localExec();
+  const tmp = mkdtempSync(join(tmpdir(), 'staged-'));
+  const path = writeStagedRecords(tmp, 'p1', stageFile({ host: null, root, proposalId: 'p1', localPath: file, exec }));
+  assert.equal(path, join(tmp, 'p1_staged_products.tsv.json'));
+});

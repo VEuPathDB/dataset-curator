@@ -52,7 +52,7 @@ export function stageFile({ host, root, proposalId, localPath, exec = defaultExe
 export function writeStagedRecords(dir, proposalId, staged) {
   const record = JSON.stringify({ schemaVersion: 1, host: staged.host, path: staged.path, file: staged.file, sha256: staged.sha256, bytes: staged.bytes }, null, 2) + '\n';
   mkdirSync(dir, { recursive: true });
-  const legacy = join(dir, `${proposalId}_staged.json`);
-  for (const path of [join(dir, `${proposalId}_staged_${staged.file}.json`), legacy]) writeFileSync(path, record);
-  return legacy;
+  const perFile = join(dir, `${proposalId}_staged_${staged.file}.json`);
+  for (const path of [perFile, join(dir, `${proposalId}_staged.json`)]) writeFileSync(path, record);
+  return perFile;
 }

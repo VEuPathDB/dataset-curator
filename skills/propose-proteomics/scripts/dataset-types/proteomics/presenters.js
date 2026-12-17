@@ -86,8 +86,8 @@ export function derivePresenter(dir, overrides = {}) {
   if (unknown.length) throw new Error(`presenter override names ${unknown.join(', ')}, which datasets.json does not hold`);
   for (const [key, o] of Object.entries(entries)) {
     refuseUnknown(`presenter.entries.${key}`, o, ENTRY_FIELDS);
-    const bad = undeclaredInjectorProps(datasets.find((e) => entryKey(e) === key), o?.injectorProps);
-    if (bad.length) throw new Error(bad[0]);
+    const undeclared = undeclaredInjectorProps(datasets.find((e) => entryKey(e) === key), o?.injectorProps);
+    if (undeclared.length) throw new Error(undeclared[0]);
   }
   const seed = repositorySeed(dir, m.accession);
   return {

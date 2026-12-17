@@ -3157,3 +3157,45 @@ test('publish with an attached ticket creates none and leaves its title and labe
   const onRemote = JSON.parse(git.showFile('origin/proposal/GCA_000001.1', 'Proposals/GCA_000001.1/manifest.json'));
   assert.deepEqual(onRemote.ticket, ATTACHED);
 });
+
+test('writeProposal refuses a --ticket that would orphan the ticket the proposal already records', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo);
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  const { dir } = await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput: { ...manifestInput, ticket: TICKET }, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [] });
+  const before = readFileSync(join(dir, 'manifest.json'), 'utf-8');
+  await assert.rejects(writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl: ATTACH_URL, ticket: stubTicket() }),
+    { message: `proposal GCA_000001.1 already has ticket ${TICKET.url}; --ticket ${ATTACH_URL} would orphan it` });
+  assert.equal(readFileSync(join(dir, 'manifest.json'), 'utf-8'), before);
+});
+
+test('writeProposal accepts a --ticket naming the ticket the proposal already records', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo);
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl: ATTACH_URL, ticket: stubTicket() });
+  const { dir } = await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl: ATTACH_URL, ticket: stubTicket() });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8')).ticket, ATTACHED);
+});
+
+test('publish puts an attached ticket with no milestone under Build NN from --build', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo, { exec: stubGh().exec });
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl: ATTACH_URL, ticket: stubTicket() });
+  const ticket = stubTicket({ builds: { 9: null } });
+  await publishProposal({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', build: '73' });
+  assert.deepEqual(ticket.calls.filter((c) => c[0] === 'setBuild'), [['setBuild', '9', '73']]);
+  assert.equal(await ticket.getBuild(ATTACHED), '73');
+});
+
+test('publish still refuses --build for an attached ticket in another build', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo, { exec: stubGh().exec });
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl: ATTACH_URL, ticket: stubTicket() });
+  const ticket = stubTicket({ builds: { 9: '72' } });
+  await assert.rejects(publishProposal({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', build: '73' }),
+    new RegExp(`ticket ${ATTACH_URL} is in build 72, not 73`));
+  assert.equal(ticket.calls.filter((c) => c[0] === 'setBuild').length, 0);
+});

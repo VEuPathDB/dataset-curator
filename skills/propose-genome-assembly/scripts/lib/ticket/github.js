@@ -143,9 +143,13 @@ export function createGithubClient(cfg, { exec = defaultExec, env = process.env 
       const build = milestone?.title?.match(buildPattern)?.[1];
       if (!build) {
         const has = milestone?.title ? ` (it has "${milestone.title}")` : '';
-        throw new Error(`Issue #${ref.id} has no "${cfg.milestone}" milestone${has}; set one to choose the build`);
+        const error = new Error(`Issue #${ref.id} has no "${cfg.milestone}" milestone${has}; set one to choose the build`);
+        throw milestone?.title ? error : Object.assign(error, { code: 'NO_BUILD' });
       }
       return build;
+    },
+    async setBuild(ref, build) {
+      gh('issue', 'edit', ref.id, '--milestone', milestoneFor(build));
     },
     async getRelease(ref) {
       const { milestone } = JSON.parse(gh('issue', 'view', ref.id, '--json', 'milestone'));

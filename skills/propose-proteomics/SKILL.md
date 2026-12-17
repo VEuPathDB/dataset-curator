@@ -95,7 +95,9 @@ each part they keep. Passed to write-proposal, it seeds each entry's
 - PRIDE descriptions may hold raw HTML such as `<br>`: write a cleaned
   `description` in the presenter override.
 - The repository link cannot be removed by an override. To reject the record
-  entirely, do not pass its `--input`.
+  entirely, do not pass its `--input`. A re-write rebuilds
+  `Proposals/<ACCESSION>/inputs/` from the `--input` files given, so re-running
+  write-proposal without it drops a record an earlier write kept.
 - Species and instruments are never applied; they inform the organism
   question only.
 
@@ -158,6 +160,10 @@ Write `.curation/tmp/<ACCESSION>_overrides.json`:
 }
 ```
 
+`$$genomeVersion$$` is written literally: it is the organism's
+`genomeVersion` constant, filled in from the organism's dataset XML at load, so
+the curator does not supply it.
+
 Entries are keyed `<datasetClass>/<name>` in `presenter.entries`. Text fields
 and `injectorProps` are per entry; `presenter.shared` holds the rest (it may
 not hold `organisms`). Only the class's declared injector props are allowed;
@@ -194,7 +200,9 @@ For a new ticket, ask the curator for the target build (`NN`):
 node scripts/publish-proposal.js <ACCESSION> --build <NN>
 ```
 
-With an attached ticket (`--ticket`), omit `--build`. Commits, pushes, opens a
+With an attached ticket (`--ticket`), omit `--build`, unless the attached
+ticket has no build milestone yet: then pass `--build <NN>` and publish puts the
+ticket under `Build <NN>`. Commits, pushes, opens a
 PR against `master` and creates or updates the ticket. If it fails, re-run the
 same command: publish resumes.
 

@@ -11,7 +11,7 @@ export function assertStatus(status) {
 
 /**
  * Returns { create, checkDatasetType, checkProject, statusOption, mention,
- * refFromUrl, comment, commentOnce, hasComment, listComments, getStatus, setStatus, getBuild, getRelease, isOpen, assign } for the configured system.
+ * refFromUrl, comment, commentOnce, hasComment, listComments, getStatus, setStatus, getBuild, setBuild, getRelease, isOpen, assign } for the configured system.
  * checkDatasetType(datasetType[, labelVariant]) throws, offline, for a type
  * (or, when given, a variant of it) create could not label;
  * statusOption is the name people see for a status; checkProject confirms,
@@ -42,6 +42,7 @@ export function createTicketClient(config, { exec, env = process.env } = {}) {
       listComments: async (ref) => { check(ref); return client.listComments(ref); },
       getStatus: async (ref) => { check(ref); return client.getStatus(ref); },
       getBuild: async (ref) => { check(ref); return client.getBuild(ref); },
+      setBuild: async (ref, build) => { check(ref); return client.setBuild(ref, build); },
       getRelease: async (ref) => { check(ref); return client.getRelease(ref); },
       isOpen: async (ref) => { check(ref); return client.isOpen(ref); },
       assign: async (ref) => { check(ref); return client.assign(ref); },

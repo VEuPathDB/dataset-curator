@@ -462,6 +462,9 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
   // A proposal keeps its ticket across re-writes, whether it was published from this
   // branch (not yet merged) or is already on master, so the branch describes itself.
   const recordedTicket = readWorkingTreeTicket(join(dir, MANIFEST_FILENAME), warn) ?? readTicketOnRef(git, 'origin/master', proposalId).ticket;
+  if (attachedTicket && recordedTicket && recordedTicket.url !== attachedTicket.url) {
+    throw new Error(`proposal ${proposalId} already has ticket ${recordedTicket.url}; --ticket ${attachedTicket.url} would orphan it`);
+  }
   const workingManifest = readWorkingTreeManifest(join(dir, MANIFEST_FILENAME));
   const externalIds = {
     ...(manifestOn(git, 'origin/master', proposalId)?.externalIds ?? {}),
@@ -754,7 +757,13 @@ export async function publishProposal({ git, ticket, repoPath, proposalId, build
     }
   }
   if (known && build !== undefined) {
-    const current = await ticket.getBuild(known);
+    let current;
+    try { current = await ticket.getBuild(known); }
+    catch (e) {
+      if (e.code !== 'NO_BUILD') throw e;
+      await ticket.setBuild(known, build);
+      current = build;
+    }
     if (current !== build) throw new Error(`The ticket ${known.url} is in build ${current}, not ${build}; move its milestone instead of passing --build`);
   }
   let ref = known;
