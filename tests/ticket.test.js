@@ -530,3 +530,13 @@ test('listComments refuses a reference from a different ticket system', async ()
   const client = createTicketClient(githubCfg, { exec: () => '' });
   await assert.rejects(client.listComments({ system: 'jira', id: '1' }), /configured for github/);
 });
+
+test('parseTicketUrl reads a GitHub issue URL into a ticket reference', async () => {
+  const { parseTicketUrl } = await import('../shared/scripts/lib/ticket/index.js');
+  assert.deepEqual(parseTicketUrl('https://github.com/VEuPathDB/VEuPathDatasets/issues/123'),
+    { system: 'github', id: '123', url: 'https://github.com/VEuPathDB/VEuPathDatasets/issues/123' });
+  assert.deepEqual(parseTicketUrl('https://github.com/VEuPathDB/VEuPathDatasets/issues/123/').url, 'https://github.com/VEuPathDB/VEuPathDatasets/issues/123');
+  for (const bad of ['https://github.com/VEuPathDB/VEuPathDatasets/pull/123', 'https://example.org/a/b/issues/1', '123', undefined]) {
+    assert.throws(() => parseTicketUrl(bad), new RegExp(`--ticket ${bad} is not a GitHub issue URL`));
+  }
+});

@@ -3098,3 +3098,60 @@ test('pendingReferenceStrainFlag reads isReferenceStrain from a pending genome\'
   assert.equal(pendingReferenceStrainFlag(git, 'origin/master', 'GCA_000008.1'), 'false');
   assert.equal(pendingReferenceStrainFlag(git, 'origin/master', 'GCA_000009.1'), undefined);
 });
+
+// --- attaching an existing ticket ------------------------------------------
+
+const ATTACH_URL = 'https://github.com/VEuPathDB/VEuPathDatasets/issues/9';
+const ATTACHED = { system: 'github', id: '9', url: ATTACH_URL };
+
+test('writeProposal records an attached open, updatable ticket in the manifest', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo);
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  const ticket = stubTicket({ status: 'draft' });
+  const { dir } = await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl: ATTACH_URL, ticket });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8')).ticket, ATTACHED);
+});
+
+test('writeProposal attaches an open ticket with no project status yet', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo);
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  const ticket = stubTicket({ statuses: { 9: Object.assign(new Error('no status'), { code: 'NO_STATUS' }) } });
+  const { dir } = await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl: ATTACH_URL, ticket });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8')).ticket, ATTACHED);
+});
+
+test('writeProposal refuses a closed, non-updatable or non-GitHub ticket and changes no proposal file', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo);
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  const { dir } = await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [] });
+  const before = readFileSync(join(dir, 'manifest.json'), 'utf-8');
+  const attempt = (ticketUrl, ticket) => writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl, ticket });
+
+  await assert.rejects(attempt(ATTACH_URL, stubTicket({ status: 'loading' })),
+    { message: `ticket ${ATTACH_URL} has status "loading"; only draft, proposed, verifying, ready or revision can be attached` });
+  await assert.rejects(attempt(ATTACH_URL, stubTicket({ status: 'proposed', closed: ['9'] })),
+    { message: `ticket ${ATTACH_URL} has status "closed"; only draft, proposed, verifying, ready or revision can be attached` });
+  await assert.rejects(attempt('https://github.com/VEuPathDB/VEuPathDatasets/pull/9', stubTicket()),
+    { message: '--ticket https://github.com/VEuPathDB/VEuPathDatasets/pull/9 is not a GitHub issue URL' });
+  assert.equal(readFileSync(join(dir, 'manifest.json'), 'utf-8'), before);
+});
+
+test('publish with an attached ticket creates none and leaves its title and labels alone', async () => {
+  const { repo, root } = setupRepo();
+  const gh = stubGh();
+  const git = createGit(repo, { exec: gh.exec });
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], ticketUrl: ATTACH_URL, ticket: stubTicket() });
+  const ticket = stubTicket();
+  const result = await publishProposal({ git, ticket, repoPath: repo, proposalId: 'GCA_000001.1', build: '02' });
+  assert.deepEqual(result.ticket, ATTACHED);
+  assert.equal(ticket.calls.filter((c) => c[0] === 'create').length, 0);
+  assert.deepEqual(ticket.labelChecks, [['genome-assembly', undefined]]);
+  assert.equal(gh.calls.filter((a) => a[0] === 'issue' && ['edit', 'create'].includes(a[1])).length, 0);
+  assert.match(prBody(gh), new RegExp(`^Part of ${ATTACH_URL}\\n`));
+  const onRemote = JSON.parse(git.showFile('origin/proposal/GCA_000001.1', 'Proposals/GCA_000001.1/manifest.json'));
+  assert.deepEqual(onRemote.ticket, ATTACHED);
+});

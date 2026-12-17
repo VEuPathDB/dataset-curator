@@ -3,6 +3,12 @@ import { STATUSES } from './statuses.js';
 
 export { STATUSES };
 
+export function parseTicketUrl(url) {
+  const m = /^(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/issues\/(\d+))\/?$/.exec(url ?? '');
+  if (!m) throw new Error(`--ticket ${url} is not a GitHub issue URL`);
+  return { system: 'github', id: m[2], url: m[1] };
+}
+
 export function assertStatus(status) {
   if (!STATUSES.includes(status)) throw new Error(`Unknown ticket status "${status}"; expected ${STATUSES.join(', ')}`);
 }

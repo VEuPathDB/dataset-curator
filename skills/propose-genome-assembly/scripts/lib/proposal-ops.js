@@ -19,6 +19,7 @@ import { datasetFileRelativePath, entryDatasetExists, namePatternClash, usesName
 import { likeToRegExp } from './presenter-file.js';
 import { readOrganismIndex, pendingGenomeProposals, crossCheckOrganisms } from './organisms.js';
 import { readProjectOrganisms, organismDatasetProps, projectFileRelativePath } from './project-organisms.js';
+import { parseTicketUrl } from './ticket/index.js';
 
 export { PROPOSALS_DIR, proposalRelativePath, proposalBranch };
 
@@ -422,7 +423,21 @@ function organismsFrom(typeModule, { accession, datasetType, project, organism, 
  * proposalId defaults to the accession.
  * Returns { dir, presenter, datasets, organism, manifest }.
  */
-export async function writeProposal({ git, repoPath, rebuildBranch, manifestInput, proposalId = manifestInput.accession, curator, inputs, curated, overrides, curatedEdits, warn = (m) => console.error(m) }) {
+/** An existing ticket a proposal may take over: open, and at an updatable status or none yet. */
+async function attachableTicket(ticket, url) {
+  const ref = parseTicketUrl(url);
+  let status = 'closed';
+  if (await ticket.isOpen(ref)) {
+    try { status = await ticket.getStatus(ref); }
+    catch (e) { if (e.code !== 'NO_STATUS') throw e; return ref; }
+  }
+  if (!UPDATABLE_STATUSES.includes(status)) {
+    throw new Error(`ticket ${url} has status "${status}"; only ${UPDATABLE_STATUSES.slice(0, -1).join(', ')} or ${UPDATABLE_STATUSES.at(-1)} can be attached`);
+  }
+  return ref;
+}
+
+export async function writeProposal({ git, repoPath, rebuildBranch, manifestInput, proposalId = manifestInput.accession, curator, inputs, curated, overrides, curatedEdits, ticketUrl, ticket, warn = (m) => console.error(m) }) {
   const accession = manifestInput.accession;
   assertCuratedEditsShape(curatedEdits);
   assertOnProposalBranch(git, proposalId, `node scripts/start-proposal.js ${accession} --type ${manifestInput.datasetType}`);
@@ -433,6 +448,7 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
   if (missing.length) {
     throw new Error(`These files do not exist:\n  - ${missing.join('\n  - ')}\nRe-run the fetch steps that write them, then run this script again.`);
   }
+  const attachedTicket = ticketUrl === undefined ? undefined : await attachableTicket(ticket, ticketUrl);
   git.fetch();
   if (!git.remoteBranchExists(rebuildBranch)) {
     throw new Error(`origin/${rebuildBranch} does not exist; ask the curator which rebuild branch they mean`);
@@ -476,7 +492,7 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
     skill: manifestInput.skill,
     ...(staging !== undefined ? { staging } : {})
   };
-  const ticketRef = manifestInput.ticket ?? recordedTicket;
+  const ticketRef = attachedTicket ?? manifestInput.ticket ?? recordedTicket;
   if (ticketRef) manifest.ticket = ticketRef;
 
   const claims = pendingGenomeProposals(git, ['origin/master']);
