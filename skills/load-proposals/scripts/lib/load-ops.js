@@ -13,7 +13,7 @@ import {
 import { readContactIdsOnRef, CONTACTS_RELATIVE_PATH } from './contacts.js';
 import { assertClean, assertOnBranch } from './guards.js';
 import { loadDatasetType } from '../dataset-types/index.js';
-import { renderDatasets, datasetsOf, readerOnRef, constantsOf, assertValidEntries, entriesLabel, entryLabel, entryNamed, nameAdvice, isAmendedEntry } from '../dataset-types/_common.js';
+import { renderDatasets, datasetsOf, readerOnRef, constantsOf, assertValidEntries, entriesLabel, entryLabel, entryNamed, nameAdvice, isAmendedEntry, renderedPresenters, organismsOfEntry } from '../dataset-types/_common.js';
 import { applyEdits, editLabel, editTarget } from './load-edits.js';
 import { memoClassOf } from './dataset-classes.js';
 import { datasetFilePath, datasetFileRelativePath, entryDatasetExists, insertDataset, namePatternClash } from './dataset-file.js';
@@ -411,7 +411,7 @@ async function assertSettledAsCommitted(git, manifest, { relDir, build, settled,
   if (committedPresenters) {
     const datasetType = await loadDatasetType(manifest.datasetType);
     const names = await withProposalFromRef(git, 'origin/master', relDir, (dir) => withSettledProposal(dir, manifest, settled,
-      (d) => [extractPresenterName(datasetType.renderPresenter(d, { build }))]));
+      (d) => renderedPresenters(datasetType, d, { build }).map(extractPresenterName)));
     if (names.join(' ') !== committedPresenters.join(' ')) refuse(committedPresenters, names);
   }
   const abbrevs = settled.map((o) => o.abbrev);
@@ -452,8 +452,7 @@ async function renderAndCheck(git, manifest, proposalDir, presenterPath, repoPat
       const missing = datasetType.presenterNames(dir).filter((n) => !presenterNameExists(presenterFile, n));
       if (missing.length) throw new Error(`Presenter ${missing.join(', ')} is not in ${presenterFileRelativePath(homeProject(m))}; ${m.datasetType} amends an existing presenter`);
     } else {
-      const xml = datasetType.renderPresenter(dir, { build });
-      presenters.push({ xml, name: extractPresenterName(xml) });
+      presenters.push(...renderedPresenters(datasetType, dir, { build }).map((xml) => ({ xml, name: extractPresenterName(xml) })));
       const taken = presenters.find((p) => presenterNameExists(presenterFile, p.name));
       if (taken) throw new Error(`Presenter "${taken.name}" already exists in ${presenterFileRelativePath(homeProject(m))}. It may already be loaded; ask before continuing.`);
     }
@@ -475,7 +474,7 @@ async function renderAndCheck(git, manifest, proposalDir, presenterPath, repoPat
 function loadInserts(manifest, presenters, presenterFile, dataset) {
   return [
     ...(presenters.length ? [{ relFile: presenterFileRelativePath(homeProject(manifest)), content: presenters.reduce((c, p) => insertPresenter(c, p.xml), presenterFile) }] : []),
-    ...(dataset?.organisms ?? []).map((o) => ({ relFile: o.relFile, content: insertDataset(o.datasetFile, dataset.xml) })),
+    ...(dataset?.organisms ?? []).map((o) => ({ relFile: o.relFile, content: insertDataset(o.datasetFile, o.xml) })),
     ...(dataset?.projectFiles ?? []).map((p) => ({ relFile: p.relFile, content: p.content }))
   ];
 }
@@ -484,7 +483,7 @@ function loadInserts(manifest, presenters, presenterFile, dataset) {
 const isNewOrganism = (manifest, organism) => manifest.organisms.some((o) => (o.organismAbbrev ?? o.proposedOrganismAbbrev) === organism && o.source === 'new');
 
 /**
- * Every entry's <dataset> element (the same for every organism) and each organism's file. check refuses a missing
+ * Every entry's <dataset> element and each organism's file with the entries it holds (organismsOfEntry). check refuses a missing
  * organism file or a datasetName it already has, and adds the constants the entries reference; a new organism of a type
  * with newOrganismFiles gets its organism file rendered and its project file changed (projectFiles) instead.
  */
@@ -495,7 +494,9 @@ async function renderDatasetParts(manifest, proposalDir, repoPath, { check, orga
   const xml = renderDatasets(proposalDir, manifest, datasetType, classOf, { skip: amended });
   const proposalConstants = constantsOf(proposalDir);
   const projectFiles = [];
-  const organisms = organismsOf(manifest).map((organism) => {
+  const own = (organism) => (e) => organismsOfEntry(datasetType, proposalDir, manifest, e).includes(organism);
+  const organisms = organismsOf(manifest).filter((organism) => entries.some(own(organism))).map((organism) => {
+    const ownEntries = entries.filter(own(organism));
     const project = projectOf(manifest, organism);
     const relFile = datasetFileRelativePath(project, organism);
     let datasetFile = null;
@@ -512,14 +513,15 @@ async function renderDatasetParts(manifest, proposalDir, repoPath, { check, orga
         if (!existsSync(path)) throw new Error(`Dataset file missing: ${relFile}. Is ${organism} a ${project} organism on this build?`);
         datasetFile = readFileSync(path, 'utf-8');
       }
-      const taken = entries.find((e) => entryDatasetExists(datasetFile, classOf(e.datasetClass), e));
+      const taken = ownEntries.find((e) => entryDatasetExists(datasetFile, classOf(e.datasetClass), e));
       if (taken) throw new Error(`${relFile} already has a ${entryNamed(taken)}. It may already be loaded; ask before continuing.`);
       const { required, given } = loadConstants(datasetType, proposalConstants, organismConstants[organism]);
       const constants = withOrganismConstants(datasetFile, required, given, organism);
       datasetFile = constants.content;
       constantsAdded = constants.added;
     }
-    return { organism, relFile, datasetFile, constantsAdded, ...(created ? { created } : {}) };
+    const ownXml = ownEntries.length === entries.length ? xml : renderDatasets(proposalDir, manifest, datasetType, classOf, { skip: amended, keep: own(organism) });
+    return { organism, relFile, datasetFile, xml: ownXml, entries: ownEntries, constantsAdded, ...(created ? { created } : {}) };
   });
   return { dataset: { xml, entries, organisms, projectFiles } };
 }
@@ -613,7 +615,7 @@ export async function loadProposal({ git, ticket, repoPath, rebuildBranch, propo
       `Presenters: ${presenterNames?.length ? presenterNames.map((n) => `\`${n}\``).join(', ') : presenterNames ? 'none added' : 'see the commit on this branch'} in \`${presenterFileRelativePath(homeProject(manifest))}\``,
       ...editLines(edits, pre.held ?? [], (f) => `\`${f}\``),
       ...pre.settled.map((o) => `Organism \`${o.abbrev}\`${o.abbrev === o.proposed ? '' : ` (proposed \`${o.proposed}\`)`}${o.notes.length ? `: ${o.notes.join('; ')}` : ''}`),
-      ...(dataset?.entries ?? []).map((e) => `Dataset: \`${entryLabel(e)}\` in ${dataset.organisms.map((o) => `\`${o.relFile}\``).join(', ')}`),
+      ...(dataset?.entries ?? []).map((e) => `Dataset: \`${entryLabel(e)}\` in ${dataset.organisms.filter((o) => o.entries.includes(e)).map((o) => `\`${o.relFile}\``).join(', ')}`),
       ...(dataset?.organisms ?? []).filter((o) => o.created).map((o) => `Organism file created: \`${o.relFile}\``),
       ...(dataset?.projectFiles ?? []).map((p) => `Organism \`${p.organism}\` added to \`${p.relFile}\``),
       ...(dataset?.organisms ?? []).filter((o) => o.constantsAdded?.length).map((o) => `Organism constants added to \`${o.relFile}\`: ${o.constantsAdded.join(', ')} (from the proposal or confirmed by the data loader)`),

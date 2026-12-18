@@ -12,7 +12,7 @@ const IDENTITY = ['projectName', 'organismAbbrev', 'name', 'version'];
 const RERUN = 're-run check-functional-entries.js';
 
 export const entriesInputName = (accession) => `${accession}_organism_entries.json`;
-export const stagedInputName = (accession) => `${accession}_staged.json`;
+export { stagedInputName } from '../_common.js';
 
 const resolved = (value, constants) => value.replace(CONSTANT_REF, (whole, key) => constants[key] ?? whole);
 

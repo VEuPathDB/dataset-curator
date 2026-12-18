@@ -7,7 +7,7 @@
  *     --organism tfakST1 [--also-organism <abbrev> ...] --rebuild-branch rebuildNN --primary-contact jane.doe [--contact ravi.kumar ...] \
  *     --skill propose-genome-assembly --input .curation/tmp/a.json [--input .curation/tmp/b.json ...] \
  *     [--curated .curation/tmp/c.json ...] [--overrides .curation/tmp/overrides.json] \
- *     [--keep-edits | --replace-edits | --keep-edit <file> ... --replace-edit <file> ...]
+ *     [--keep-edits | --replace-edits | --keep-edit <file> ... --replace-edit <file> ...] [--ticket <issue url>]
  *
  * --proposal is the id start-proposal.js printed; it defaults to the accession.
  * --project names the first organism's project; each --also-organism takes the
@@ -19,6 +19,9 @@
  * the proposal directory. Curated loading artifacts that differ from what it
  * would derive are refused unless the curator's choice is given: for all of
  * them (--keep-edits, --replace-edits) or per file (--keep-edit, --replace-edit).
+ * --ticket attaches an existing open issue in the configured ticket repository as the
+ * proposal's ticket, at an updatable status or with none yet (a hand-opened issue may never
+ * have been added to the project); publish then reuses it instead of filing one.
  */
 import { parseArgs } from 'node:util';
 import { openWorkspace } from './lib/config.js';
@@ -26,6 +29,7 @@ import { createGit } from './lib/git-ops.js';
 import { writeProposal } from './lib/proposal-ops.js';
 import { parseExternalIds } from './lib/manifest.js';
 import { pluginVersion } from './lib/plugin-version.js';
+import { createTicketClient } from './lib/ticket/index.js';
 
 async function main() {
   const { values } = parseArgs({
@@ -37,7 +41,8 @@ async function main() {
       input: { type: 'string', multiple: true, default: [] }, curated: { type: 'string', multiple: true, default: [] },
       overrides: { type: 'string' },
       'keep-edits': { type: 'boolean' }, 'replace-edits': { type: 'boolean' },
-      'keep-edit': { type: 'string', multiple: true, default: [] }, 'replace-edit': { type: 'string', multiple: true, default: [] }
+      'keep-edit': { type: 'string', multiple: true, default: [] }, 'replace-edit': { type: 'string', multiple: true, default: [] },
+      ticket: { type: 'string' }
     }
   });
   for (const k of ['accession', 'type', 'project', 'organism', 'rebuild-branch', 'primary-contact', 'skill']) {
@@ -59,6 +64,8 @@ async function main() {
     inputs: values.input,
     curated: values.curated,
     overrides: values.overrides,
+    ticketUrl: values.ticket,
+    ticket: values.ticket === undefined ? undefined : createTicketClient(config),
     curatedEdits: values['keep-edits'] ? 'keep' : values['replace-edits'] ? 'replace'
       : perFile ? { keep: values['keep-edit'], replace: values['replace-edit'] } : undefined,
     manifestInput: {

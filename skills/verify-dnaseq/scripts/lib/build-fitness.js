@@ -3,7 +3,7 @@ import { datasetFileRelativePath, entryDatasetExists, namePatternClash } from '.
 import { memoClassOf, readDatasetClassOnRef } from './dataset-classes.js';
 import { homeProject } from './manifest.js';
 import { DATASETS_DIR } from './project-organisms.js';
-import { datasetsOf, entryNamed, isAmendedEntry } from '../dataset-types/_common.js';
+import { datasetsOf, entryNamed, isAmendedEntry, organismsOfEntry } from '../dataset-types/_common.js';
 import { loadDatasetType } from '../dataset-types/index.js';
 import { withSettledProposal, settlementOn, composeLoadEdits } from './load-ops.js';
 import { editTarget, editLabel } from './load-edits.js';
@@ -43,6 +43,7 @@ export async function buildFitness({ git, manifest, proposalDir, against, build 
   const amended = await withSettledProposal(proposalDir, manifest, organisms, async (dir) => datasetType.amendsEntries?.(dir) ?? []);
   if (entries.length) {
     const abbrevs = organisms.map((o) => o.abbrev);
+    const owners = await withSettledProposal(proposalDir, manifest, organisms, async (dir, m) => datasetsOf(dir, m).map((e) => organismsOfEntry(datasetType, dir, m, e)));
     const classOf = memoClassOf(null, (_, className) => readDatasetClassOnRef(git, against, className));
     for (const [i, o] of manifest.organisms.entries()) {
       const rel = datasetFileRelativePath(o.project, abbrevs[i]);
@@ -56,7 +57,8 @@ export async function buildFitness({ git, manifest, proposalDir, against, build 
         continue;
       }
       const file = git.showFile(against, rel);
-      for (const e of entries) {
+      for (const [j, e] of entries.entries()) {
+        if (!owners[j].includes(abbrevs[i])) continue;
         const exists = entryDatasetExists(file, classOf(e.datasetClass), e);
         if (isAmendedEntry(amended, e) && !exists) missing(`${rel} on ${against} has no ${entryNamed(e)} to update`);
         if (!isAmendedEntry(amended, e) && exists) error(`${rel} on ${against} already has a ${entryNamed(e)}`);
