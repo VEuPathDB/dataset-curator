@@ -69,7 +69,7 @@ test('unknown schemaVersion is rejected', () => {
 });
 
 test('datasetType must have a module', () => {
-  assert.ok(validate({ ...valid(), datasetType: 'proteomics' }).some(e => /datasetType "proteomics" has no module in dataset-types\//.test(e)));
+  assert.ok(validate({ ...valid(), datasetType: 'metabolomics' }).some(e => /datasetType "metabolomics" has no module in dataset-types\//.test(e)));
 });
 
 test('a root project is a schemaVersion 3 field', () => {
@@ -243,7 +243,7 @@ test('projectOf, proposedAbbrevOf, homeProject and projectsOf read the organisms
 });
 
 test('organismRuleOf refuses an unknown dataset type and reads each type\'s rule', () => {
-  assert.throws(() => organismRuleOf('proteomics'), /datasetType "proteomics" has no module in dataset-types\//);
+  assert.throws(() => organismRuleOf('metabolomics'), /datasetType "metabolomics" has no module in dataset-types\//);
   assert.deepEqual(organismRuleOf('genome-assembly'), { new: true, max: 1 });
   assert.deepEqual(organismRuleOf('bulk-rnaseq'), { new: false });
 });

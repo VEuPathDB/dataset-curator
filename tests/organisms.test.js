@@ -62,8 +62,8 @@ test('the organism index lists every organism file with its taxon and strain con
   });
   const index = readOrganismIndex(createGit(repo), 'HEAD');
   assert.deepEqual(index.sort((a, b) => a.abbrev.localeCompare(b.abbrev)), [
-    { abbrev: 'tfakST1', project: 'FungiDB', ncbiTaxonId: undefined, strainAbbrev: undefined },
-    { abbrev: 'tgonME49', project: 'ToxoDB', ncbiTaxonId: '508771', strainAbbrev: 'ME49' }
+    { abbrev: 'tfakST1', project: 'FungiDB', ncbiTaxonId: undefined, strainAbbrev: undefined, speciesNcbiTaxonId: '999000', isReferenceStrain: true },
+    { abbrev: 'tgonME49', project: 'ToxoDB', ncbiTaxonId: '508771', strainAbbrev: 'ME49', speciesNcbiTaxonId: undefined, isReferenceStrain: false }
   ]);
 });
 
@@ -367,4 +367,53 @@ test('crossCheckOrganisms refuses an organism only a pending genome introduces w
   const refused = crossCheckOrganisms(m, { index: [], claims, rebuild: 'origin/rebuild02', rule: { new: false, pending: 'refuse' } });
   assert.deepEqual(refused.errors, ['tnewST1 is not released: genome proposal GCA_9.1 proposes it, and this dataset type needs a released organism']);
   assert.deepEqual(refused.warnings, []);
+});
+
+const projectFile = (...organisms) => `<datasets>\n${organisms.map(([abbrev, species, reference]) =>
+  `  <dataset class="organism">\n    <prop name="organismAbbrev">${abbrev}</prop>\n    <prop name="speciesNcbiTaxonId">${species}</prop>\n    <prop name="isReferenceStrain">${reference}</prop>\n  </dataset>\n`).join('')}</datasets>\n`;
+
+test('the organism index carries each organism\'s species and reference-strain flag from its project file', () => {
+  const { repo } = initRepo();
+  commitFiles(repo, {
+    'Datasets/lib/xml/datasets/ToxoDB/tgonME49.xml': organismFile('tgonME49', '508771', 'ME49'),
+    'Datasets/lib/xml/datasets/ToxoDB/tgonGT1.xml': organismFile('tgonGT1', '507601', 'GT1'),
+    'Datasets/lib/xml/datasets/ToxoDB.xml': projectFile(['tgonME49', '5811', 'true'], ['tgonGT1', '5811', 'false'])
+  });
+  const index = readOrganismIndex(createGit(repo), 'HEAD');
+  assert.deepEqual(index.find((e) => e.abbrev === 'tgonME49'), { abbrev: 'tgonME49', project: 'ToxoDB', ncbiTaxonId: '508771', strainAbbrev: 'ME49', speciesNcbiTaxonId: '5811', isReferenceStrain: true });
+  assert.equal(index.find((e) => e.abbrev === 'tgonGT1').isReferenceStrain, false);
+});
+
+const REF_INDEX = [
+  { abbrev: 'tgonME49', project: 'ToxoDB', speciesNcbiTaxonId: '5811', isReferenceStrain: true },
+  { abbrev: 'tgonGT1', project: 'ToxoDB', speciesNcbiTaxonId: '5811', isReferenceStrain: false },
+  { abbrev: 'tfooX', project: 'ToxoDB', speciesNcbiTaxonId: '7777', isReferenceStrain: false }
+];
+const REF_RULE = { new: false, referenceStrain: true };
+const toxoDraft = (abbrev) => ({ accession: 'PXD1', organisms: [{ proposedOrganismAbbrev: abbrev, source: 'loaded', project: 'ToxoDB' }] });
+const refCheck = (abbrev, { claims = [], rule = REF_RULE, referenceOf } = {}) =>
+  crossCheckOrganisms(toxoDraft(abbrev), { index: REF_INDEX, claims, rebuild: 'rebuild02', rule, referenceOf });
+
+test('the reference-strain rule refuses a loaded organism that is not its species\' reference strain', () => {
+  assert.deepEqual(refCheck('tgonGT1').errors, ['tgonGT1 is not the reference strain of its species; proteomics aligns to the reference strain (tgonME49)']);
+  assert.deepEqual(refCheck('tfooX').errors, ['tfooX is not the reference strain of its species; proteomics aligns to the reference strain (none found)']);
+});
+
+test('the reference-strain rule passes a loaded reference strain', () => {
+  assert.deepEqual(refCheck('tgonME49').errors, []);
+});
+
+test('the reference-strain rule reads a pending genome\'s isReferenceStrain', () => {
+  const claims = [{ accession: 'GCA_7.1', project: 'ToxoDB', organism: { proposedOrganismAbbrev: 'tgonNEW' } }];
+  const refused = refCheck('tgonNEW', { claims, referenceOf: () => 'false' });
+  assert.deepEqual(refused.errors, ['tgonNEW is not the reference strain of its species; proteomics aligns to the reference strain (none found)']);
+  const passed = refCheck('tgonNEW', { claims, referenceOf: (c) => (c.accession === 'GCA_7.1' ? 'true' : undefined) });
+  assert.deepEqual(passed.errors, []);
+  assert.match(passed.warnings[0], /^tgonNEW is not loaded: genome proposal GCA_7.1 proposes it/);
+  const unknown = refCheck('tgonNEW', { claims, referenceOf: () => undefined });
+  assert.deepEqual(unknown.errors, ['genome proposal GCA_7.1 has no curated organism record yet; cannot confirm tgonNEW is the reference strain']);
+});
+
+test('a rule without referenceStrain does not check reference strains', () => {
+  assert.deepEqual(refCheck('tgonGT1', { rule: { new: false } }).errors, []);
 });

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "shared": {
+    "methodology": "",
+    "protocol": "",
+    "caveat": "",
+    "acknowledgement": "",
+    "releasePolicy": "",
+    "pubmedIds": [],
+    "links": [],
+    "history": {}
+  },
+  "entries": {
+    "quantitativeMassSpecProfiles/Stefely_Encystation_TMT": {
+      "displayName": "Encystation TMT proteomics",
+      "shortDisplayName": "Encystation TMT",
+      "shortAttribution": "Stefely et al.",
+      "summary": "TMT proteomics of <i>Acanthamoeba castellanii</i> encystation",
+      "description": "TMT quantitation of encystation.",
+      "injectorProps": { "isLogged": "1" }
+    },
+    "quantitativeMassSpecProfiles/Stefely_Encystation_LFQ": {
+      "displayName": "Encystation label-free proteomics",
+      "shortDisplayName": "Encystation LFQ",
+      "shortAttribution": "Stefely et al.",
+      "summary": "Label-free proteomics of <i>Acanthamoeba castellanii</i> encystation",
+      "description": "Label-free quantitation of encystation.",
+      "injectorProps": {}
+    },
+    "massSpecPreprocessedNoOrfs/Stefely_Encystation_TMT_peptides": {
+      "displayName": "Encystation TMT peptides",
+      "shortDisplayName": "Encystation peptides",
+      "shortAttribution": "Stefely et al.",
+      "summary": "Peptides from TMT proteomics of <i>Acanthamoeba castellanii</i> encystation",
+      "description": "Peptides identified in the TMT experiment.",
+      "injectorProps": {}
+    }
+  }
+}

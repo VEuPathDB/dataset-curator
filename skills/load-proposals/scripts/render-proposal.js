@@ -17,7 +17,7 @@ import { read as readManifest } from './lib/manifest.js';
 import { findRepoRoot } from './lib/config.js';
 import { memoClassOf } from './lib/dataset-classes.js';
 import { writeArtifacts, handoffNote } from './lib/artifacts.js';
-import { readPresenter, unknownInjectorProps, PREVIEW_BUILD, assertValidEntries, renderDatasets, entryDeliveries, constantsOf } from './dataset-types/_common.js';
+import { readPresenter, unknownInjectorProps, PREVIEW_BUILD, assertValidEntries, renderDatasets, entryDeliveries, constantsOf, renderedPresenters } from './dataset-types/_common.js';
 import { loadDatasetType } from './dataset-types/index.js';
 
 const USAGE = 'Usage: node render-proposal.js [--name | --dataset | --artifacts <dir>] [--build NN] <proposalDir>';
@@ -50,7 +50,7 @@ async function main() {
     // A split proposal's entries copy the first's source, so one source serves every delivery.
     const { source } = entries[0];
     if (entries.some((e) => !isDeepStrictEqual(e.source, source))) throw new Error(`${manifest.accession}'s dataset entries read from different sources, but its artifacts take one`);
-    const deliveries = entryDeliveries(manifest, entries, { classOf, constants: constantsOf(proposalDir), datasetType }).map(({ organism, target, relative, entry }) => {
+    const deliveries = entryDeliveries(manifest, entries, { classOf, constants: constantsOf(proposalDir), datasetType, dir: proposalDir }).map(({ organism, target, relative, entry }) => {
       const { files } = datasetType.renderArtifacts(proposalDir, organism, entry);
       return { target, files, localDir: writeArtifacts(resolve(values.artifacts), relative, files) };
     });
@@ -62,7 +62,7 @@ async function main() {
   } else {
     if (datasetType.amendsPresenters) throw new Error(`${manifest.datasetType} proposals have no presenter; they add a history row to ${datasetType.presenterNames(proposalDir).join(', ')} at load`);
     const build = values.build ?? PREVIEW_BUILD;
-    process.stdout.write(datasetType.renderPresenter(proposalDir, { build }) + '\n');
+    process.stdout.write(renderedPresenters(datasetType, proposalDir, { build }).join('\n\n') + '\n');
   }
 
   if (!values.name && datasetType.injectorDefaults) {

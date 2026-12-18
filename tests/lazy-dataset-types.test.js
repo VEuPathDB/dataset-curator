@@ -204,3 +204,10 @@ test('workArea and recordPath name the proposal\'s preprocess area and its trial
   assert.equal(disposal.workArea('genome-assembly'), workArea);
   assert.equal(disposal.recordPath('genome-assembly'), join(workArea, 'trial', 'trial.json'));
 });
+
+test('the proteomics dataset type loads', async () => {
+  const { loadDatasetType } = await import('../shared/scripts/dataset-types/index.js');
+  const type = await loadDatasetType('proteomics');
+  assert.equal(type.validationWorkspace, 'proteomics-validation');
+  assert.ok(Array.isArray(type.datasetClasses));
+});

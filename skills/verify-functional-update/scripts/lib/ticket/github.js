@@ -40,6 +40,13 @@ const ISSUE_PROJECT_ITEMS = `query($owner: String!, $repo: String!, $number: Int
   }
 }`;
 
+export function parseIssueUrl(url, repo) {
+  const m = /^(https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/issues\/(\d+))\/?$/.exec(url ?? '');
+  if (!m) throw new Error(`--ticket ${url} is not a GitHub issue URL`);
+  if (m[2] !== repo) throw new Error(`--ticket ${url} is in ${m[2]}, but tickets live in ${repo}`);
+  return { system: 'github', id: m[3], url: m[1] };
+}
+
 export function createGithubClient(cfg, { exec = defaultExec, env = process.env }) {
   validateConfig(cfg);
   const project = cfg.project;
@@ -130,14 +137,19 @@ export function createGithubClient(cfg, { exec = defaultExec, env = process.env 
   };
 
   return {
+    refFromUrl: (url) => parseIssueUrl(url, cfg.repo),
     async getBuild(ref) {
       const { milestone } = JSON.parse(gh('issue', 'view', ref.id, '--json', 'milestone'));
       const build = milestone?.title?.match(buildPattern)?.[1];
       if (!build) {
         const has = milestone?.title ? ` (it has "${milestone.title}")` : '';
-        throw new Error(`Issue #${ref.id} has no "${cfg.milestone}" milestone${has}; set one to choose the build`);
+        const error = new Error(`Issue #${ref.id} has no "${cfg.milestone}" milestone${has}; set one to choose the build`);
+        throw milestone?.title ? error : Object.assign(error, { code: 'NO_BUILD' });
       }
       return build;
+    },
+    async setBuild(ref, build) {
+      gh('issue', 'edit', ref.id, '--milestone', milestoneFor(build));
     },
     async getRelease(ref) {
       const { milestone } = JSON.parse(gh('issue', 'view', ref.id, '--json', 'milestone'));
