@@ -53,10 +53,13 @@ function functionalTotals(stage) {
 
 function stripCause(datasetClass, transforms, expected) {
   const classKeys = new Set(DATASETS.filter((d) => d.datasetClass === datasetClass).flatMap((d) => d.keys));
-  const steps = transforms.filter((t) => t.name === 'stripAttributes')
-    .map((t) => ({ type: t.args.type, keys: t.args.keys.filter((k) => classKeys.has(k)) }))
-    .filter((t) => t.keys.length)
-    .map((t) => `${t.type}: ${t.keys.join(', ')}`);
+  const steps = [
+    ...transforms.filter((t) => t.name === 'stripAttributes')
+      .map((t) => ({ type: t.args.type, keys: t.args.keys.filter((k) => classKeys.has(k)) }))
+      .filter((t) => t.keys.length)
+      .map((t) => `${t.type}: ${t.keys.join(', ')}`),
+    ...(classKeys.has('Note') && transforms.some((t) => t.name === 'ecFromNote') ? ['ecFromNote: EC Notes moved to EC_number'] : [])
+  ];
   return `stripped by recipe${steps.length ? ` (${steps.join('; ')})` : ''} to ${expected}`;
 }
 

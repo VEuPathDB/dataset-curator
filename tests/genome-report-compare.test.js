@@ -65,6 +65,16 @@ test('a drop down to the count after strips is info', () => {
   assert.equal(findings[0].count, 1200);
 });
 
+test('ecFromNote names itself as the cause of fewer comments', () => {
+  const recipe = { transforms: [{ name: 'ecFromNote' }] };
+  const { drops, findings } = compareStages({
+    stages: stages({ provider: { functional: { comments: fn('transcript', 19) } }, delivered: { functional: { comments: fn('transcript', 10) } } }),
+    recipe, afterStrips: { comments: fn('transcript', 10) }
+  });
+  assert.match(drops[0].cause, /^stripped by recipe \(ecFromNote: EC Notes moved to EC_number\) to 10/);
+  assert.deepEqual(findings, []);
+});
+
 test('strips without an after-strips count explain nothing', () => {
   const recipe = { transforms: [{ name: 'stripAttributes', args: { type: 'gene', keys: ['gene'] } }] };
   const { findings } = compareStages({ stages: stages({ delivered: { functional: { geneName: fn('gene', 0) } } }), recipe });
