@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, rmSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, symlinkSync, readdirSync, lstatSync } from 'node:fs';
+import { chmodSync, cpSync, rmSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, symlinkSync, readdirSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -11,7 +11,8 @@ import { prepareDelivery, deliverySummary } from '../shared/scripts/lib/delivery
 import { CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 import { formatReportComment } from '../shared/scripts/lib/validation.js';
 import { readPreprocessed } from '../shared/scripts/dataset-types/genome-assembly/preprocess.js';
-import { fixtures, initRepo, stubTicket, stubGh, validationRoot } from './helpers.js';
+import { fixtures, initRepo, stubTicket, stubGh, validationRoot, addProteomicsClasses } from './helpers.js';
+import { proteomicsWorkArea, STAGING, INPUTS } from './proteomics-work-area.js';
 import { genomeWorkArea, amendedProposal, editJson, ACCESSION, FETCH_URLS } from './genome-work-area.js';
 
 const TICKET = { system: 'github', id: '43', url: 'https://r/issues/43' };
@@ -443,4 +444,66 @@ test('the summary names no removed files when none were removed', () => {
     'Organism: a', 'Release:  70 (build 70)', 'Delivery: /d (2 files)', 'Workspace: 0 pipeline files (0 written this run)',
     '', 'rsync', '', "Any preprocessing of your own goes in each workspace/, beside the pipeline's files there; then run mark-ready.js."
   ].join('\n'));
+});
+
+test('a two-organism proteomics proposal delivers each entry\'s final/ under its own organism, read from origin/master without a working-tree copy', async () => {
+  const { repo } = initRepo('delivery-proteomics-');
+  addProteomicsClasses(repo);
+  const amoeba = 'Datasets/lib/xml/datasets/AmoebaDB';
+  const organism = (a, taxon) => `  <dataset class="organism">\n    <prop name="organismAbbrev">${a}</prop>\n    <prop name="projectName">$$projectName$$</prop>\n    <prop name="ncbiTaxonId">${taxon}</prop>\n    <prop name="speciesNcbiTaxonId">5755</prop>\n    <prop name="isReferenceStrain">true</prop>\n  </dataset>\n`;
+  mkdirSync(join(repo, amoeba), { recursive: true });
+  writeFileSync(join(repo, `${amoeba}.xml`), `<?xml version="1.0"?>\n<datasets>\n  <constant name="projectName" value="AmoebaDB"/>\n${organism('acasNeff2021', 1257118)}${organism('acasC32023', 1257119)}</datasets>\n`);
+  for (const a of ['acasNeff2021', 'acasC32023']) {
+    writeFileSync(join(repo, amoeba, `${a}.xml`), `<?xml version="1.0"?>\n<datasets>\n  <constant name="organismAbbrev" value="${a}"/>\n  <constant name="projectName" value="AmoebaDB"/>\n  <constant name="genomeVersion" value="2021-01-01"/>\n</datasets>\n`);
+  }
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'AmoebaDB']);
+  execFileSync('git', ['-C', repo, 'push', '-q', 'origin', 'HEAD', 'HEAD:rebuild02']);
+  const dir = join(repo, 'Proposals/MSV000101814');
+  cpSync(join(fixtures, 'proposals/MSV000101814'), dir, { recursive: true });
+  const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'));
+  m.ticket = TICKET;
+  m.staging = STAGING;
+  m.organisms.push({ proposedOrganismAbbrev: 'acasC32023', source: 'loaded', project: 'AmoebaDB' });
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(m, null, 2) + '\n');
+  const samples = JSON.parse(readFileSync(join(dir, 'curated/samples.json'), 'utf-8'));
+  samples.entries['quantitativeMassSpecProfiles/Stefely_Encystation_LFQ'].organism = 'acasC32023';
+  writeFileSync(join(dir, 'curated/samples.json'), JSON.stringify(samples, null, 2) + '\n');
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'merge MSV000101814']);
+  execFileSync('git', ['-C', repo, 'push', '-q']);
+  rmSync(dir, { recursive: true });
+  const git = createGit(repo, { exec: stubGh().exec });
+  git.fetch();
+  const hosts = mkdtempSync(join(tmpdir(), 'hosts-'));
+  const root = mkdtempSync(join(tmpdir(), 'validation-root-'));
+  mkdirSync(join(root, 'proteomics-validation'));
+  writeFileSync(join(root, 'proteomics-validation/env.json'), JSON.stringify({ schemaVersion: 2, repos: {}, executables: {}, build: [], staging: { host: 'local', root: join(hosts, 'dataStaging') }, manualDelivery: { host: 'local', root: join(hosts, 'manualDelivery') } }));
+  const cwd = process.cwd();
+  process.chdir(repo);
+  try {
+    const workArea = await proteomicsWorkArea(join(root, 'proteomics-validation/proposals/MSV000101814/preprocess'));
+    const convert = createHash('sha256').update(readFileSync(join(workArea, 'convert.json'))).digest('hex');
+    const report = { schemaVersion: 1, accession: 'MSV000101814', datasetType: 'proteomics', proposalTree: git.objectId('origin/master', 'Proposals/MSV000101814'), against: 'origin/rebuild02', workspace: root, tools: {}, findings: [], verdict: 'pass', preprocess: { convert } };
+    const ticket = stubTicket({ status: 'verifying', existingComments: [formatReportComment(report)] });
+    const run = () => prepareDelivery({ git, ticket, workspace: root, against: 'origin/rebuild02', proposalId: 'MSV000101814', remoteOf: localRemote() });
+    const input = join(workArea, 'input/tmt.tab');
+    chmodSync(input, 0o644);
+    writeFileSync(input, 'tampered');
+    await assert.rejects(run, /input\/tmt\.tab differs from the proposal's staged sha256/);
+    rmSync(input);
+    await assert.rejects(run, /input\/tmt\.tab is missing/);
+    writeFileSync(input, INPUTS['tmt.tab']);
+    const { dir } = await run();
+    const ls = (rel) => readdirSync(join(dir, rel)).sort();
+    assert.deepEqual(ls('AmoebaDB/acasNeff2021/quantitativeMassSpec/Stefely_Encystation_TMT/2026-12-16/final'), ['Stefely_Encystation_TMT.tab', 'analysisConfig.xml']);
+    assert.deepEqual(ls('AmoebaDB/acasNeff2021/massSpec/Stefely_Encystation_TMT_peptides/2026-12-16/final'), ['TMT_peptides.tab']);
+    assert.deepEqual(ls('AmoebaDB/acasC32023/quantitativeMassSpec/Stefely_Encystation_LFQ/2026-12-16/final'), ['Stefely_Encystation_LFQ.tab', 'analysisConfig.xml']);
+    assert.equal(existsSync(join(dir, 'AmoebaDB/acasC32023/quantitativeMassSpec/Stefely_Encystation_TMT')), false);
+    assert.deepEqual(ls('AmoebaDB/acasC32023/quantitativeMassSpec/Stefely_Encystation_LFQ/2026-12-16/workspace'), ['convert.json', 'lfq.tab.tsv', 'mapping.json']);
+    const provider = 'AmoebaDB/acasNeff2021/quantitativeMassSpec/Stefely_Encystation_TMT/2026-12-16/fromProvider';
+    assert.equal(readFileSync(join(dir, provider, 'tmt.tab'), 'utf-8'), INPUTS['tmt.tab']);
+  } finally {
+    process.chdir(cwd);
+  }
 });

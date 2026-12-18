@@ -8,7 +8,8 @@ const LOADERS = {
   'genome-assembly': () => import('./genome-assembly/validators/index.js'),
   'functional-update': () => import('./functional-update/validators/index.js'),
   dnaseq: () => import('./dnaseq/validators/index.js'),
-  chipseq: () => import('./chipseq/validators/index.js')
+  chipseq: () => import('./chipseq/validators/index.js'),
+  proteomics: () => import('./proteomics/validators/index.js')
 };
 
 export { hasValidators } from './meta.js';

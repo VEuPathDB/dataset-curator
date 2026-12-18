@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, existsSync, readdirSync, rmdirSync, lstatSync, mkdirSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { tmpdir } from 'node:os';
 import { sha256File } from './file-hash.js';
@@ -14,6 +14,7 @@ import { collectPreprocessed } from './preprocessed.js';
 import { createRemote } from './remote.js';
 import { corpusDir, corpusClashes, corpusStep } from './corpus.js';
 import { writeDeliveryTree, assertDeliverable, deliveryHandoff, deliveryProblems, DELIVERY_SCHEMA_VERSION } from './delivery.js';
+import { pullStaging } from './staging-pull.js';
 
 const AGAINST = /^origin\/rebuild\d+$/;
 const PREPARABLE = ['proposed', 'verifying'];
@@ -27,33 +28,6 @@ function stagingSource({ remote, staging, proposalId, listed }) {
   return path;
 }
 
-/** Removes everything under dir but the kept relative paths, and directories left empty. */
-function pruneTo(dir, kept, rel = '') {
-  for (const entry of readdirSync(join(dir, rel), { withFileTypes: true })) {
-    const at = join(rel, entry.name);
-    if (kept.has(at)) continue;
-    if (!entry.isDirectory()) { rmSync(join(dir, at)); continue; }
-    pruneTo(dir, kept, at);
-    if (!readdirSync(join(dir, at)).length) rmdirSync(join(dir, at));
-  }
-}
-
-/** Pulls the listed files into dest, incrementally, leaves only them there, and checks each; returns the staging summary for the record. */
-function pullStaging({ remote, staging, proposalId, path, listed, dest }) {
-  const files = listed.map((s) => s.path);
-  remote.pull(path, dest, { files });
-  pruneTo(dest, new Set(files.map((f) => normalize(f).replace(/\/+$/, ''))));
-  for (const { path: rel, sha256 } of listed) {
-    const local = join(dest, rel);
-    if (!existsSync(local)) throw new Error(`dataStaging/${proposalId} lacks ${rel} on ${staging.host}`);
-    if (lstatSync(local).isDirectory()) throw new Error(`dataStaging/${proposalId}: staging lists ${rel}, which is a directory; list its files`);
-    if (sha256) {
-      const got = sha256File(local);
-      if (got !== sha256) throw new Error(`${rel} has sha256 ${got}, not ${sha256}`);
-    }
-  }
-  return { host: staging.host, path, files };
-}
 
 /**
  * The staging files, copied from the work area when it holds every listed one with the sha256 the manifest gives;
@@ -101,7 +75,8 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
   if (!PREPARABLE.includes(status)) {
     throw new Error(`The ticket ${ref.url} is at "${ticket.statusOption(status)}"; prepare the delivery while it is "${ticket.statusOption('proposed')}" or "${ticket.statusOption('verifying')}"`);
   }
-  const datasetType = await loadType(manifest.datasetType);
+  const loaded = await loadType(manifest.datasetType);
+  const datasetType = loaded.deliveryHooks ? { ...loaded, ...await loaded.deliveryHooks() } : loaded;
   const relDir = proposalRelativePath(proposalId);
   const classOf = memoClassOf(null, (_, className) => readDatasetClassOnRef(git, against, className));
   const entries = assertValidEntries(relDir, manifest, datasetType, { read: readerOnRef(git, 'origin/master'), classOf });
@@ -124,7 +99,7 @@ export async function prepareDelivery({ git, ticket, workspace, against, proposa
     if (problems.length) throw new Error(`${proposalId}: ${problems.join('; ')}`);
 
     return await withSettledProposal(exported, manifest, settled, async (d, m) => {
-      const locations = entryDeliveries(m, entries, { classOf, constants: constantsOf(d), datasetType });
+      const locations = entryDeliveries(m, entries, { classOf, constants: constantsOf(d), datasetType, dir: d });
       const finals = locations.map((l) => l.relative);
       const parts = datasetType.corpus ? corpusParts(datasetType, d, m, locations) : [];
       if (parts.length) {
