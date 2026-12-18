@@ -51,12 +51,14 @@ function featuresEntry(part, source, annotation) {
   return { datasetClass: FEATURES_CLASS[part.role], name, version: provider ? annotation.version : GENOME_VERSION, props, source };
 }
 
+/** A sequence-level dataset (PreviousSequenceIDs) comes from the assembly report and describes the sequences, so it takes the genome's version. */
 function functionalEntry(dataset, source) {
   const defaults = FUNCTIONAL_DEFAULTS[dataset.datasetClass];
   if (!defaults) throw new Error(`functional.json has a ${dataset.datasetClass} dataset, which has no defaults in genome-assembly/entries.js`);
   const given = (key) => (key === 'url' && dataset.props?.url === null ? '' : dataset.props?.[key]);
   const props = Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, given(key) ?? value]));
-  return { datasetClass: dataset.datasetClass, name: dataset.name, version: '$$functAnnotVersion$$', props, source };
+  const version = dataset.ids?.level === 'sequence' ? GENOME_VERSION : '$$functAnnotVersion$$';
+  return { datasetClass: dataset.datasetClass, name: dataset.name, version, props, source };
 }
 
 /**
@@ -69,7 +71,7 @@ export function entriesFrom(records) {
   return [
     ...partitions.map((part) => sequenceEntry(part, [files.fasta.url, files.report.url])),
     ...partitions.filter((part) => part.featureCount > 0).map((part) => featuresEntry(part, fileSource(files.gff), records.fetch.annotation)),
-    ...records.functional.datasets.map((dataset) => functionalEntry(dataset, fileSource(files.gff)))
+    ...records.functional.datasets.map((dataset) => functionalEntry(dataset, dataset.ids?.level === 'sequence' ? { type: 'url', urls: [files.report.url] } : fileSource(files.gff)))
   ];
 }
 

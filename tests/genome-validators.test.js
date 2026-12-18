@@ -194,9 +194,16 @@ test('ids skips files that are gone, and records reports each of them once', asy
 
 test('ids refuses an ID level it does not know, and checks gene-level files against gene IDs', async () => {
   const bad = genomeWorkArea({ functionalDatasets: [{ datasetClass: 'productNames', name: 'GenBank', file: 'products.txt', level: 'exon', text: 'x\ty\t1\n', props: {} }] });
-  assert.deepEqual((await ids.run({ workArea: bad })).map((f) => f.message), ['productNames GenBank: ID level "exon" is not gene, transcript or protein']);
+  assert.deepEqual((await ids.run({ workArea: bad })).map((f) => f.message), ['productNames GenBank: ID level "exon" is not sequence, gene, transcript or protein']);
   const gene = genomeWorkArea({ functionalDatasets: [{ datasetClass: 'geneName', name: 'GenBank', file: 'geneName.txt', level: 'gene', text: 'TST_0010\tabcA\nTST_ghost\tz\n', props: {} }] });
   assert.deepEqual((await ids.run({ workArea: gene })).map((f) => f.message), ['geneName GenBank: 1 gene IDs are not in transcriptInfoAndIds, such as TST_ghost']);
+});
+
+test('ids checks sequence-level files against the final FASTA of every partition', async () => {
+  const text = 'CM1\tchr1\nJA1\tcontig_2\nMT1\tmito\nCM_ghost.1\tcontig_9\n';
+  const workArea = genomeWorkArea({ functionalDatasets: [{ datasetClass: 'aliases', name: 'PreviousSequenceIDs', file: 'aliases.txt', level: 'sequence', text, props: {} }] });
+  assert.deepEqual((await ids.run({ workArea })).map((f) => f.message),
+    ['aliases PreviousSequenceIDs: 1 sequence IDs are not in the final FASTA, such as CM_ghost.1']);
 });
 
 test('pipelineFindings keeps an error finding and turns an unknown severity into a warning', async () => {

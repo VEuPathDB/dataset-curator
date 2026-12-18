@@ -56,8 +56,9 @@ export function providerFunctionalCounts(graph, { idPolicy = 'none', idsEntries 
   return counts;
 }
 
+/** Sequence-level datasets come from the assembly report, not the GFF, so they stay out of counts compared with the provider's. */
 export function deliveredFunctionalCounts(record) {
   const counts = {};
-  for (const d of record.datasets) add(counts, d.datasetClass, d.ids.level, d.ids.count, d.rows);
+  for (const d of record.datasets.filter((x) => x.ids.level !== 'sequence')) add(counts, d.datasetClass, d.ids.level, d.ids.count, d.rows);
   return counts;
 }
