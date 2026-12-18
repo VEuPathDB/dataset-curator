@@ -1,0 +1,34 @@
+{
+  "title": "A draft map of the human proteome",
+  "summary": "Here, we report a draft map of the human proteome.",
+  "instruments": [
+    { "cvLabel": "MS", "name": "LTQ Orbitrap Velos", "accession": "MS:1001742" },
+    { "cvLabel": "MS", "name": "LTQ Orbitrap Elite", "accession": "MS:1001910" }
+  ],
+  "species": [[
+    { "cvLabel": "MS", "name": "taxonomy: NCBI TaxID", "accession": "MS:1001467", "value": "9606" },
+    { "cvLabel": "MS", "name": "taxonomy: scientific name", "accession": "MS:1001469", "value": "Homo sapiens" }
+  ]],
+  "datasetLink": [
+    { "cvLabel": "MS", "name": "MassIVE dataset URI", "accession": "MS:1002488", "value": "https://massive.ucsd.edu/ProteoSAFe/QueryMSV?id=MSV000079514" }
+  ],
+  "contacts": [
+    [
+      { "cvLabel": "MS", "name": "dataset submitter", "accession": "MS:1002037" },
+      { "cvLabel": "MS", "name": "contact name", "accession": "MS:1000586", "value": "CCMS System" }
+    ],
+    [
+      { "cvLabel": "MS", "name": "lab head", "accession": "MS:1002332" },
+      { "cvLabel": "MS", "name": "contact name", "accession": "MS:1000586", "value": "Dr Akhilesh Pandey " }
+    ]
+  ],
+  "publications": [
+    [
+      { "cvLabel": "MS", "name": "PubMed identifier", "accession": "MS:1000879", "value": "24669763" },
+      { "cvLabel": "MS", "name": "Digital Object Identifier (DOI)", "accession": "MS:1001922", "value": "10.1021/pr401169q" }
+    ],
+    [
+      { "cvLabel": "MS", "name": "PubMed identifier", "accession": "MS:1000879", "value": "24870542" }
+    ]
+  ]
+}

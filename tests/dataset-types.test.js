@@ -5,6 +5,7 @@ import { join, basename, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as genome from '../shared/scripts/dataset-types/genome-assembly.js';
 import * as rnaseq from '../shared/scripts/dataset-types/bulk-rnaseq.js';
+import * as proteomics from '../shared/scripts/dataset-types/proteomics.js';
 import { readOverrides, validatePresenter, validateDataset, applyOverrides, DATASET_SCHEMA_VERSION, renderDatasets } from '../shared/scripts/dataset-types/_common.js';
 import { readDatasetClass, CLASSES_RELATIVE_PATH } from '../shared/scripts/lib/dataset-classes.js';
 import { extractPresenterName } from '../shared/scripts/lib/presenter-file.js';
@@ -299,12 +300,18 @@ function overridesFile(t, content) {
 }
 
 test('readOverrides refuses keys it does not know, at every level', (t) => {
-  assert.throws(() => readOverrides(overridesFile(t, { nmae: 'x' })), /unknown keys nmae; allowed: name, version, presenter, dataset, organism, annotation, staging, update$/);
+  assert.throws(() => readOverrides(overridesFile(t, { nmae: 'x' })), /unknown keys nmae; allowed: name, version, presenter, dataset, organism, annotation, staging, update, entries$/);
   assert.throws(() => readOverrides(overridesFile(t, { presenter: { shortDisplayname: 'typo' } })),
     /unknown presenter keys shortDisplayname; allowed: displayName/);
   assert.throws(() => readOverrides(overridesFile(t, { dataset: { prop: {} } })), /unknown dataset keys prop; allowed: props, source/);
   assert.throws(() => readOverrides(overridesFile(t, { organism: { taxon: '1' } })), /unknown organism keys taxon; allowed: species, strain, ncbiTaxonId/);
   assert.throws(() => readOverrides(overridesFile(t, { organism: 'Testus fakeus' })), /"organism" must be an object/);
+});
+
+test('readOverrides takes presenter shared and entries only for a type with one presenter per entry', (t) => {
+  const nested = { presenter: { shared: { pubmedIds: [] }, entries: {} } };
+  assert.throws(() => readOverrides(overridesFile(t, nested)), /unknown presenter keys shared, entries/);
+  assert.deepEqual(readOverrides(overridesFile(t, nested), { nestedPresenter: true }), nested);
 });
 
 test('readOverrides leaves the amended organism props to amend-proposal, so Phase 1 refuses them', (t) => {
@@ -425,6 +432,11 @@ test('rnaseq names its presenter and its profile set from its dataset entry', (t
 
 test('readOverrides fails clearly on malformed JSON', (t) => {
   assert.throws(() => readOverrides(overridesFile(t, '{ not json')), /o\.json is not valid JSON:/);
+});
+
+test('derive(MSV000101814) reproduces its committed presenter.json', () => {
+  const committed = readJson(join(proposal('MSV000101814'), 'curated', 'presenter.json'));
+  assert.deepEqual(proteomics.derivePresenter(proposal('MSV000101814'), { entries: committed.entries }), committed);
 });
 
 // --- render (Phase 2) --------------------------------------------------------

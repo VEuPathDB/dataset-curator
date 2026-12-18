@@ -530,3 +530,22 @@ test('listComments refuses a reference from a different ticket system', async ()
   const client = createTicketClient(githubCfg, { exec: () => '' });
   await assert.rejects(client.listComments({ system: 'jira', id: '1' }), /configured for github/);
 });
+
+test('parseTicketUrl reads a GitHub issue URL into a ticket reference', async () => {
+  const { parseTicketUrl } = await import('../shared/scripts/lib/ticket/index.js');
+  const repo = 'VEuPathDB/VEuPathDatasets';
+  assert.deepEqual(parseTicketUrl('https://github.com/VEuPathDB/VEuPathDatasets/issues/123', repo),
+    { system: 'github', id: '123', url: 'https://github.com/VEuPathDB/VEuPathDatasets/issues/123' });
+  assert.deepEqual(parseTicketUrl('https://github.com/VEuPathDB/VEuPathDatasets/issues/123/', repo).url, 'https://github.com/VEuPathDB/VEuPathDatasets/issues/123');
+  for (const bad of ['https://github.com/VEuPathDB/VEuPathDatasets/pull/123', 'https://example.org/a/b/issues/1', '123', undefined]) {
+    assert.throws(() => parseTicketUrl(bad, repo), new RegExp(`--ticket ${bad} is not a GitHub issue URL`));
+  }
+  assert.throws(() => parseTicketUrl('https://github.com/Other/Repo/issues/5', repo),
+    { message: '--ticket https://github.com/Other/Repo/issues/5 is in Other/Repo, but tickets live in VEuPathDB/VEuPathDatasets' });
+});
+
+test('the github client reads an issue URL against its configured repository', () => {
+  const client = createTicketClient(githubCfg, { exec: () => '' });
+  assert.equal(client.refFromUrl('https://github.com/VEuPathDB/VEuPathDatasets/issues/8').id, '8');
+  assert.throws(() => client.refFromUrl('https://github.com/Other/Repo/issues/8'), /is in Other\/Repo, but tickets live in VEuPathDB\/VEuPathDatasets/);
+});

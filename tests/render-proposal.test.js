@@ -131,3 +131,12 @@ test('previews the build as NN unless --build gives one', (t) => {
   assert.match(run([dir]).stdout, /<history buildNumber="NN"\/>/);
   assert.match(run(['--build', '73', dir]).stdout, /<history buildNumber="73"\/>/);
 });
+
+test('a type with renderPresenters prints each presenter, separated by a blank line', () => {
+  const hook = new URL('./fixtures/two-presenters-hook.js', import.meta.url).pathname;
+  const result = spawnSync('node', ['--import', hook, cli, fixtures + 'GCA_000001.1'], { encoding: 'utf-8', env: { ...process.env, TWO_PRESENTERS_TYPE: '1' } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^ {2}<datasetPresenter name="A_RSRC"/);
+  assert.match(result.stdout, /<\/datasetPresenter>\n\n {2}<datasetPresenter name="B_RSRC"/);
+  assert.equal(result.stdout.match(/<datasetPresenter /g).length, 2);
+});

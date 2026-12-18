@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { defaultExec } from './tools/exec.js';
-import { resolveApiCommonData } from './tools/apicommondata.js';
+import { resolveApiCommonData, resolveMassSpecTransform } from './tools/apicommondata.js';
 import { resolveStudyWrangler } from './tools/study-wrangler.js';
 
 export const ASK = 'ask the data loader which validation workspace root to use';
@@ -53,7 +53,7 @@ function envProblem(v) {
   return null;
 }
 
-const RESOLVERS = { apiCommonData: resolveApiCommonData, studyWrangler: resolveStudyWrangler };
+const RESOLVERS = { apiCommonData: resolveApiCommonData, massSpecTransform: resolveMassSpecTransform, studyWrangler: resolveStudyWrangler };
 
 /**
  * resolveTool(name) -> { tool } | { missing }, cached, for a workspace handle
