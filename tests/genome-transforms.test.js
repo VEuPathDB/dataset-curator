@@ -4,7 +4,7 @@ import { decode, features, getAttr, idOf, parseGff, serializeGff } from '../shar
 import { applyIdPolicy } from '../shared/scripts/genome/ids.js';
 import { addMrnaToGeneCds } from '../shared/scripts/genome/transforms/add-mrna-to-gene-cds.js';
 import { addExonPerCds } from '../shared/scripts/genome/transforms/add-exon-per-cds.js';
-import { addTranslations } from '../shared/scripts/genome/transforms/add-translations.js';
+import { addTranslations, addTranslationsProblems } from '../shared/scripts/genome/transforms/add-translations.js';
 import { parentOrphanRnas } from '../shared/scripts/genome/transforms/parent-orphan-rnas.js';
 import { CANONICAL_ORDER, runTransforms, transformProblems } from '../shared/scripts/genome/transforms/index.js';
 import { claimIds } from '../shared/scripts/genome/transforms/claim-ids.js';
@@ -189,6 +189,32 @@ test('addTranslations falls back to the input transcript ID only one-to-one', ()
   assert.equal(translationOf(r.graph, 'T2'), null);
   assert.deepEqual(r.via, { proteinId: 1, transcriptId: 1 });
   assert.deepEqual(r.findings.map((f) => [f.check, f.severity, f.sample]), [['unmatchedProtein', 'error', ['T2']]]);
+});
+
+test('addTranslations with proteinIdSuffix matches a protein named as the input transcript ID plus the suffix', () => {
+  const policy = settle([...coding('gene-A', 'rna-A1'), ...coding('gene-B', 'rna-B1', ';protein_id=P2.1')]);
+  const r = addTranslations(policy.graph, { proteinIdSuffix: '.polypeptide' },
+    { proteins: new Map(Object.entries({ 'rna-A1.polypeptide': 'MA', 'rna-A1': 'MX', 'P2.1': 'MB' })), inputIdOf: policy.inputIdOf });
+  assert.equal(translationOf(r.graph, 'A1'), 'MA');
+  assert.equal(translationOf(r.graph, 'B1'), 'MB');
+  assert.deepEqual(r.via, { proteinId: 1, transcriptId: 1 });
+  assert.deepEqual(r.findings.map((f) => [f.check, f.sample]), [['unclaimedProtein', ['rna-A1']]]);
+});
+
+test('addTranslations with proteinIdPrefix and proteinIdSuffix matches a protein named with both around the input transcript ID', () => {
+  const policy = settle(coding('gene-A', 'rna-A1'));
+  const r = addTranslations(policy.graph, { proteinIdPrefix: 'cds.', proteinIdSuffix: '-p1' },
+    { proteins: new Map(Object.entries({ 'cds.rna-A1-p1': 'MA' })), inputIdOf: policy.inputIdOf });
+  assert.equal(translationOf(r.graph, 'A1'), 'MA');
+  assert.deepEqual(r.findings, []);
+});
+
+test('addTranslations args: proteinIdPrefix and proteinIdSuffix must be non-empty strings; nothing else is allowed', () => {
+  assert.deepEqual(addTranslationsProblems({}), []);
+  assert.deepEqual(addTranslationsProblems({ proteinIdPrefix: 'cds.', proteinIdSuffix: '.polypeptide' }), []);
+  assert.deepEqual(addTranslationsProblems({ proteinIdSuffix: '' }), ['args.proteinIdSuffix must be a non-empty string']);
+  assert.deepEqual(addTranslationsProblems({ proteinIdPrefix: 7 }), ['args.proteinIdPrefix must be a non-empty string']);
+  assert.deepEqual(addTranslationsProblems({ suffix: '.p' }), ['unknown args: suffix']);
 });
 
 test('a CDS protein_id missing from the proteins falls back to the input transcript ID', () => {
