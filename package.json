@@ -1152,6 +1152,9 @@
     "scripts/genome/transforms/index.js": [
       "verify-genome"
     ],
+    "scripts/genome/transforms/missing-as-dot.js": [
+      "verify-genome"
+    ],
     "scripts/genome/transforms/parent-orphan-rnas.js": [
       "verify-genome"
     ],
