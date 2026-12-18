@@ -140,6 +140,14 @@ instead of by accession. Survey and build map each such name to its row's
 GenBank or RefSeq accession in the FASTA (`sequenceNameResolved` info finding;
 `sequenceNames` in `survey.json` and `build/build.json`). From then on the
 accession is the sequence's input ID, so an `ids.tsv` sequence line names it.
+
+A provider GFF may instead name a sequence by another accession than the
+assembly's (a WGS contig ID for a chromosome the assembly gives as `CM…`).
+Confirm the two are the same sequence, then write an `ids.tsv` sequence line,
+GFF ID as `old` and the FASTA ID as `new`. Survey (when `ids.tsv` exists) and
+build resolve such a line before anything else, as they do a Sequence-Name
+(`source` `ids.tsv` in `sequenceNames`), and the GFF ID becomes a
+`PreviousSequenceIDs` alias.
 functional then writes an `aliases` dataset `PreviousSequenceIDs`
 (`idType` previous id, `target` NASequence, `viewName` ExternalNASequence),
 one row per sequence: its loaded ID (after `ids.tsv`) and the provider's name.
