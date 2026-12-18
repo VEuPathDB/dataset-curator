@@ -571,6 +571,14 @@ the final transcripts, so it comes after every structural transform and before
 input ID as NCBI wrote it (the `old` column of `ids.default.tsv`) and apply in
 the ID pass, before the transforms; IDs a transform creates follow from them.
 
+`dropFeaturesOn` (`args.sequences`: names as the input GFF writes them, before
+the assembly report resolves them to accessions) runs first and removes every
+feature and `##sequence-region` line on those sequences; their sequences still
+load from the FASTA. Partitions are planned from the FASTA plus the sequences
+the transformed GFF still uses, so a dropped sequence missing from the FASTA
+is no error. `report` re-counts the provider GFF after the drops and explains
+a drop only down to that count, per partition.
+
 Each command checks its predecessor's checksums and refuses stale input:
 `finalize` refuses when `recipe.json`, `ids.tsv`, `partitions.tsv` or any
 `build/` file changed since `build`. `build` and `finalize` stage into

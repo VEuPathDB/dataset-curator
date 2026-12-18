@@ -180,3 +180,47 @@ test('equal or higher counts produce no drop', () => {
   });
   assert.deepEqual(result, { drops: [], findings: [] });
 });
+
+const dropRecipe = { transforms: [{ name: 'dropFeaturesOn', args: { sequences: ['ctg1'] } }] };
+
+test('a drop down to the provider count after dropFeaturesOn is info', () => {
+  const { drops, findings } = compareStages({
+    stages: stages({ delivered: { counts: { genes: { protein_coding_gene: 90 }, transcripts: { mRNA: 108 }, proteins: 99 } } }),
+    recipe: dropRecipe,
+    afterDrops: { structure: { nuclear: counts({ genes: { protein_coding_gene: 90 }, transcripts: { mRNA: 108 }, proteins: 99 }) } }
+  });
+  assert.equal(drops.find((d) => d.metric === 'genes').cause, 'on sequences dropped by recipe (dropFeaturesOn) to 90');
+  assert.ok(findings.every((f) => f.severity === 'info'));
+});
+
+test('dropFeaturesOn explains only down to its own count; the rest is a warning', () => {
+  const { findings } = compareStages({
+    stages: stages({ delivered: { counts: { genes: { protein_coding_gene: 80 } } } }),
+    recipe: dropRecipe,
+    afterDrops: { structure: { nuclear: counts({ genes: { protein_coding_gene: 90 } }) } }
+  });
+  const genes = findings.find((f) => f.sample[0] === 'nuclear genes');
+  assert.equal(genes.severity, 'warning');
+  assert.match(genes.message, /10 unexplained$/);
+});
+
+test('dropFeaturesOn explains nothing in a partition it left alone', () => {
+  const { findings } = compareStages({
+    stages: stages({ delivered: { counts: { genes: { protein_coding_gene: 90 } } } }),
+    recipe: dropRecipe,
+    afterDrops: { structure: { nuclear: counts() } }
+  });
+  assert.equal(findings.find((f) => f.sample[0] === 'nuclear genes').severity, 'warning');
+});
+
+test('functional ids on dropped sequences are info, with strips counted after the drops', () => {
+  const recipe = { transforms: [...dropRecipe.transforms, { name: 'stripAttributes', args: { type: 'gene', keys: ['gene'] } }] };
+  const { drops, findings } = compareStages({
+    stages: stages({ delivered: { functional: { geneName: fn('gene', 1000) } } }),
+    recipe,
+    afterDrops: { functional: { geneName: fn('gene', 1100) } },
+    afterStrips: { geneName: fn('gene', 1000) }
+  });
+  assert.equal(drops[0].cause, 'on sequences dropped by recipe (dropFeaturesOn) to 1100; stripped by recipe (gene: gene) to 1000');
+  assert.deepEqual(findings.map((f) => f.severity), ['info']);
+});
