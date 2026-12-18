@@ -41,6 +41,7 @@ dataset-curator/
 │   ├── verify-chipseq/                     # Verification: validate, then mark ready or send back
 │   ├── verify-genome/                      # Verification: preprocess, amend, validate and deliver an annotated genome
 │   ├── verify-functional-update/           # Verification: map columns, convert against the released GFF, validate and deliver
+│   ├── verify-proteomics/                  # Verification: inventory the supplement, map and convert each entry, validate and deliver
 │   ├── load-proposals/                     # Phase 2: render proposals on rebuild branches
 │   └── sample-annotations-to-stf/          # Utility: sample annotations to STF
 ├── shared/                                 # Canonical source for files shared across skills

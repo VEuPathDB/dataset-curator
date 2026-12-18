@@ -4,6 +4,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as proteomics from '../shared/scripts/dataset-types/proteomics.js';
+import { datasetsOf, entryDeliveries, entryTypeErrors } from '../shared/scripts/dataset-types/_common.js';
 
 const src = new URL('./fixtures/proposals/MSV000101814/', import.meta.url).pathname;
 const QUANT = 'quantitativeMassSpecProfiles';
@@ -34,6 +35,7 @@ function editDatasets(dir, edit) {
 }
 
 const TMT = `${QUANT}/Stefely_Encystation_TMT`;
+const LFQ = `${QUANT}/Stefely_Encystation_LFQ`;
 const overrideEntries = () => [
   { datasetClass: QUANT, name: 'Stefely_Encystation_TMT', version: '2026-12-16', organism: 'acasNeff2021', props: { hasTimeSeries: 'true' }, staged: 'tmt.tab', samples: [{ sampleId: 'T0', label: 'Trophozoite 0h' }] },
   { datasetClass: PEPTIDE, name: 'Stefely_Encystation_TMT_peptides', version: '2026-12-16', organism: 'acasNeff2021', props: { genomeVersion: '$$genomeVersion$$', fileNameRegex: '.*\\.tab$' }, staged: 'peptides.tab', samples: [{ sampleId: 'P1', label: 'Peptides' }] }
@@ -314,6 +316,17 @@ test('checkCurated reports a sample without a non-empty sampleId and label', (t)
   assert.deepEqual(proteomics.checkCurated(dir), [`entry ${TMT}: sample 2 needs sampleId and label`]);
 });
 
+test('deriveEntries and checkCurated refuse a sampleId that is not a safe file name', (t) => {
+  const dir = staged(t);
+  for (const id of ['../x', 'a/b', 'a\\b', 'a b', '..']) {
+    const bad = overrideEntries();
+    bad[0].samples = [{ sampleId: 'A', label: 'A' }, { sampleId: id, label: 'B' }];
+    assert.throws(() => proteomics.deriveEntries(dir, bad, classDefs), /sample 1 sampleId .* cannot be a file name/);
+  }
+  editSamples(dir, (e) => { e[TMT].samples[2] = { ...e[TMT].samples[2], sampleId: '../T24' }; });
+  assert.match(proteomics.checkCurated(dir).join('\n'), new RegExp(`entry ${TMT}: sample 2 sampleId \\.\\./T24 cannot be a file name`));
+});
+
 test('deriveEntries refuses two entries with the same class and name', (t) => {
   const dir = staged(t);
   const twice = overrideEntries();
@@ -362,4 +375,28 @@ test('presenterProblems reports an undeclared injector prop in a hand-edited pre
   writeCurated(dir, 'presenter.json', p);
   assert.deepEqual(proteomics.presenterProblems(dir), [`entry ${TMT}: injectorProps.hasPTMs is not a ${QUANT_INJECTOR} prop`]);
   assert.throws(() => proteomics.renderPresenters(dir, { build: '02' }), /injectorProps\.hasPTMs is not a/);
+});
+
+test('a two-organism proposal delivers and checks each entry under its own organism only', (t) => {
+  const dir = staged(t);
+  const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf-8'));
+  m.organisms.push({ proposedOrganismAbbrev: 'acasC32023', source: 'loaded', project: 'AmoebaDB' });
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(m));
+  editSamples(dir, (e) => { e[LFQ].organism = 'acasC32023'; });
+  const entries = datasetsOf(dir, m);
+  const placed = (c, short) => ({
+    ...classDefs[c], datasetNamePattern: `\${organismAbbrev}_${short}_\${name}_RSRC`,
+    delivery: { dir: `\${projectName}/\${organismAbbrev}/${short}/\${name}/\${version}/final`, file: null }
+  });
+  const classOf = (c) => placed(c, c === QUANT ? 'quantitativeMassSpec' : 'massSpec');
+  const where = entryDeliveries(m, entries, { classOf, datasetType: proteomics, dir });
+  assert.deepEqual(where.map((w) => `${w.organism} ${w.entry.name}`), [
+    'acasNeff2021 Stefely_Encystation_TMT',
+    'acasNeff2021 Stefely_Encystation_TMT_peptides',
+    'acasC32023 Stefely_Encystation_LFQ'
+  ]);
+  const check = () => entryTypeErrors(entries, { manifest: m, datasetType: proteomics, classOf, proposalDir: dir });
+  assert.deepEqual(check(), []);
+  editSamples(dir, (e) => { e[LFQ].organism = 'nobody'; });
+  assert.deepEqual(check(), [`${QUANT} Stefely_Encystation_LFQ: entry ${LFQ}: samples.json names no organism of the manifest`]);
 });

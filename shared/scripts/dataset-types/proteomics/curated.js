@@ -1,7 +1,7 @@
-import { loadManifest, readCuratedJson, readInputJson, stagedFileInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, DATASET_SCHEMA_VERSION } from '../_common.js';
+import { join } from 'node:path';
+import { loadManifest, readCuratedJson, readInputJson, stagedFileInputName, assertValidDataset, assertCuratedAgreeWith, datasetsOf, readLocal, DATASET_SCHEMA_VERSION } from '../_common.js';
 
 export const SAMPLES_FILENAME = 'samples.json';
-export const repositoryInputName = (accession) => `${accession}_repository.json`;
 export const SAMPLES_SCHEMA_VERSION = 1;
 const OVERRIDE_KEYS = ['datasetClass', 'name', 'version', 'organism', 'props', 'staged', 'samples'];
 
@@ -10,8 +10,13 @@ const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 export const entryKey = (e) => `${e.datasetClass}/${e.name}`;
 const isText = (v) => typeof v === 'string' && v !== '';
 const hasNoOrganism = (organism) => organism === undefined || organism === null || organism === '';
-const sampleProblems = (key, samples) => (Array.isArray(samples) ? samples : []).flatMap((s, i) =>
-  (isObject(s) && isText(s.sampleId) && isText(s.label) ? [] : [`entry ${key}: sample ${i} needs sampleId and label`]));
+/** Whether a sampleId can name the sample's output files: no path separators, whitespace or "..". */
+export const isSafeSampleId = (id) => isText(id) && !/[/\\\s]/.test(id) && !id.includes('..');
+export const unsafeSampleIdMessage = (id) => `sampleId ${id} cannot be a file name: no /, \\, whitespace or ..`;
+const sampleProblems = (key, samples) => (Array.isArray(samples) ? samples : []).flatMap((s, i) => {
+  if (!(isObject(s) && isText(s.sampleId) && isText(s.label))) return [`entry ${key}: sample ${i} needs sampleId and label`];
+  return isSafeSampleId(s.sampleId) ? [] : [`entry ${key}: sample ${i} ${unsafeSampleIdMessage(s.sampleId)}`];
+});
 
 /** The manifest organism an entry names, by its settled or its proposed abbreviation (samples.json keeps the proposed one). */
 export const manifestOrganism = (m, named) => m.organisms.find((o) => o.organismAbbrev === named || o.proposedOrganismAbbrev === named);
@@ -47,9 +52,12 @@ export function deriveEntries(dir, overrideEntries, classDefs) {
 }
 
 /** The one organism an entry loads into, as samples.json names it, by the manifest's settled abbreviation. */
-export function entryOrganisms(dir, entry) {
-  const named = readCuratedJson(dir, SAMPLES_FILENAME).entries?.[entryKey(entry)]?.organism;
-  const o = manifestOrganism(loadManifest(dir), named);
+export function entryOrganisms(dir, entry, { manifest, read = readLocal } = {}) {
+  const path = join(dir, 'curated', SAMPLES_FILENAME);
+  const text = read(path);
+  if (text === null) throw new Error(`Required curated file missing: ${path}`);
+  const named = JSON.parse(text).entries?.[entryKey(entry)]?.organism;
+  const o = manifestOrganism(manifest ?? loadManifest(dir), named);
   if (!o) throw new Error(`entry ${entryKey(entry)}: samples.json names no organism of the manifest`);
   return [o.organismAbbrev ?? o.proposedOrganismAbbrev];
 }
