@@ -206,3 +206,19 @@ test('provider features entries carry the provider\'s name and annotation versio
   for (const e of entries) assert.deepEqual([e.name, e.version], ['Lab', '2026-12-04']);
   assert.equal(entries.find((e) => e.datasetClass === 'NoPreprocess_primary_genome_features').props.source, 'Lab');
 });
+
+test('runExportPred follows the project: true for PlasmoDB only, and a given value still wins', () => {
+  const workArea = genomeWorkArea();
+  const inProject = (project, given = { orthomclAbbrev: 'tfak' }) => {
+    const { dir, manifest } = genomeProposal();
+    const organisms = [{ ...manifest.organisms[0], project }];
+    return genome.preprocessedAmendment({ workArea, proposalDir: dir, manifest: { ...manifest, organisms }, given });
+  };
+  const plasmo = inProject('PlasmoDB');
+  assert.equal(plasmo.organism.runExportPred, 'true');
+  assert.equal(plasmo.sources['organism.runExportPred'], 'project PlasmoDB');
+  assert.equal(inProject('FungiDB').organism.runExportPred, 'false');
+  const given = inProject('PlasmoDB', { orthomclAbbrev: 'tfak', runExportPred: 'false' });
+  assert.equal(given.organism.runExportPred, 'false');
+  assert.equal(given.sources['organism.runExportPred'], 'given (--organism runExportPred)');
+});
