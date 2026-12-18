@@ -140,6 +140,11 @@ instead of by accession. Survey and build map each such name to its row's
 GenBank or RefSeq accession in the FASTA (`sequenceNameResolved` info finding;
 `sequenceNames` in `survey.json` and `build/build.json`). From then on the
 accession is the sequence's input ID, so an `ids.tsv` sequence line names it.
+functional then writes an `aliases` dataset `PreviousSequenceIDs`
+(`idType` previous id, `target` NASequence, `viewName` ExternalNASequence),
+one row per sequence: its loaded ID (after `ids.tsv`) and the provider's name.
+Its entry takes `$$genomeVersion$$` and the assembly report as its source; the
+`ids` validator checks its IDs against the final FASTA.
 
 survey writes `<work>/survey.json` with its findings and a `suggestedRecipe`;
 it does not write `recipe.json`. Show the user every finding, then copy

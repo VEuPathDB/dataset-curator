@@ -5,6 +5,7 @@ import { finding } from '../checks.js';
 import { extractDatasets } from '../functional/classes.js';
 import { fileText } from '../functional/writers.js';
 import { resolveFeatures } from '../functional/ids.js';
+import { previousSequenceIdsDataset } from '../functional/previous-sequence-ids.js';
 import { functionalPaths, newFunctionalRecord } from '../functional/record.js';
 import { partitionName, readGenomeBuild } from '../genome-build.js';
 import { parseGff } from '../gff.js';
@@ -74,7 +75,8 @@ export function runFunctional({ workDir }) {
   const ctx = { source, taxonId, date };
   const { features, unresolved, notLoaded, codingTranscripts } = readFeatures(build, workDir);
   const extracted = extractDatasets(features, { source, codingTranscripts, provider: annotation?.source === 'provider' });
-  const datasets = extracted.datasets.map((d) => {
+  const previousSequenceIds = previousSequenceIdsDataset(build, workDir);
+  const datasets = [...extracted.datasets, ...(previousSequenceIds ? [previousSequenceIds] : [])].map((d) => {
     const text = fileText(d, ctx);
     return { ...d, text, sha256: sha256(text) };
   });
