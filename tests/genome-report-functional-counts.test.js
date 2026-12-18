@@ -32,6 +32,16 @@ test('delivered counts sum dataset names of a class', () => {
   });
 });
 
+test('delivered counts leave out sequence-level datasets, which the provider GFF does not carry', () => {
+  const record = {
+    datasets: [
+      { datasetClass: 'aliases', name: 'gbProteinId', file: 'aliases.txt', rows: 4, ids: { level: 'transcript', count: 4 } },
+      { datasetClass: 'aliases', name: 'PreviousSequenceIDs', file: 'aliases.txt', rows: 94, ids: { level: 'sequence', count: 94 } }
+    ]
+  };
+  assert.deepEqual(deliveredFunctionalCounts(record), { aliases: { ids: 4, rows: 4, level: 'transcript' } });
+});
+
 test('provider counts on a raw NCBI gene-CDS model', () => {
   const counts = provider(
     gffLine(CM, 'gene', 100, 900, '+', 'ID=gene-G1;gene=abc'),

@@ -186,6 +186,16 @@ test('a functional dataset whose url is null gets an empty url, for every class 
   assert.deepEqual(entries.filter((e) => classesWithUrl.includes(e.datasetClass)).map((e) => e.props.url), ['', '']);
 });
 
+test('a sequence-level functional dataset takes the genome version and the assembly report as its source', () => {
+  const props = { idType: 'previous id', target: 'NASequence', viewName: 'ExternalNASequence', url: '', urlUsesSecondaryId: '' };
+  const functionalDatasets = [{ datasetClass: 'aliases', name: 'PreviousSequenceIDs', file: 'aliases.txt', level: 'sequence', text: 'CM1\tchr1\n', props }];
+  const records = readPreprocessed(genomeWorkArea({ functionalDatasets }));
+  const [entry] = entriesFrom(records).filter((e) => e.name === 'PreviousSequenceIDs');
+  assert.equal(entry.version, '$$genomeVersion$$');
+  assert.deepEqual(entry.source, { type: 'url', urls: [records.fetch.files.report.url] });
+  assert.deepEqual(entry.props, { columnSpec: 'primary_identifier', ...props });
+});
+
 test('the presenter injector is AnnotatedGenomeWithNonNuclear only when the entries load an organelle partition', () => {
   const INJECTOR = /className="org\.apidb\.apicommon\.model\.datasetInjector\.(\w+)">/;
   const { dir, amendment } = amendedProposal(genomeWorkArea());

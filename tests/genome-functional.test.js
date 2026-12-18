@@ -57,6 +57,29 @@ test('functional writes each dataset under final/function and lists it in functi
   assert.deepEqual(JSON.parse(read(workDir, 'functional.json')), record);
 });
 
+test('provider sequence names resolved by the assembly report become a PreviousSequenceIDs alias, after ids.tsv renames', () => {
+  const workDir = functionalWorkDir();
+  const idsText = 'level\told\tnew\nsequence\tCM000003.1\tMITO_1\n';
+  writeFileSync(join(workDir, 'ids.tsv'), idsText);
+  const buildPath = join(workDir, 'genome-build.json');
+  const build = JSON.parse(read(workDir, 'genome-build.json'));
+  build.sequenceNames = [{ name: 'contig_9', accession: 'CM000003.1' }, { name: 'contig_1', accession: CM }];
+  build.ids = { file: 'ids.tsv', sha256: sha256File(join(workDir, 'ids.tsv')), applied: 1 };
+  writeFileSync(buildPath, `${JSON.stringify(build, null, 2)}\n`);
+  const record = runFunctional({ workDir });
+  const alias = record.datasets.at(-1);
+  assert.deepEqual([alias.datasetClass, alias.name, alias.rows, alias.ids], ['aliases', 'PreviousSequenceIDs', 2, { level: 'sequence', count: 2 }]);
+  assert.deepEqual(alias.props, { idType: 'previous id', target: 'NASequence', viewName: 'ExternalNASequence', url: '', urlUsesSecondaryId: '' });
+  assert.equal(read(workDir, 'final/function/aliases/PreviousSequenceIDs/aliases.txt'), `${CM}\tcontig_1\nMITO_1\tcontig_9\n`);
+  writeFileSync(join(workDir, 'ids.tsv'), `${idsText}sequence\tCM000001.1\tCHR_1\n`);
+  refuses(() => runFunctional({ workDir }), 'does not match genome-build.json');
+});
+
+test('a GFF that names its sequences by accession gets no PreviousSequenceIDs alias', () => {
+  const record = runFunctional({ workDir: functionalWorkDir() });
+  assert.ok(!record.datasets.some((d) => d.name === 'PreviousSequenceIDs'));
+});
+
 test('a GCF_ accession is RefSeq, in dataset names and GAF columns', () => {
   const workDir = functionalWorkDir({ accession: 'GCF_000000001.1' });
   const record = runFunctional({ workDir });
