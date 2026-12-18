@@ -8,7 +8,7 @@ import { planPartitions } from '../partitions.js';
 import { BUILD_FILES, generator } from '../record.js';
 import { compareStages } from '../report/compare.js';
 import { countGenome, emptyCounts, qualifierInventory } from '../report/counts.js';
-import { deliveredFunctionalCounts, providerFunctionalCounts } from '../report/functional-counts.js';
+import { ATTRIBUTE_STEPS, deliveredFunctionalCounts, providerFunctionalCounts } from '../report/functional-counts.js';
 import { dropFeaturesOn, inputSequenceNames } from '../transforms/drop-features-on.js';
 import { REPORT_FILES, REPORT_SCHEMA_VERSION, reportPaths } from '../report/record.js';
 import { renderReport, renderSummary } from '../report/render.js';
@@ -44,7 +44,7 @@ async function providerStage(workDir, build, recipe) {
     : [];
   const plan = planPartitions({ sequenceIds: inputs.sequenceIds, report: inputs.report, overrides, renames });
   const ids = { idPolicy: recipe.idPolicy, idsEntries, sequenceIds: inputs.sequenceIds, provider: fetched.record.annotation?.source === 'provider' };
-  const strips = recipe.transforms.filter((t) => t.name === 'stripAttributes');
+  const strips = recipe.transforms.filter((t) => ATTRIBUTE_STEPS.has(t.name));
   const inputIdOf = new Map([...renames].map(([old, renamed]) => [renamed, old]));
   const placed = new Map(plan.partitions.flatMap((p) => p.sequences.map((s) => [inputIdOf.get(s.id) ?? s.id, p])));
   const partitionOf = (seqId) => (placed.has(seqId) ? basename(placed.get(seqId).dir) : null);

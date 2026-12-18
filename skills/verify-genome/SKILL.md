@@ -171,6 +171,14 @@ agrees to load those sequences unannotated, add
 `recipe.json`, listing them as the GFF names them. Never add it on your own:
 it removes annotation. The genome report shows what it removed as info drops.
 
+When a provider GFF (Companion) puts EC numbers in transcript Notes, as
+`Note=3.1.3.16 (Protein-serine/threonine phosphatase)`, and the user wants them
+loaded as EC, add `{ "name": "ecFromNote" }`. It moves each such Note to
+`EC_number` on the transcript's CDS, so functional writes an
+`EnzymeCommissionAssociations` dataset; a transcript with no CDS (a pseudogene
+loads no protein) keeps its Note as a comment (`ecNoteKept` info). The report
+names it as the cause of the fewer comments. Never add it on your own.
+
 **ID prompt 1.** Ask the user: do any sequence, gene, transcript or protein IDs
 need changing before the trial? `ids.default.tsv` appears after the first build
 and shows the default IDs, so the first build is how the user sees them. A

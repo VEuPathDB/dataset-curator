@@ -586,6 +586,13 @@ the transformed GFF still uses, so a dropped sequence missing from the FASTA
 is no error. `report` re-counts the provider GFF after the drops and explains
 a drop only down to that count, per partition.
 
+`ecFromNote` (no args) moves a transcript `Note` that is exactly an EC number
+and a name in parentheses (Companion's form) to `EC_number` on that
+transcript's CDS, appending to any there, and keeps the Note's other values. A
+transcript without a CDS keeps the Note (`ecNoteKept` info). `report` applies
+it with `stripAttributes` (`ATTRIBUTE_STEPS`) when counting what the provider
+GFF should deliver.
+
 Each command checks its predecessor's checksums and refuses stale input:
 `finalize` refuses when `recipe.json`, `ids.tsv`, `partitions.tsv` or any
 `build/` file changed since `build`. `build` and `finalize` stage into

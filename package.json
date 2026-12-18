@@ -1161,6 +1161,9 @@
     "scripts/genome/transforms/drop-features-on.js": [
       "verify-genome"
     ],
+    "scripts/genome/transforms/ec-from-note.js": [
+      "verify-genome"
+    ],
     "scripts/genome/transforms/strip-attributes.js": [
       "verify-genome"
     ],
