@@ -398,6 +398,22 @@ test('a GFF naming its sequences by the report\'s Sequence-Name builds as if it 
     [['info', 2, [`chr1=${CM}`, `scaffold2=${KZ}`]]]);
 });
 
+test('an ids.tsv sequence line naming a GFF-only sequence by its FASTA accession builds as if the GFF used the accession', async () => {
+  const gff = TINY_GFF.split('\n').map((line) => {
+    const cols = line.split('\t');
+    if (cols.length === 9) return [cols[0] === CM ? 'WGS000001.1' : cols[0], ...cols.slice(1)].join('\t');
+    return line.replace(`##sequence-region ${CM} `, '##sequence-region WGS000001.1 ');
+  }).join('\n');
+  const { workDir, apiCommonData } = await surveyedWorkDir({ gff });
+  writeFileSync(join(workDir, 'ids.tsv'), `level\told\tnew\nsequence\tWGS000001.1\t${CM}\n`);
+  writeRecipe(workDir, { ...TINY_RECIPE, ids: 'ids.tsv' });
+  const record = await runBuild({ workDir, apiCommonData, now: FIXED_NOW });
+  assert.equal(read(workDir, 'build/normalized.gff3'), TINY_NORMALIZED);
+  assert.deepEqual(record.sequenceNames, [{ name: 'WGS000001.1', accession: CM, source: 'ids.tsv' }]);
+  assert.equal(record.ids.applied, 1);
+  assert.ok(!record.findings.some((f) => f.check === 'seqIdNotInFasta' || f.check === 'notInReport'));
+});
+
 test('dropFeaturesOn on a sequence missing from the FASTA leaves it out of the partitions', async () => {
   const extra = [`##sequence-region ORPHAN1 1 500`, gffLine('ORPHAN1', 'gene', 10, 90, '+', 'ID=gene-ORPH;gene_biotype=protein_coding'),
     gffLine('ORPHAN1', 'CDS', 10, 90, '+', 'ID=cds-ORPH;Parent=gene-ORPH;protein_id=ORPH.1')].join('\n');
