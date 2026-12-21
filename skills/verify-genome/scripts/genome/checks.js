@@ -1,5 +1,6 @@
 import { featureGroups, features, getValues, idOf, indexGraph, parentsOf, seqIdsOf, spanLabel } from './gff.js';
 import { levelOf } from './feature-types.js';
+import { frameshiftRuns } from './frameshift.js';
 import { ALLOWED_EXTRA_KEYS, isfTrees } from './isf-map.js';
 import { MISSING } from './transforms/missing-as-dot.js';
 
@@ -92,6 +93,7 @@ function structureFindings(groups, childrenOf) {
     const placed = (e) => cds.filter((c) => contains(e, c)).length;
     return exons.length > 0 && (cds.some((c) => !exons.some((e) => contains(e, c))) || exons.some((e) => placed(e) > 1));
   };
+  const frameshifted = (g) => frameshiftRuns(kids(g).filter((f) => f.type === 'exon'), kids(g).filter((f) => f.type === 'CDS')) !== null;
   return [
     finding('structure', 'geneCdsNoRna', 'error',
       genes.filter((g) => hasCds(g) && !hasRna(g)).map(groupLabel),
@@ -110,7 +112,10 @@ function structureFindings(groups, childrenOf) {
       'gene or RNA lines with no ID; ISF dies on them, fix the input GFF'),
     finding('structure', 'strandMismatch', 'error', genes.filter((g) => g.id !== null && strandsOf(g).size > 1).map(groupLabel),
       'genes whose transcripts or exons are not all on the gene\'s strand; ISF dies on them, fix the input GFF'),
-    finding('structure', 'cdsOutsideExons', 'error', transcripts.filter(cdsOutsideExons).map(groupLabel),
+    finding('structure', 'frameshiftCds', 'error', transcripts.filter((g) => cdsOutsideExons(g) && frameshifted(g)).map(groupLabel),
+      'transcripts whose CDS shifts frame by 1 or 2 bases inside one exon (ribosomal frameshift); ISF dies on them',
+      { transforms: [{ name: 'mergeFrameshiftCds' }] }),
+    finding('structure', 'cdsOutsideExons', 'error', transcripts.filter((g) => cdsOutsideExons(g) && !frameshifted(g)).map(groupLabel),
       'transcripts with a CDS segment outside their exons or several CDS segments in one exon; ISF dies on them, fix the input GFF')
   ].filter((f) => f.count);
 }

@@ -184,6 +184,13 @@ agrees to load those sequences unannotated, add
 `recipe.json`, listing them as the GFF names them. Never add it on your own:
 it removes annotation. The genome report shows what it removed as info drops.
 
+A `frameshiftCds` error (a CDS that shifts frame by 1 or 2 bases inside one
+exon, as RefSeq writes ribosomal frameshift genes) comes with
+`{ "name": "mergeFrameshiftCds" }` in the suggested recipe. It joins the
+segments (`frameshiftCdsMerged` info); the protein then comes from
+`addTranslations`, and without a protein file the transform warns
+`frameshiftWithoutProtein`.
+
 When a provider GFF (Companion) puts EC numbers in transcript Notes, as
 `Note=3.1.3.16 (Protein-serine/threonine phosphatase)`, and the user wants them
 loaded as EC, add `{ "name": "ecFromNote" }`. It moves each such Note to

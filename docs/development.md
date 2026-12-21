@@ -597,6 +597,14 @@ the gene's own ID is left out; a gene with no such Dbxref is a
 `viewName` `GeneFeature`, `idType` `alternate id` and no URL. Use it when
 `ids.tsv` gives genes IDs of our own, so NCBI's IDs stay searchable.
 
+`mergeFrameshiftCds` (no args) joins the CDS segments of one exon that step by
+a gap or overlap of at most 2 bases (a ribosomal frameshift, as RefSeq writes
+OAZ1, OAZ3 and PEG10) into one segment with the 5' segment's phase and
+attributes. Survey reports such transcripts as `frameshiftCds` and suggests it;
+any other CDS-outside-exon shape stays `cdsOutsideExons`. The joined CDS no
+longer encodes the shift, so the protein must come from `addTranslations`:
+without a protein file it warns `frameshiftWithoutProtein`.
+
 `ecFromNote` (no args) moves a transcript `Note` that is exactly an EC number
 and a name in parentheses (Companion's form) to `EC_number` on that
 transcript's CDS, appending to any there, and keeps the Note's other values. A
