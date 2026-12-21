@@ -613,6 +613,15 @@ exons keep type `exon`, the only sub-feature type ISF reads under a transcript.
 Survey reports such genes as `pseudogeneBareExons` and suggests it. The ID is
 the gene's after the ID policy, so an `ids.tsv` gene rename carries over.
 
+`segmentToMrna` (no args) makes each `V_gene_segment` and `C_gene_segment`
+an `mRNA`, so ISF loads its CDS as a protein (the germline segment's, computed
+by ISF: RefSeq gives these CDSs no `protein_id`) instead of a `misc_feature`
+RNA typed SO ncRNA. The CDS `exception` (rearrangement required for product)
+moves to the transcript's Note, which functional loads as a comment. `report`
+counts its changes as the cause of the fewer `misc_feature` genes and
+transcripts. Survey never suggests it: whether these segments are genes is the
+data loader's call.
+
 `ecFromNote` (no args) moves a transcript `Note` that is exactly an EC number
 and a name in parentheses (Companion's form) to `EC_number` on that
 transcript's CDS, appending to any there, and keeps the Note's other values. A

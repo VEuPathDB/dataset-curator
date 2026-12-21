@@ -133,6 +133,15 @@ test('a structural transform leaves delivered to trial drops as warnings', () =>
   assert.deepEqual(findings.map((f) => [f.severity, f.message]), [['warning', 'nuclear genes: 100 delivered, 99 in the trial load']]);
 });
 
+test('segmentToMrna explains misc_feature gene and transcript drops up to its changes', () => {
+  const { drops, findings } = compareStages({
+    stages: stages({ provider: { counts: { genes: { protein_coding_gene: 100, misc_feature_gene: 3 } } }, delivered: { counts: { genes: { protein_coding_gene: 103 } } } }),
+    recipe: { transforms: [{ name: 'segmentToMrna' }] }, transformResults: [{ name: 'segmentToMrna', changes: 3 }]
+  });
+  assert.deepEqual(drops.map((d) => [d.metric, d.cause]), [['genes.misc_feature_gene', 'may be explained by segmentToMrna (3 changes)']]);
+  assert.deepEqual(findings.map((f) => f.severity), ['info']);
+});
+
 test('collapseSplitGenes is named on gene name and product drops, still a warning', () => {
   const { drops, findings } = compareStages({
     stages: stages({ provider: { functional: { geneName: fn('gene', 1200), productNames: fn('transcript', 100) } }, delivered: { functional: { geneName: fn('gene', 1100), productNames: fn('transcript', 90) } } }),

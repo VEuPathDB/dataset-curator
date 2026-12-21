@@ -4,11 +4,12 @@ import { DATASETS } from '../functional/classes.js';
 const isGeneCount = (metric) => /^genes(\.|$)/.test(metric);
 /**
  * The structural counts each transform can lower from provider to delivered. parentOrphanRnas puts orphans sharing
- * a span under one gene; addMrnaToGeneCds only adds.
+ * a span under one gene; addMrnaToGeneCds only adds; segmentToMrna moves V and C segments from misc_feature to coding.
  */
 const LOWERS = {
   collapseSplitGenes: (metric) => isGeneCount(metric) || /^transcripts(\.|$)/.test(metric) || metric === 'exons',
-  parentOrphanRnas: isGeneCount
+  parentOrphanRnas: isGeneCount,
+  segmentToMrna: (metric) => metric === 'genes.misc_feature_gene' || metric === 'transcripts.misc_feature'
 };
 const NAMED_ON_FUNCTIONAL = { collapseSplitGenes: new Set(['geneName', 'productNames']) };
 const UNALIGNED_CLASSES = new Set(['dbxref_simple', 'comments']);
