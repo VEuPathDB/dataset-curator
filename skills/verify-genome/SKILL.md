@@ -184,6 +184,12 @@ loaded as EC, add `{ "name": "ecFromNote" }`. It moves each such Note to
 loads no protein) keeps its Note as a comment (`ecNoteKept` info). The report
 names it as the cause of the fewer comments. Never add it on your own.
 
+When the user gives genes IDs of their own in `ids.tsv` and wants NCBI's IDs
+kept as aliases, add `"geneAliases": { "name": "<dataset name>", "dbxref":
+"GeneID", "prefix": "LOC" }` to `recipe.json` with the name they choose.
+functional writes it as a gene-level `aliases` dataset (`geneAliasMissing`
+warns about genes without that Dbxref).
+
 **ID prompt 1.** Ask the user: do any sequence, gene, transcript or protein IDs
 need changing before the trial? `ids.default.tsv` appears after the first build
 and shows the default IDs, so the first build is how the user sees them. A

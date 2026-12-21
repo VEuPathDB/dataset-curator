@@ -4,6 +4,7 @@ import { reportTaxonId } from '../assembly-report.js';
 import { finding } from '../checks.js';
 import { extractDatasets } from '../functional/classes.js';
 import { fileText } from '../functional/writers.js';
+import { geneAliasesDataset } from '../functional/gene-aliases.js';
 import { resolveFeatures } from '../functional/ids.js';
 import { previousSequenceIdsDataset } from '../functional/previous-sequence-ids.js';
 import { functionalPaths, newFunctionalRecord } from '../functional/record.js';
@@ -76,7 +77,8 @@ export function runFunctional({ workDir }) {
   const { features, unresolved, notLoaded, codingTranscripts } = readFeatures(build, workDir);
   const extracted = extractDatasets(features, { source, codingTranscripts, provider: annotation?.source === 'provider' });
   const previousSequenceIds = previousSequenceIdsDataset(build, workDir);
-  const datasets = [...extracted.datasets, ...(previousSequenceIds ? [previousSequenceIds] : [])].map((d) => {
+  const geneAliases = geneAliasesDataset(features, build.geneAliases);
+  const datasets = [...extracted.datasets, ...(previousSequenceIds ? [previousSequenceIds] : []), ...(geneAliases.dataset ? [geneAliases.dataset] : [])].map((d) => {
     const text = fileText(d, ctx);
     return { ...d, text, sha256: sha256(text) };
   });
@@ -84,7 +86,8 @@ export function runFunctional({ workDir }) {
     finding('functional', 'unresolvedFeature', 'error', unresolved, 'CDS, RNA or polypeptide features whose Parent or Derives_from chain reaches no gene; build and functional disagree, report it'),
     finding('functional', 'notLoaded', 'warning', notLoaded.map(({ id, type }) => `${id} (${type})`),
       'features with a type ISF does not load (or a gene with no loaded transcript) get no functional data'),
-    ...extracted.findings
+    ...extracted.findings,
+    ...geneAliases.findings
   ].filter((f) => f.count);
   writeDatasets(workDir, datasets);
   const record = newFunctionalRecord({ genomeBuildSha256, source, taxonId: String(taxonId), gafDate: date, datasets, findings });
