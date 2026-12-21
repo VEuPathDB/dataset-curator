@@ -14,7 +14,8 @@ export const functionalPaths = (workDir) => ({
   functionalJson: join(workDir, 'functional.json')
 });
 
-export function newFunctionalRecord({ genomeBuildSha256, source, taxonId, gafDate, datasets, findings }) {
+/** allowMissingProducts appears only when given, so a record without it reads the same as before. */
+export function newFunctionalRecord({ genomeBuildSha256, source, taxonId, gafDate, datasets, findings, allowMissingProducts = false }) {
   return {
     schemaVersion: FUNCTIONAL_SCHEMA_VERSION,
     generator: generator(),
@@ -22,6 +23,7 @@ export function newFunctionalRecord({ genomeBuildSha256, source, taxonId, gafDat
     source,
     taxonId,
     gafDate,
+    ...(allowMissingProducts ? { allowMissingProducts: true } : {}),
     datasets: datasets.map((d) => ({
       datasetClass: d.datasetClass,
       name: d.name,
