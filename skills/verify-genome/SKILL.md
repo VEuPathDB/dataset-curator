@@ -176,6 +176,12 @@ agrees to load those sequences unannotated, add
 `recipe.json`, listing them as the GFF names them. Never add it on your own:
 it removes annotation. The genome report shows what it removed as info drops.
 
+Immunoglobulin and T-cell receptor `V_gene_segment` and `C_gene_segment`
+features load by default as `misc_feature` RNAs (SO ncRNA, no protein). When
+the user wants them loaded as coding genes, add `{ "name": "segmentToMrna" }`
+before `addTranslations`. It makes them mRNAs, so ISF translates their CDS,
+and moves the CDS `exception` to the Note. Never add it on your own.
+
 When a provider GFF (Companion) puts EC numbers in transcript Notes, as
 `Note=3.1.3.16 (Protein-serine/threonine phosphatase)`, and the user wants them
 loaded as EC, add `{ "name": "ecFromNote" }`. It moves each such Note to

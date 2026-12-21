@@ -1167,6 +1167,9 @@
     "scripts/genome/transforms/ec-from-note.js": [
       "verify-genome"
     ],
+    "scripts/genome/transforms/segment-to-mrna.js": [
+      "verify-genome"
+    ],
     "scripts/genome/transforms/strip-attributes.js": [
       "verify-genome"
     ],
