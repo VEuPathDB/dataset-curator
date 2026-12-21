@@ -61,7 +61,7 @@ function writeDatasets(workDir, datasets) {
 }
 
 /** The old record goes first and the new one is written last, so functional.json never describes files that are not there. */
-export function runFunctional({ workDir }) {
+export function runFunctional({ workDir, allowMissingProducts = false }) {
   rmSync(functionalPaths(workDir).functionalJson, { force: true });
   const { build, sha256: genomeBuildSha256 } = readGenomeBuild(workDir, 'functional');
   const { genomeBuildJson } = workPaths(workDir);
@@ -74,7 +74,7 @@ export function runFunctional({ workDir }) {
   const taxonId = readTaxonId(workDir);
   const ctx = { source, taxonId, date };
   const { features, unresolved, notLoaded, codingTranscripts } = readFeatures(build, workDir);
-  const extracted = extractDatasets(features, { source, codingTranscripts, provider: annotation?.source === 'provider' });
+  const extracted = extractDatasets(features, { source, codingTranscripts, provider: annotation?.source === 'provider', allowMissingProducts });
   const previousSequenceIds = previousSequenceIdsDataset(build, workDir);
   const datasets = [...extracted.datasets, ...(previousSequenceIds ? [previousSequenceIds] : [])].map((d) => {
     const text = fileText(d, ctx);
@@ -87,7 +87,7 @@ export function runFunctional({ workDir }) {
     ...extracted.findings
   ].filter((f) => f.count);
   writeDatasets(workDir, datasets);
-  const record = newFunctionalRecord({ genomeBuildSha256, source, taxonId: String(taxonId), gafDate: date, datasets, findings });
+  const record = newFunctionalRecord({ genomeBuildSha256, source, taxonId: String(taxonId), gafDate: date, datasets, findings, allowMissingProducts });
   writeJsonAtomic(functionalPaths(workDir).functionalJson, record);
   return record;
 }

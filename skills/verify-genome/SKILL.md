@@ -270,6 +270,11 @@ When the trial passes, run:
 node scripts/genome/genome-pipeline.js functional --workDir <work>
 ```
 
+A coding transcript with no product is a `noProducts` error. When the data
+loader decides to load the genome without those products, run functional again
+with `--allowMissingProducts`: the finding becomes a warning to accept at review,
+and `functional.json` records `allowMissingProducts`. Never add it on your own.
+
 **ID prompt 2.** Show the user the built IDs (`final/<partition>/transcriptInfoAndIds`
 and the functional files) and ask the same question. A change goes back to
 `ids.tsv`, then build, finalize, `trial` (it restarts with a fresh container),

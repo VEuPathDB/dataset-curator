@@ -115,6 +115,20 @@ test('error findings are recorded after the files are written', () => {
   assert.deepEqual(JSON.parse(read(workDir, 'functional.json')).findings, record.findings);
 });
 
+test('allowMissingProducts records itself and leaves noProducts as a warning, not an error', () => {
+  const extra = [
+    gffLine(CM, 'gene', 3000, 3300, '+', 'ID=TST_0050'),
+    gffLine(CM, 'mRNA', 3000, 3300, '+', 'ID=TST_0050_mRNA;Parent=TST_0050'),
+    gffLine(CM, 'CDS', 3000, 3300, '+', 'ID=PRT5.1;Parent=TST_0050_mRNA')
+  ];
+  const workDir = functionalWorkDir({ gff3: `${FUNCTIONAL_GFF3}${extra.join('\n')}\n` });
+  const record = runFunctional({ workDir, allowMissingProducts: true });
+  assert.deepEqual(record.findings.filter((f) => f.check === 'noProducts').map((f) => [f.severity, f.sample]), [['warning', ['TST_0050_mRNA']]]);
+  assert.ok(!record.findings.some((f) => f.severity === 'error'));
+  assert.equal(JSON.parse(read(workDir, 'functional.json')).allowMissingProducts, true);
+  assert.ok(!('allowMissingProducts' in runFunctional({ workDir })));
+});
+
 test('features ISF does not load are a notLoaded warning, not an error, and get no rows', () => {
   const extra = [
     gffLine(CM, 'gene', 4000, 4100, '+', 'ID=TST_0060'),
