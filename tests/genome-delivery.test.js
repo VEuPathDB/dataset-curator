@@ -240,6 +240,21 @@ test('a provider file the manifest stages reaches fromProvider through staging, 
   assert.equal(copyStaging({ copies, staging, proposalId: 'GCA_000001.1', listed: [{ path: gffName }], dest }), null);
 });
 
+test('a staged file the data loader copied into fetch/ is offered too, and taken only when its sha256 is the manifest\'s', () => {
+  const d = delivering();
+  writeFileSync(join(d.workArea, 'fetch', 'previous_ids.txt'), 'A_0010\tOLD_0010\n');
+  const sha = createHash('sha256').update('A_0010\tOLD_0010\n').digest('hex');
+  const copies = genome.stagedCopies(d.workArea);
+  assert.deepEqual(copies.filter((c) => c.path === 'previous_ids.txt'), [{ path: 'previous_ids.txt', from: join(d.workArea, 'fetch', 'previous_ids.txt'), sha256: sha }]);
+  assert.ok(!copies.some((c) => c.path === 'fetch.json'));
+
+  const staging = { host: 'yew', root: '/data' };
+  const dest = join(d.workArea, '..', 'staged');
+  const summary = copyStaging({ copies, staging, proposalId: 'GCA_000001.1', listed: [{ path: 'previous_ids.txt', sha256: sha }], dest });
+  assert.deepEqual(summary, { host: 'yew', path: '/data/GCA_000001.1', files: ['previous_ids.txt'], copiedFrom: 'work area' });
+  assert.equal(copyStaging({ copies, staging, proposalId: 'GCA_000001.1', listed: [{ path: 'previous_ids.txt', sha256: '0'.repeat(64) }], dest }), null);
+});
+
 test('a provider file the manifest downloads by url reaches fromProvider from fetch/, not through staging', () => {
   const d = delivering();
   const gffName = FETCH_URLS.gff.split('/').at(-1);

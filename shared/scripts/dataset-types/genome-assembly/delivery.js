@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { sha256File } from '../../lib/file-hash.js';
 import { partitionName } from '../../genome/genome-build.js';
@@ -75,12 +75,20 @@ function pipelineFiles(records, workArea, commands) {
 }
 
 /** The records and the problems shared by every location, read once per delivery into the cache collectPreprocessed hands each call. */
-/** prepare-delivery: the provider files fetch placed in the work area, as local copies of what the manifest stages. */
+/**
+ * prepare-delivery: local copies of what the manifest stages: the provider files fetch recorded, and any other file the
+ * data loader copied into fetch/ (copyStaging takes one only when its sha256 is the manifest's).
+ */
 export function stagedCopies(workArea) {
   const { fetchJson, fetchDir } = workPaths(workArea);
   if (!existsSync(fetchJson)) return [];
   const { files = {} } = JSON.parse(readFileSync(fetchJson, 'utf-8'));
-  return Object.values(files).filter((f) => f?.origin === 'provider').map((f) => ({ path: f.name, from: join(fetchDir, f.name), sha256: f.sha256 }));
+  const recorded = Object.values(files).filter(Boolean);
+  const provider = recorded.filter((f) => f.origin === 'provider').map((f) => ({ path: f.name, from: join(fetchDir, f.name), sha256: f.sha256 }));
+  const known = new Set([basename(fetchJson), ...recorded.map((f) => f.name)]);
+  const others = readdirSync(fetchDir, { withFileTypes: true }).filter((e) => e.isFile() && !known.has(e.name)).map((e) => e.name).sort()
+    .map((name) => ({ path: name, from: join(fetchDir, name), sha256: sha256File(join(fetchDir, name)) }));
+  return [...provider, ...others];
 }
 
 function checkedRecords(workArea, report, cache, staged) {
