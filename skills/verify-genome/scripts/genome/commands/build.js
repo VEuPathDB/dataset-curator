@@ -2,6 +2,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { duplicateIds, formatFinding } from '../checks.js';
 import { writeFastaSubset } from '../fasta.js';
+import { geneAliasesProblems } from '../functional/gene-aliases.js';
 import { featureGroups, features, serializeGff, subsetGff } from '../gff.js';
 import { defaultExec } from '../../lib/tools/exec.js';
 import { ID_POLICIES, idsTsvText } from '../ids.js';
@@ -16,7 +17,7 @@ import {
 import { PROTEIN_UNKNOWN, verifyFetch } from './fetch.js';
 import { checkoutState, inputsOf, loadInputs, loadIsfMap, readIdsFile, readPartitionsFileWithText } from './inputs.js';
 
-const RECIPE_KEYS = ['idPolicy', 'transforms', 'ids', 'partitions'];
+const RECIPE_KEYS = ['idPolicy', 'transforms', 'ids', 'partitions', 'geneAliases'];
 
 function recipeProblems(recipe) {
   if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) return ['must be a JSON object'];
@@ -27,6 +28,7 @@ function recipeProblems(recipe) {
   for (const key of ['ids', 'partitions']) {
     if (recipe[key] !== undefined && (typeof recipe[key] !== 'string' || !recipe[key])) problems.push(`${key} must name a file in the work directory`);
   }
+  problems.push(...geneAliasesProblems(recipe.geneAliases));
   const unknown = Object.keys(recipe).filter((k) => !RECIPE_KEYS.includes(k));
   if (unknown.length) problems.push(`unknown keys: ${unknown.join(', ')}`);
   return problems;
@@ -175,6 +177,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
     warnings,
     ids: idsPath ? { file: recipe.ids, sha256: sha256(ids.text), applied: policy.applied + inputs.idsResolved } : null,
     partitionsTsv: partitionsPath ? { file: recipe.partitions, sha256: sha256(partitionsFile.text) } : null,
+    geneAliases: recipe.geneAliases ?? null,
     normalized: { path: 'build/normalized.gff3', sha256: sha256(normalizedText) },
     findings,
     partitions,

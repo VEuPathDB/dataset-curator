@@ -93,6 +93,9 @@ test('build needs a survey of the same inputs and a valid recipe', async () => {
   writeRecipe(workDir, { idPolicy: 'veupathdb', transforms: [{ name: 'renameEverything' }], extra: 1 });
   await assert.rejects(runBuild({ workDir, apiCommonData }),
     /recipe\.json: idPolicy must be one of ncbiDefault, none; transforms\[0\]: unknown transform renameEverything; .*; unknown keys: extra/);
+  writeRecipe(workDir, { idPolicy: 'ncbiDefault', transforms: [], geneAliases: { name: 'LOC GeneIDs', dbxref: 'GeneID:', other: 1 } });
+  await assert.rejects(runBuild({ workDir, apiCommonData }),
+    /geneAliases\.name must be a dataset name .*; geneAliases\.dbxref must be a Dbxref prefix without the colon; geneAliases has unknown keys: other/);
   writeFileSync(join(workDir, 'recipe.json'), '{');
   await assert.rejects(runBuild({ workDir, apiCommonData }), (e) => isBuildError(e) && /is not JSON/.test(e.problem));
   writeRecipe(workDir);
