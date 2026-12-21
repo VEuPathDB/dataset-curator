@@ -3,6 +3,7 @@ import { levelOf } from './feature-types.js';
 import { frameshiftRuns } from './frameshift.js';
 import { ALLOWED_EXTRA_KEYS, isfTrees } from './isf-map.js';
 import { MISSING } from './transforms/missing-as-dot.js';
+import { pseudogenesWithBareExons } from './transforms/add-pseudogenic-transcript.js';
 
 const SAMPLE = 20;
 export const finding = (group, check, severity, ids, message, fix = null, count = ids.length) =>
@@ -105,6 +106,8 @@ function structureFindings(groups, childrenOf) {
       'genes repeated over several lines with one ID', { transforms: [{ name: 'collapseSplitGenes' }] }),
     finding('structure', 'parentlessRna', 'error', transcripts.filter(parentless).map(groupLabel),
       'RNAs with no parent gene', { transforms: [{ name: 'parentOrphanRnas' }] }),
+    finding('structure', 'pseudogeneBareExons', 'warning', pseudogenesWithBareExons(groups, childrenOf).map(groupLabel),
+      'pseudogenes whose exons hang on the gene with no transcript; ISF drops them', { transforms: [{ name: 'addPseudogenicTranscript' }] }),
     finding('structure', 'childlessGene', 'warning', genes.filter((g) => !kids(g).length).map(groupLabel), 'genes with no children; ISF drops them'),
     finding('structure', 'cdsUnderGene', 'error', cdsUnderGene,
       'CDS whose parent is a gene that also has an RNA child; no transform moves it, fix the input GFF'),

@@ -605,6 +605,14 @@ any other CDS-outside-exon shape stays `cdsOutsideExons`. The joined CDS no
 longer encodes the shift, so the protein must come from `addTranslations`:
 without a protein file it warns `frameshiftWithoutProtein`.
 
+`addPseudogenicTranscript` (no args) puts a `pseudogenic_transcript` with ID
+`<gene>.1`, spanning the exons, between each pseudo gene (type `pseudogene`, or
+a `pseudo`/`Pseudo` key) and the exons that hang on it directly with no
+transcript, as RefSeq writes most pseudogenes; ISF drops those otherwise. The
+exons keep type `exon`, the only sub-feature type ISF reads under a transcript.
+Survey reports such genes as `pseudogeneBareExons` and suggests it. The ID is
+the gene's after the ID policy, so an `ids.tsv` gene rename carries over.
+
 `ecFromNote` (no args) moves a transcript `Note` that is exactly an EC number
 and a name in parentheses (Companion's form) to `EC_number` on that
 transcript's CDS, appending to any there, and keeps the Note's other values. A
