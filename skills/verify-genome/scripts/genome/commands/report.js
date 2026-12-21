@@ -36,8 +36,9 @@ const filled = (names, counts) => Object.fromEntries(names.map((name) => [name, 
 /** Re-plans the partitions on the provider's own sequence IDs, so each provider feature lands where the build put its sequence. */
 async function providerStage(workDir, build, recipe) {
   const fetched = verifyFetch(workDir, COMMAND);
-  const inputs = await loadInputs(fetched, COMMAND);
-  const idsEntries = build.ids ? readIdsFile(recordedFile(workDir, build.ids.file, build.ids.sha256), COMMAND).entries : [];
+  const recorded = build.ids ? readIdsFile(recordedFile(workDir, build.ids.file, build.ids.sha256), COMMAND).entries : [];
+  const inputs = await loadInputs(fetched, COMMAND, { idsEntries: recorded });
+  const { idsEntries } = inputs;
   const renames = new Map(idsEntries.filter((e) => e.level === 'sequence').map((e) => [e.old, e.new]));
   const overrides = build.partitionsTsv
     ? readPartitionsFile(recordedFile(workDir, build.partitionsTsv.file, build.partitionsTsv.sha256), COMMAND)

@@ -113,6 +113,7 @@ test('two CDS segments in one exon are flagged; UTR-trimmed multi-exon transcrip
     gffLine('c', 'CDS', 50, 60, '+', 'ID=p;Parent=t'), gffLine('c', 'CDS', 65, 75, '+', 'ID=p;Parent=t'), gffLine('c', 'CDS', 80, 85, '+', 'ID=p;Parent=t')
   ));
   assert.deepEqual(find(slippage, 'cdsOutsideExons').sample, ['t']);
+  assert.equal(find(slippage, 'frameshiftCds'), undefined);
   const normal = small(gffText(
     gffLine('c', 'gene', 1, 90, '+', 'ID=g'), gffLine('c', 'mRNA', 1, 90, '+', 'ID=t;Parent=g'),
     gffLine('c', 'exon', 1, 30, '+', 'ID=e1;Parent=t'), gffLine('c', 'exon', 50, 90, '+', 'ID=e2;Parent=t'),
@@ -122,6 +123,34 @@ test('two CDS segments in one exon are flagged; UTR-trimmed multi-exon transcrip
     gffLine('c', 'CDS', 210, 230, '-', 'ID=pm;Parent=tm'), gffLine('c', 'CDS', 250, 280, '-', 'ID=pm;Parent=tm')
   ));
   assert.equal(find(normal, 'cdsOutsideExons'), undefined);
+});
+
+test('CDS segments a 1 or 2 base frameshift splits inside one exon are frameshiftCds, fixed by mergeFrameshiftCds', () => {
+  const f = small(gffText(
+    gffLine('c', 'gene', 1, 90, '+', 'ID=g'), gffLine('c', 'mRNA', 1, 90, '+', 'ID=t;Parent=g'),
+    gffLine('c', 'exon', 1, 90, '+', 'ID=e1;Parent=t'),
+    gffLine('c', 'CDS', 5, 40, '+', 'ID=p;Parent=t'), gffLine('c', 'CDS', 40, 80, '+', 'ID=p;Parent=t'),
+    gffLine('c', 'gene', 200, 290, '-', 'ID=m'), gffLine('c', 'mRNA', 200, 290, '-', 'ID=tm;Parent=m'),
+    gffLine('c', 'exon', 200, 290, '-', 'ID=e2;Parent=tm'),
+    gffLine('c', 'CDS', 210, 240, '-', 'ID=pm;Parent=tm'), gffLine('c', 'CDS', 243, 280, '-', 'ID=pm;Parent=tm')
+  ));
+  const shift = find(f, 'frameshiftCds');
+  assert.equal(shift.severity, 'error');
+  assert.deepEqual(shift.sample, ['t', 'tm']);
+  assert.deepEqual(shift.fix, { transforms: [{ name: 'mergeFrameshiftCds' }] });
+  assert.equal(find(f, 'cdsOutsideExons'), undefined);
+});
+
+test('a pseudogene with exons and no transcript is pseudogeneBareExons, fixed by addPseudogenicTranscript', () => {
+  const f = small(gffText(
+    gffLine('c', 'pseudogene', 1, 90, '+', 'ID=p;pseudo=true'), gffLine('c', 'exon', 1, 40, '+', 'ID=e1;Parent=p'),
+    gffLine('c', 'pseudogene', 100, 190, '+', 'ID=q'), gffLine('c', 'transcript', 100, 190, '+', 'ID=t;Parent=q'),
+    gffLine('c', 'exon', 100, 190, '+', 'ID=e2;Parent=t')
+  ));
+  const bare = find(f, 'pseudogeneBareExons');
+  assert.equal(bare.severity, 'warning');
+  assert.deepEqual(bare.sample, ['p']);
+  assert.deepEqual(bare.fix, { transforms: [{ name: 'addPseudogenicTranscript' }] });
 });
 
 test('a CDS on another strand than its mRNA is a strand mismatch', () => {

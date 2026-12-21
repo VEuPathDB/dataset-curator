@@ -1,11 +1,13 @@
 import { features, idOf } from '../gff.js';
 import { levelOf } from '../feature-types.js';
 import { addExonPerCds } from './add-exon-per-cds.js';
+import { addPseudogenicTranscript } from './add-pseudogenic-transcript.js';
 import { addMrnaToGeneCds } from './add-mrna-to-gene-cds.js';
 import { addTranslations, addTranslationsProblems } from './add-translations.js';
 import { collapseSplitGenes } from './collapse-split-genes.js';
 import { dropFeaturesOn, dropFeaturesOnProblems } from './drop-features-on.js';
 import { ecFromNote, ecFromNoteProblems } from './ec-from-note.js';
+import { mergeFrameshiftCds } from './merge-frameshift-cds.js';
 import { missingAsDot } from './missing-as-dot.js';
 import { parentOrphanRnas } from './parent-orphan-rnas.js';
 import { segmentToMrna } from './segment-to-mrna.js';
@@ -23,7 +25,9 @@ export const TRANSFORMS = {
   collapseSplitGenes: { kind: 'structural', run: collapseSplitGenes, argProblems: noArgs, handFixCodes: ['SPLIT_ACROSS'] },
   addMrnaToGeneCds: { kind: 'structural', run: addMrnaToGeneCds, argProblems: noArgs, handFixCodes: [] },
   parentOrphanRnas: { kind: 'structural', run: parentOrphanRnas, argProblems: noArgs, handFixCodes: ['ORPHAN_OPPOSITE_STRANDS'] },
+  addPseudogenicTranscript: { kind: 'structural', run: addPseudogenicTranscript, argProblems: noArgs, handFixCodes: [] },
   addExonPerCds: { kind: 'structural', run: addExonPerCds, argProblems: noArgs, handFixCodes: [] },
+  mergeFrameshiftCds: { kind: 'structural', run: mergeFrameshiftCds, argProblems: noArgs, handFixCodes: [] },
   segmentToMrna: { kind: 'structural', run: segmentToMrna, argProblems: noArgs, handFixCodes: [] },
   ecFromNote: { kind: 'attributes', run: ecFromNote, argProblems: ecFromNoteProblems, handFixCodes: [] },
   addTranslations: { kind: 'attributes', run: addTranslations, argProblems: addTranslationsProblems, handFixCodes: [] },

@@ -1,14 +1,17 @@
 import { featureGroups, features, getValues, idOf, indexGraph, parentsOf, seqIdsOf, spanLabel } from './gff.js';
 import { levelOf } from './feature-types.js';
+import { frameshiftRuns } from './frameshift.js';
 import { ALLOWED_EXTRA_KEYS, isfTrees } from './isf-map.js';
 import { MISSING } from './transforms/missing-as-dot.js';
+import { pseudogenesWithBareExons } from './transforms/add-pseudogenic-transcript.js';
 
 const SAMPLE = 20;
 export const finding = (group, check, severity, ids, message, fix = null, count = ids.length) =>
   ({ group, check, severity, count, sample: ids.slice(0, SAMPLE), message, fix });
 export const idsTsvFinding = (errors) => finding('ids', 'idsTsvLine', 'error', [], errors.join('; '), null, errors.length);
 export const sequenceNamesFinding = (sequenceNames) => finding('sequences', 'sequenceNameResolved', 'info',
-  sequenceNames.map((s) => `${s.name}=${s.accession}`), 'GFF sequence names mapped to their FASTA accession by the assembly report\'s Sequence-Name');
+  sequenceNames.map((s) => `${s.name}=${s.accession}`),
+  'GFF sequence names mapped to their FASTA accession by the assembly report\'s Sequence-Name or an ids.tsv sequence line');
 const labelOf = (x) => x.id ?? spanLabel(x);
 const lineLabel = (f) => idOf(f) ?? labelOf(f);
 const groupLabel = (g) => g.id ?? lineLabel(g.lines[0]);
@@ -91,6 +94,7 @@ function structureFindings(groups, childrenOf) {
     const placed = (e) => cds.filter((c) => contains(e, c)).length;
     return exons.length > 0 && (cds.some((c) => !exons.some((e) => contains(e, c))) || exons.some((e) => placed(e) > 1));
   };
+  const frameshifted = (g) => frameshiftRuns(kids(g).filter((f) => f.type === 'exon'), kids(g).filter((f) => f.type === 'CDS')) !== null;
   return [
     finding('structure', 'geneCdsNoRna', 'error',
       genes.filter((g) => hasCds(g) && !hasRna(g)).map(groupLabel),
@@ -102,6 +106,8 @@ function structureFindings(groups, childrenOf) {
       'genes repeated over several lines with one ID', { transforms: [{ name: 'collapseSplitGenes' }] }),
     finding('structure', 'parentlessRna', 'error', transcripts.filter(parentless).map(groupLabel),
       'RNAs with no parent gene', { transforms: [{ name: 'parentOrphanRnas' }] }),
+    finding('structure', 'pseudogeneBareExons', 'warning', pseudogenesWithBareExons(groups, childrenOf).map(groupLabel),
+      'pseudogenes whose exons hang on the gene with no transcript; ISF drops them', { transforms: [{ name: 'addPseudogenicTranscript' }] }),
     finding('structure', 'childlessGene', 'warning', genes.filter((g) => !kids(g).length).map(groupLabel), 'genes with no children; ISF drops them'),
     finding('structure', 'cdsUnderGene', 'error', cdsUnderGene,
       'CDS whose parent is a gene that also has an RNA child; no transform moves it, fix the input GFF'),
@@ -109,7 +115,10 @@ function structureFindings(groups, childrenOf) {
       'gene or RNA lines with no ID; ISF dies on them, fix the input GFF'),
     finding('structure', 'strandMismatch', 'error', genes.filter((g) => g.id !== null && strandsOf(g).size > 1).map(groupLabel),
       'genes whose transcripts or exons are not all on the gene\'s strand; ISF dies on them, fix the input GFF'),
-    finding('structure', 'cdsOutsideExons', 'error', transcripts.filter(cdsOutsideExons).map(groupLabel),
+    finding('structure', 'frameshiftCds', 'error', transcripts.filter((g) => cdsOutsideExons(g) && frameshifted(g)).map(groupLabel),
+      'transcripts whose CDS shifts frame by 1 or 2 bases inside one exon (ribosomal frameshift); ISF dies on them',
+      { transforms: [{ name: 'mergeFrameshiftCds' }] }),
+    finding('structure', 'cdsOutsideExons', 'error', transcripts.filter((g) => cdsOutsideExons(g) && !frameshifted(g)).map(groupLabel),
       'transcripts with a CDS segment outside their exons or several CDS segments in one exon; ISF dies on them, fix the input GFF')
   ].filter((f) => f.count);
 }

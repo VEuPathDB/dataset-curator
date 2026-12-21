@@ -2,6 +2,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { duplicateIds, formatFinding } from '../checks.js';
 import { writeFastaSubset } from '../fasta.js';
+import { geneAliasesProblems } from '../functional/gene-aliases.js';
 import { featureGroups, features, serializeGff, subsetGff } from '../gff.js';
 import { defaultExec } from '../../lib/tools/exec.js';
 import { ID_POLICIES, idsTsvText } from '../ids.js';
@@ -16,7 +17,7 @@ import {
 import { PROTEIN_UNKNOWN, verifyFetch } from './fetch.js';
 import { checkoutState, inputsOf, loadInputs, loadIsfMap, readIdsFile, readPartitionsFileWithText } from './inputs.js';
 
-const RECIPE_KEYS = ['idPolicy', 'transforms', 'ids', 'partitions'];
+const RECIPE_KEYS = ['idPolicy', 'transforms', 'ids', 'partitions', 'geneAliases'];
 
 function recipeProblems(recipe) {
   if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) return ['must be a JSON object'];
@@ -27,6 +28,7 @@ function recipeProblems(recipe) {
   for (const key of ['ids', 'partitions']) {
     if (recipe[key] !== undefined && (typeof recipe[key] !== 'string' || !recipe[key])) problems.push(`${key} must name a file in the work directory`);
   }
+  problems.push(...geneAliasesProblems(recipe.geneAliases));
   const unknown = Object.keys(recipe).filter((k) => !RECIPE_KEYS.includes(k));
   if (unknown.length) problems.push(`unknown keys: ${unknown.join(', ')}`);
   return problems;
@@ -133,7 +135,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
   const ids = idsPath ? readIdsFile(idsPath, 'build') : { entries: [], text: null };
   const partitionsFile = partitionsPath ? readPartitionsFileWithText(partitionsPath, 'build') : { lines: [], text: null };
   const overrides = partitionsFile.lines;
-  const inputs = await loadInputs(fetched, 'build');
+  const inputs = await loadInputs(fetched, 'build', { idsEntries: ids.entries });
   if (!inputs.proteins && recipe.transforms.some((t) => t.name === 'addTranslations')) {
     throw new PipelineError('build', p.recipeJson, 'names addTranslations but no protein file was fetched',
       fetched.proteinUnknown ? 'run fetch again to look for a protein file' : 'remove addTranslations from recipe.json');
@@ -145,7 +147,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
       'the input GFF needs unique IDs; take it up with the annotation provider');
   }
 
-  const planned = planBuild({ inputs, idPolicy: recipe.idPolicy, idsEntries: ids.entries, overrides, transforms: recipe.transforms, isfMap, proteins: inputs.proteins });
+  const planned = planBuild({ inputs, idPolicy: recipe.idPolicy, idsEntries: inputs.idsEntries, overrides, transforms: recipe.transforms, isfMap, proteins: inputs.proteins });
   writeFileAtomic(p.idsDefault, idsTsvText(planned.policy.defaults));
   if (planned.failure) throw failureError(planned.failure, p, idsPath);
   const { policy, run, plan, findings } = planned;
@@ -173,8 +175,9 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
     idPolicy: { name: recipe.idPolicy, renamed: policy.defaults.length },
     transforms: run.results,
     warnings,
-    ids: idsPath ? { file: recipe.ids, sha256: sha256(ids.text), applied: policy.applied } : null,
+    ids: idsPath ? { file: recipe.ids, sha256: sha256(ids.text), applied: policy.applied + inputs.idsResolved } : null,
     partitionsTsv: partitionsPath ? { file: recipe.partitions, sha256: sha256(partitionsFile.text) } : null,
+    geneAliases: recipe.geneAliases ?? null,
     normalized: { path: 'build/normalized.gff3', sha256: sha256(normalizedText) },
     findings,
     partitions,
