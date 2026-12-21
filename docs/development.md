@@ -586,6 +586,17 @@ the transformed GFF still uses, so a dropped sequence missing from the FASTA
 is no error. `report` re-counts the provider GFF after the drops and explains
 a drop only down to that count, per partition.
 
+`recipe.json` may declare `geneAliases`, `{ "name": "<dataset>", "dbxref":
+"<prefix>", "prefix": "<text>" }`. Build validates it and records it in
+`build.json` (so `genome-build.json`); functional then writes an `aliases`
+dataset of that name at gene level, one row per loaded gene and Dbxref
+`<prefix>:<value>`, aliasing the gene to `<text><value>` (`LOC_GeneIDs` from
+`GeneID` with `LOC` gives NCBI's `LOC<GeneID>` symbol). A row whose alias is
+the gene's own ID is left out; a gene with no such Dbxref is a
+`geneAliasMissing` warning. Its entry takes the aliases defaults with
+`viewName` `GeneFeature`, `idType` `alternate id` and no URL. Use it when
+`ids.tsv` gives genes IDs of our own, so NCBI's IDs stay searchable.
+
 `mergeFrameshiftCds` (no args) joins the CDS segments of one exon that step by
 a gap or overlap of at most 2 bases (a ribosomal frameshift, as RefSeq writes
 OAZ1, OAZ3 and PEG10) into one segment with the 5' segment's phase and

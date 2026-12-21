@@ -29,7 +29,7 @@ const USAGE = [
   '       node genome-pipeline.js survey --workDir <dir> --apiCommonData <ApiCommonData checkout>',
   '       node genome-pipeline.js build --workDir <dir> --apiCommonData <ApiCommonData checkout>',
   '       node genome-pipeline.js finalize --workDir <dir> --apiCommonData <ApiCommonData checkout> [--preprocessGFF3 <script>]',
-  '       node genome-pipeline.js functional --workDir <dir>',
+  '       node genome-pipeline.js functional --workDir <dir> [--allowMissingProducts]',
   '       node genome-pipeline.js trial --workDir <dir> --taxonId <ncbi taxon id>',
   '       node genome-pipeline.js trial --workDir <dir> --undo',
   '       node genome-pipeline.js report --workDir <dir>'
@@ -40,7 +40,7 @@ const ACCEPTED = {
   survey: ['workDir', 'apiCommonData'],
   build: ['workDir', 'apiCommonData'],
   finalize: ['workDir', 'apiCommonData', 'preprocessGFF3'],
-  functional: ['workDir'],
+  functional: ['workDir', 'allowMissingProducts'],
   trial: ['workDir', 'taxonId', 'undo'],
   report: ['workDir']
 };
@@ -82,7 +82,7 @@ async function main() {
   const { values, positionals } = parseArgs({
     options: {
       workDir: { type: 'string' }, apiCommonData: { type: 'string' }, preprocessGFF3: { type: 'string' },
-      taxonId: { type: 'string' }, undo: { type: 'boolean' },
+      taxonId: { type: 'string' }, undo: { type: 'boolean' }, allowMissingProducts: { type: 'boolean' },
       providerGff: { type: 'string' }, providerSource: { type: 'string' }, providerName: { type: 'string' }, providerVersion: { type: 'string' }, providerProtein: { type: 'string' }, providerChecksums: { type: 'string' },
       ...RETIRED
     },
@@ -118,7 +118,7 @@ async function main() {
     const dirty = record.apiCommonData.dirty ? ['warning: the ApiCommonData checkout has uncommitted changes; genome-build.json records that'] : [];
     print([...record.partitions.map((part) => `  ${part.dir}: ${part.sequenceCount} sequences`), ...dirty, `Wrote ${join(workDir, 'genome-build.json')}`]);
   } else if (command === 'functional') {
-    const record = runFunctional({ workDir });
+    const record = runFunctional({ workDir, allowMissingProducts: values.allowMissingProducts ?? false });
     print([...record.datasets.map((d) => `  ${d.datasetClass} ${d.name}: ${d.rows}`), ...record.findings.map(formatFinding),
       `Wrote ${join(workDir, 'functional.json')}`]);
     if (record.findings.some((f) => f.severity === 'error')) process.exit(1);

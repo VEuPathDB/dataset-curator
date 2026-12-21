@@ -66,6 +66,14 @@ export function resolveSequenceNames(gffSeqIds, fastaIds, report) {
   return resolved;
 }
 
+/** ids.tsv sequence lines that name a GFF-only sequence by a FASTA ID the GFF does not use: the same sequence under another accession. */
+export function resolveIdsTsvSequences(gffSeqIds, fastaIds, idsEntries) {
+  const gff = new Set(gffSeqIds);
+  return idsEntries
+    .filter((e) => e.level === 'sequence' && gff.has(e.old) && !fastaIds.has(e.old) && fastaIds.has(e.new) && !gff.has(e.new))
+    .map((e) => ({ name: e.old, accession: e.new, source: 'ids.tsv' }));
+}
+
 export function classifySequence(row) {
   if (!row.genbank || row.genbank === 'na') return { problem: 'missingAccession' };
   if (ORGANELLES[row.locationType]) return { rank: 'organelle', ...ORGANELLES[row.locationType] };

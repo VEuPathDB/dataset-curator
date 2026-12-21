@@ -1104,6 +1104,9 @@
     "scripts/genome/functional/previous-sequence-ids.js": [
       "verify-genome"
     ],
+    "scripts/genome/functional/gene-aliases.js": [
+      "verify-genome"
+    ],
     "scripts/genome/functional/values.js": [
       "verify-genome",
       "verify-functional-update"

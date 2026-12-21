@@ -75,6 +75,25 @@ test('provider sequence names resolved by the assembly report become a PreviousS
   refuses(() => runFunctional({ workDir }), 'does not match genome-build.json');
 });
 
+test('recipe geneAliases writes a gene aliases dataset from each gene\'s Dbxref, warning on genes without it', () => {
+  const workDir = functionalWorkDir();
+  const buildPath = join(workDir, 'genome-build.json');
+  const build = JSON.parse(read(workDir, 'genome-build.json'));
+  build.geneAliases = { name: 'LOC_GeneIDs', dbxref: 'GeneID', prefix: 'LOC' };
+  writeFileSync(buildPath, `${JSON.stringify(build, null, 2)}\n`);
+  const record = runFunctional({ workDir });
+  const alias = record.datasets.find((d) => d.name === 'LOC_GeneIDs');
+  assert.deepEqual([alias.datasetClass, alias.rows, alias.ids], ['aliases', 1, { level: 'gene', count: 1 }]);
+  assert.deepEqual(alias.props, { idType: 'alternate id', target: 'NAFeature', viewName: 'GeneFeature', url: '', urlUsesSecondaryId: 'false' });
+  assert.equal(read(workDir, 'final/function/aliases/LOC_GeneIDs/aliases.txt'), 'TST_0010\tLOC1001\n');
+  assert.deepEqual(record.findings.filter((f) => f.check === 'geneAliasMissing').map((f) => [f.severity, f.sample]), [['warning', ['TST_0030']]]);
+});
+
+test('a recipe without geneAliases writes no gene aliases dataset', () => {
+  const record = runFunctional({ workDir: functionalWorkDir() });
+  assert.ok(!record.datasets.some((d) => d.datasetClass === 'aliases' && d.ids?.level === 'gene'));
+});
+
 test('a GFF that names its sequences by accession gets no PreviousSequenceIDs alias', () => {
   const record = runFunctional({ workDir: functionalWorkDir() });
   assert.ok(!record.datasets.some((d) => d.name === 'PreviousSequenceIDs'));
@@ -113,6 +132,20 @@ test('error findings are recorded after the files are written', () => {
     [['unresolvedFeature', ['rna-orphan']], ['noProducts', ['TST_0050_mRNA']]]);
   assert.ok(existsSync(join(workDir, 'final/function/productNames/GenBank/products.txt')));
   assert.deepEqual(JSON.parse(read(workDir, 'functional.json')).findings, record.findings);
+});
+
+test('allowMissingProducts records itself and leaves noProducts as a warning, not an error', () => {
+  const extra = [
+    gffLine(CM, 'gene', 3000, 3300, '+', 'ID=TST_0050'),
+    gffLine(CM, 'mRNA', 3000, 3300, '+', 'ID=TST_0050_mRNA;Parent=TST_0050'),
+    gffLine(CM, 'CDS', 3000, 3300, '+', 'ID=PRT5.1;Parent=TST_0050_mRNA')
+  ];
+  const workDir = functionalWorkDir({ gff3: `${FUNCTIONAL_GFF3}${extra.join('\n')}\n` });
+  const record = runFunctional({ workDir, allowMissingProducts: true });
+  assert.deepEqual(record.findings.filter((f) => f.check === 'noProducts').map((f) => [f.severity, f.sample]), [['warning', ['TST_0050_mRNA']]]);
+  assert.ok(!record.findings.some((f) => f.severity === 'error'));
+  assert.equal(JSON.parse(read(workDir, 'functional.json')).allowMissingProducts, true);
+  assert.ok(!('allowMissingProducts' in runFunctional({ workDir })));
 });
 
 test('features ISF does not load are a notLoaded warning, not an error, and get no rows', () => {

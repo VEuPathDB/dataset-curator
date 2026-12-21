@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAssemblyReport, resolveSequenceNames } from '../assembly-report.js';
+import { parseAssemblyReport, resolveIdsTsvSequences, resolveSequenceNames } from '../assembly-report.js';
 import { readFastaIndex, readFastaSequences } from '../fasta.js';
 import { parseGff, renameSequences, seqIdsOf } from '../gff.js';
 import { readIdsTsv } from '../ids.js';
@@ -53,7 +53,11 @@ function repeated(ids) {
   return [...new Set(ids.filter((id) => seen.has(id) || !seen.add(id)))];
 }
 
-export async function loadInputs(fetched, command) {
+/**
+ * The parsed inputs, with GFF sequences renamed to their FASTA accession: by the assembly report's Sequence-Name, then by
+ * ids.tsv sequence lines that name a GFF-only sequence by a FASTA ID. `idsEntries` is ids.tsv without the lines resolved here.
+ */
+export async function loadInputs(fetched, command, { idsEntries = [] } = {}) {
   const graph = await readInput(command, fetched.paths.gff, () => parseGff(readText(fetched.paths.gff)));
   const fastaIds = (await readInput(command, fetched.paths.fasta, () => readFastaIndex(fetched.paths.fasta))).map((s) => s.id);
   const duplicates = repeated(fastaIds);
@@ -62,10 +66,16 @@ export async function loadInputs(fetched, command) {
       'the input FASTA needs unique sequence IDs; take it up with the assembly provider');
   }
   const report = parseAssemblyReport(readText(fetched.paths.report), fetched.paths.report, command);
-  const sequenceNames = resolveSequenceNames(seqIdsOf(graph), new Set(fastaIds), report);
+  const fastaIdSet = new Set(fastaIds);
+  const byName = resolveSequenceNames(seqIdsOf(graph), fastaIdSet, report);
+  const named = new Set(byName.flatMap((s) => [s.name, s.accession]));
+  const byIds = resolveIdsTsvSequences(seqIdsOf(graph), fastaIdSet, idsEntries).filter((s) => !named.has(s.name) && !named.has(s.accession));
+  const sequenceNames = [...byName, ...byIds];
   renameSequences(graph, new Map(sequenceNames.map((s) => [s.name, s.accession])));
+  const resolvedLines = new Set(byIds.map((s) => s.name));
+  const remaining = idsEntries.filter((e) => !(e.level === 'sequence' && resolvedLines.has(e.old)));
   const proteins = fetched.paths.protein ? await loadProteins(fetched.paths.protein, command) : null;
-  return { graph, fastaIds, sequenceIds: [...new Set([...fastaIds, ...seqIdsOf(graph)])], report, proteins, sequenceNames };
+  return { graph, fastaIds, sequenceIds: [...new Set([...fastaIds, ...seqIdsOf(graph)])], report, proteins, sequenceNames, idsEntries: remaining, idsResolved: byIds.length };
 }
 
 async function loadProteins(path, command) {
