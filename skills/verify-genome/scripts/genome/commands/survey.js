@@ -13,10 +13,10 @@ export async function runSurvey({ workDir, apiCommonData, now = () => new Date()
   const p = workPaths(workDir);
   const { map: isfMap } = loadIsfMap(apiCommonData, 'survey');
   const fetched = verifyFetch(workDir, 'survey');
-  const inputs = await loadInputs(fetched, 'survey');
   const hasIds = existsSync(p.idsTsv);
   const hasPartitions = existsSync(p.partitionsTsv);
   const ids = hasIds ? readIdsTsv(readText(p.idsTsv)) : { entries: [], errors: [] };
+  const inputs = await loadInputs(fetched, 'survey', { idsEntries: ids.errors.length ? [] : ids.entries });
   const overrides = hasPartitions ? readPartitionsFile(p.partitionsTsv, 'survey') : [];
   const plan = planPartitions({ sequenceIds: inputs.sequenceIds, report: inputs.report, overrides });
 
@@ -24,7 +24,7 @@ export async function runSurvey({ workDir, apiCommonData, now = () => new Date()
     ...(ids.errors.length ? [idsTsvFinding(ids.errors)] : []),
     ...(inputs.sequenceNames.length ? [sequenceNamesFinding(inputs.sequenceNames)] : []),
     ...(fetched.proteinUnknown ? [finding('proteins', 'proteinFileUnknown', 'warning', [], PROTEIN_UNKNOWN, null, 1)] : []),
-    ...runChecks({ graph: inputs.graph, isfMap, fastaIds: new Set(inputs.fastaIds), plan, idsEntries: ids.entries })
+    ...runChecks({ graph: inputs.graph, isfMap, fastaIds: new Set(inputs.fastaIds), plan, idsEntries: inputs.idsEntries })
   ];
   const structural = [...COLUMN_TRANSFORMS, ...STRUCTURAL_TRANSFORMS]
     .filter((name) => raw.some((f) => f.fix?.transforms?.some((t) => t.name === name)))
@@ -32,7 +32,7 @@ export async function runSurvey({ workDir, apiCommonData, now = () => new Date()
   const translations = inputs.proteins ? [{ name: 'addTranslations' }] : [];
   const planned = ids.errors.length
     ? null
-    : planBuild({ inputs, idPolicy: DEFAULT_ID_POLICY, idsEntries: ids.entries, overrides, transforms: [...structural, ...translations], isfMap, proteins: inputs.proteins });
+    : planBuild({ inputs, idPolicy: DEFAULT_ID_POLICY, idsEntries: inputs.idsEntries, overrides, transforms: [...structural, ...translations], isfMap, proteins: inputs.proteins });
   const previewed = planned !== null && !planned.failure;
   const suggested = planned?.failure ? [planned.failure.finding] : (planned?.findings ?? []);
   const strips = (previewed ? suggested : raw)

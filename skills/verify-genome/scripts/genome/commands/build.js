@@ -133,7 +133,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
   const ids = idsPath ? readIdsFile(idsPath, 'build') : { entries: [], text: null };
   const partitionsFile = partitionsPath ? readPartitionsFileWithText(partitionsPath, 'build') : { lines: [], text: null };
   const overrides = partitionsFile.lines;
-  const inputs = await loadInputs(fetched, 'build');
+  const inputs = await loadInputs(fetched, 'build', { idsEntries: ids.entries });
   if (!inputs.proteins && recipe.transforms.some((t) => t.name === 'addTranslations')) {
     throw new PipelineError('build', p.recipeJson, 'names addTranslations but no protein file was fetched',
       fetched.proteinUnknown ? 'run fetch again to look for a protein file' : 'remove addTranslations from recipe.json');
@@ -145,7 +145,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
       'the input GFF needs unique IDs; take it up with the annotation provider');
   }
 
-  const planned = planBuild({ inputs, idPolicy: recipe.idPolicy, idsEntries: ids.entries, overrides, transforms: recipe.transforms, isfMap, proteins: inputs.proteins });
+  const planned = planBuild({ inputs, idPolicy: recipe.idPolicy, idsEntries: inputs.idsEntries, overrides, transforms: recipe.transforms, isfMap, proteins: inputs.proteins });
   writeFileAtomic(p.idsDefault, idsTsvText(planned.policy.defaults));
   if (planned.failure) throw failureError(planned.failure, p, idsPath);
   const { policy, run, plan, findings } = planned;
@@ -173,7 +173,7 @@ export async function runBuild({ workDir, apiCommonData, exec = defaultExec, now
     idPolicy: { name: recipe.idPolicy, renamed: policy.defaults.length },
     transforms: run.results,
     warnings,
-    ids: idsPath ? { file: recipe.ids, sha256: sha256(ids.text), applied: policy.applied } : null,
+    ids: idsPath ? { file: recipe.ids, sha256: sha256(ids.text), applied: policy.applied + inputs.idsResolved } : null,
     partitionsTsv: partitionsPath ? { file: recipe.partitions, sha256: sha256(partitionsFile.text) } : null,
     normalized: { path: 'build/normalized.gff3', sha256: sha256(normalizedText) },
     findings,
