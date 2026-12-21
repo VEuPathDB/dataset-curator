@@ -12,6 +12,7 @@ import { collapseSplitGenes } from '../shared/scripts/genome/transforms/collapse
 import { stripAttributes, stripAttributesProblems } from '../shared/scripts/genome/transforms/strip-attributes.js';
 import { missingAsDot } from '../shared/scripts/genome/transforms/missing-as-dot.js';
 import { ecFromNote, ecFromNoteProblems } from '../shared/scripts/genome/transforms/ec-from-note.js';
+import { addPseudogenicTranscript } from '../shared/scripts/genome/transforms/add-pseudogenic-transcript.js';
 import { gffLine, gffText, TINY_GFF } from './genome-helpers.js';
 
 test('claimIds refuses an ID that exists or was already claimed', () => {
@@ -153,9 +154,9 @@ test('runTransforms attaches the root input ID to a created-ID collision', () =>
 });
 
 test('transformProblems names unknown transforms and bad args', () => {
-  assert.deepEqual(CANONICAL_ORDER, ['missingAsDot', 'dropFeaturesOn', 'collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addExonPerCds', 'ecFromNote', 'addTranslations', 'stripAttributes']);
+  assert.deepEqual(CANONICAL_ORDER, ['missingAsDot', 'dropFeaturesOn', 'collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addPseudogenicTranscript', 'addExonPerCds', 'ecFromNote', 'addTranslations', 'stripAttributes']);
   assert.deepEqual(transformProblems([{ name: 'addMrnaToGeneCds' }, { name: 'renameEverything' }, { name: 'addExonPerCds', args: { x: 1 } }, { name: 'stripAttributes', args: { type: 'gene' } }]), [
-    'transforms[1]: unknown transform renameEverything; known: missingAsDot, dropFeaturesOn, collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addExonPerCds, ecFromNote, addTranslations, stripAttributes',
+    'transforms[1]: unknown transform renameEverything; known: missingAsDot, dropFeaturesOn, collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addPseudogenicTranscript, addExonPerCds, ecFromNote, addTranslations, stripAttributes',
     'transforms[2] addExonPerCds: takes no args',
     'transforms[3] stripAttributes: args.keys must be a non-empty list of attribute keys'
   ]);
@@ -377,4 +378,31 @@ test('ecFromNote moves an EC Note to EC_number on the CDS and keeps it on a tran
   assert.deepEqual(findings.map((f) => [f.check, f.severity, f.sample]), [['ecNoteKept', 'info', ['p1.1']]]);
   assert.equal(getAttr(features(graph).find((f) => idOf(f) === 'g1.1'), 'Note'), '3.1.3.16 (Protein-serine/threonine phosphatase)');
   assert.deepEqual(ecFromNoteProblems({ x: 1 }), ['takes no args']);
+});
+
+test('addPseudogenicTranscript puts <gene>.1 between a pseudogene and its bare exons', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'pseudogene', 10, 90, '-', 'ID=p1;pseudo=true'),
+    gffLine('c', 'exon', 10, 30, '-', 'ID=e1;Parent=p1'), gffLine('c', 'exon', 60, 80, '-', 'ID=e2;Parent=p1'),
+    gffLine('c', 'gene', 100, 190, '+', 'ID=p2;pseudo=true'), gffLine('c', 'exon', 100, 190, '+', 'ID=e3;Parent=p2'),
+    gffLine('c', 'pseudogene', 200, 290, '+', 'ID=p3'), gffLine('c', 'transcript', 200, 290, '+', 'ID=t3;Parent=p3'),
+    gffLine('c', 'exon', 200, 290, '+', 'ID=e4;Parent=t3'),
+    gffLine('c', 'gene', 300, 390, '+', 'ID=g4'), gffLine('c', 'exon', 300, 390, '+', 'ID=e5;Parent=g4')
+  ));
+  const { graph: out, changes } = addPseudogenicTranscript(graph);
+  assert.deepEqual(changes, [
+    { id: 'p1', created: ['p1.1'], from: { level: 'gene', id: 'p1' } },
+    { id: 'p2', created: ['p2.1'], from: { level: 'gene', id: 'p2' } }
+  ]);
+  const lines = serializeGff(out).split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t'));
+  assert.deepEqual(lines.slice(0, 4).map((c) => [c[2], c[3], c[4], c[6], c[8]]), [
+    ['pseudogene', '10', '90', '-', 'ID=p1;pseudo=true'],
+    ['pseudogenic_transcript', '10', '80', '-', 'ID=p1.1;Parent=p1'],
+    ['exon', '10', '30', '-', 'ID=e1;Parent=p1.1'],
+    ['exon', '60', '80', '-', 'ID=e2;Parent=p1.1']
+  ]);
+  assert.equal(getAttr(features(out).find((f) => idOf(f) === 'e5'), 'Parent'), 'g4');
+  assert.equal(getAttr(features(out).find((f) => idOf(f) === 'e4'), 'Parent'), 't3');
+  const taken = parseGff(gffText(gffLine('c', 'pseudogene', 1, 9, '+', 'ID=p'), gffLine('c', 'exon', 1, 9, '+', 'ID=p.1;Parent=p')));
+  assert.throws(() => addPseudogenicTranscript(taken), (e) => e.code === 'ID_COLLISION' && e.id === 'p.1');
 });

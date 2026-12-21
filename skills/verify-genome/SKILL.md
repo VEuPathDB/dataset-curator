@@ -176,6 +176,11 @@ agrees to load those sequences unannotated, add
 `recipe.json`, listing them as the GFF names them. Never add it on your own:
 it removes annotation. The genome report shows what it removed as info drops.
 
+A `pseudogeneBareExons` warning (a pseudogene whose exons hang on the gene
+with no transcript, as RefSeq writes most pseudogenes; ISF drops them) comes
+with `{ "name": "addPseudogenicTranscript" }` in the suggested recipe. It adds a
+`pseudogenic_transcript` `<gene>.1` over the exons, so the pseudogenes load.
+
 When a provider GFF (Companion) puts EC numbers in transcript Notes, as
 `Note=3.1.3.16 (Protein-serine/threonine phosphatase)`, and the user wants them
 loaded as EC, add `{ "name": "ecFromNote" }`. It moves each such Note to
