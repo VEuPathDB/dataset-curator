@@ -586,6 +586,25 @@ the transformed GFF still uses, so a dropped sequence missing from the FASTA
 is no error. `report` re-counts the provider GFF after the drops and explains
 a drop only down to that count, per partition.
 
+`recipe.json` may declare `geneAliases`, `{ "name": "<dataset>", "dbxref":
+"<prefix>", "prefix": "<text>" }`. Build validates it and records it in
+`build.json` (so `genome-build.json`); functional then writes an `aliases`
+dataset of that name at gene level, one row per loaded gene and Dbxref
+`<prefix>:<value>`, aliasing the gene to `<text><value>` (`LOC_GeneIDs` from
+`GeneID` with `LOC` gives NCBI's `LOC<GeneID>` symbol). A row whose alias is
+the gene's own ID is left out; a gene with no such Dbxref is a
+`geneAliasMissing` warning. Its entry takes the aliases defaults with
+`viewName` `GeneFeature`, `idType` `alternate id` and no URL. Use it when
+`ids.tsv` gives genes IDs of our own, so NCBI's IDs stay searchable.
+
+`mergeFrameshiftCds` (no args) joins the CDS segments of one exon that step by
+a gap or overlap of at most 2 bases (a ribosomal frameshift, as RefSeq writes
+OAZ1, OAZ3 and PEG10) into one segment with the 5' segment's phase and
+attributes. Survey reports such transcripts as `frameshiftCds` and suggests it;
+any other CDS-outside-exon shape stays `cdsOutsideExons`. The joined CDS no
+longer encodes the shift, so the protein must come from `addTranslations`:
+without a protein file it warns `frameshiftWithoutProtein`.
+
 `addPseudogenicTranscript` (no args) puts a `pseudogenic_transcript` with ID
 `<gene>.1`, spanning the exons, between each pseudo gene (type `pseudogene`, or
 a `pseudo`/`Pseudo` key) and the exons that hang on it directly with no

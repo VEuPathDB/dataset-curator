@@ -1104,6 +1104,9 @@
     "scripts/genome/functional/previous-sequence-ids.js": [
       "verify-genome"
     ],
+    "scripts/genome/functional/gene-aliases.js": [
+      "verify-genome"
+    ],
     "scripts/genome/functional/values.js": [
       "verify-genome",
       "verify-functional-update"
@@ -1165,6 +1168,12 @@
       "verify-genome"
     ],
     "scripts/genome/transforms/ec-from-note.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/transforms/merge-frameshift-cds.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/frameshift.js": [
       "verify-genome"
     ],
     "scripts/genome/transforms/add-pseudogenic-transcript.js": [

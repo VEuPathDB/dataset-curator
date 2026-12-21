@@ -12,6 +12,7 @@ import { collapseSplitGenes } from '../shared/scripts/genome/transforms/collapse
 import { stripAttributes, stripAttributesProblems } from '../shared/scripts/genome/transforms/strip-attributes.js';
 import { missingAsDot } from '../shared/scripts/genome/transforms/missing-as-dot.js';
 import { ecFromNote, ecFromNoteProblems } from '../shared/scripts/genome/transforms/ec-from-note.js';
+import { mergeFrameshiftCds } from '../shared/scripts/genome/transforms/merge-frameshift-cds.js';
 import { addPseudogenicTranscript } from '../shared/scripts/genome/transforms/add-pseudogenic-transcript.js';
 import { gffLine, gffText, TINY_GFF } from './genome-helpers.js';
 
@@ -154,9 +155,9 @@ test('runTransforms attaches the root input ID to a created-ID collision', () =>
 });
 
 test('transformProblems names unknown transforms and bad args', () => {
-  assert.deepEqual(CANONICAL_ORDER, ['missingAsDot', 'dropFeaturesOn', 'collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addPseudogenicTranscript', 'addExonPerCds', 'ecFromNote', 'addTranslations', 'stripAttributes']);
+  assert.deepEqual(CANONICAL_ORDER, ['missingAsDot', 'dropFeaturesOn', 'collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addPseudogenicTranscript', 'addExonPerCds', 'mergeFrameshiftCds', 'ecFromNote', 'addTranslations', 'stripAttributes']);
   assert.deepEqual(transformProblems([{ name: 'addMrnaToGeneCds' }, { name: 'renameEverything' }, { name: 'addExonPerCds', args: { x: 1 } }, { name: 'stripAttributes', args: { type: 'gene' } }]), [
-    'transforms[1]: unknown transform renameEverything; known: missingAsDot, dropFeaturesOn, collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addPseudogenicTranscript, addExonPerCds, ecFromNote, addTranslations, stripAttributes',
+    'transforms[1]: unknown transform renameEverything; known: missingAsDot, dropFeaturesOn, collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addPseudogenicTranscript, addExonPerCds, mergeFrameshiftCds, ecFromNote, addTranslations, stripAttributes',
     'transforms[2] addExonPerCds: takes no args',
     'transforms[3] stripAttributes: args.keys must be a non-empty list of attribute keys'
   ]);
@@ -378,6 +379,31 @@ test('ecFromNote moves an EC Note to EC_number on the CDS and keeps it on a tran
   assert.deepEqual(findings.map((f) => [f.check, f.severity, f.sample]), [['ecNoteKept', 'info', ['p1.1']]]);
   assert.equal(getAttr(features(graph).find((f) => idOf(f) === 'g1.1'), 'Note'), '3.1.3.16 (Protein-serine/threonine phosphatase)');
   assert.deepEqual(ecFromNoteProblems({ x: 1 }), ['takes no args']);
+});
+
+test('mergeFrameshiftCds joins CDS segments a 1 or 2 base frameshift splits inside one exon, keeping the 5\' phase', () => {
+  const cdsLine = (start, end, strand, phase, parent) =>
+    ['c', 'RefSeq', 'CDS', start, end, '.', strand, phase, `ID=cds-${parent};Parent=${parent};protein_id=NP_${parent}`].join('\t');
+  const graph = parseGff(gffText(
+    gffLine('c', 'gene', 1, 200, '+', 'ID=plus'), gffLine('c', 'mRNA', 1, 200, '+', 'ID=tp;Parent=plus'),
+    gffLine('c', 'exon', 1, 20, '+', 'ID=ep1;Parent=tp'), gffLine('c', 'exon', 50, 200, '+', 'ID=ep2;Parent=tp'),
+    cdsLine(10, 20, '+', '0', 'tp'), cdsLine(50, 100, '+', '1', 'tp'), cdsLine(100, 150, '+', '0', 'tp'),
+    gffLine('c', 'gene', 300, 500, '-', 'ID=minus'), gffLine('c', 'mRNA', 300, 500, '-', 'ID=tm;Parent=minus'),
+    gffLine('c', 'exon', 300, 500, '-', 'ID=em;Parent=tm'),
+    cdsLine(320, 380, '-', '2', 'tm'), cdsLine(382, 450, '-', '1', 'tm'),
+    gffLine('c', 'gene', 600, 700, '+', 'ID=wide'), gffLine('c', 'mRNA', 600, 700, '+', 'ID=tw;Parent=wide'),
+    gffLine('c', 'exon', 600, 700, '+', 'ID=ew;Parent=tw'), cdsLine(600, 640, '+', '0', 'tw'), cdsLine(645, 690, '+', '0', 'tw')
+  ));
+  const { graph: out, changes, findings } = mergeFrameshiftCds(graph, {}, { proteins: new Map() });
+  const cdsOf = (t) => features(out).filter((f) => f.type === 'CDS' && getAttr(f, 'Parent') === t).map((f) => [f.start, f.end, f.phase]);
+  assert.deepEqual(changes, [{ id: 'tp' }, { id: 'tm' }]);
+  assert.deepEqual(cdsOf('tp'), [[10, 20, '0'], [50, 150, '1']]);
+  assert.deepEqual(cdsOf('tm'), [[320, 450, '1']]);
+  assert.deepEqual(cdsOf('tw'), [[600, 640, '0'], [645, 690, '0']]);
+  assert.deepEqual(findings.map((f) => [f.check, f.severity, f.sample]), [['frameshiftCdsMerged', 'info', ['tp', 'tm']]]);
+  assert.equal(features(graph).filter((f) => f.type === 'CDS').length, 7);
+  const bare = mergeFrameshiftCds(graph, {}, {});
+  assert.deepEqual(bare.findings.map((f) => [f.check, f.severity]), [['frameshiftCdsMerged', 'info'], ['frameshiftWithoutProtein', 'warning']]);
 });
 
 test('addPseudogenicTranscript puts <gene>.1 between a pseudogene and its bare exons', () => {

@@ -93,6 +93,9 @@ test('build needs a survey of the same inputs and a valid recipe', async () => {
   writeRecipe(workDir, { idPolicy: 'veupathdb', transforms: [{ name: 'renameEverything' }], extra: 1 });
   await assert.rejects(runBuild({ workDir, apiCommonData }),
     /recipe\.json: idPolicy must be one of ncbiDefault, none; transforms\[0\]: unknown transform renameEverything; .*; unknown keys: extra/);
+  writeRecipe(workDir, { idPolicy: 'ncbiDefault', transforms: [], geneAliases: { name: 'LOC GeneIDs', dbxref: 'GeneID:', other: 1 } });
+  await assert.rejects(runBuild({ workDir, apiCommonData }),
+    /geneAliases\.name must be a dataset name .*; geneAliases\.dbxref must be a Dbxref prefix without the colon; geneAliases has unknown keys: other/);
   writeFileSync(join(workDir, 'recipe.json'), '{');
   await assert.rejects(runBuild({ workDir, apiCommonData }), (e) => isBuildError(e) && /is not JSON/.test(e.problem));
   writeRecipe(workDir);
@@ -396,6 +399,22 @@ test('a GFF naming its sequences by the report\'s Sequence-Name builds as if it 
   assert.deepEqual(record.sequenceNames, survey.sequenceNames);
   assert.deepEqual(record.findings.filter((f) => f.check === 'sequenceNameResolved').map((f) => [f.severity, f.count, f.sample]),
     [['info', 2, [`chr1=${CM}`, `scaffold2=${KZ}`]]]);
+});
+
+test('an ids.tsv sequence line naming a GFF-only sequence by its FASTA accession builds as if the GFF used the accession', async () => {
+  const gff = TINY_GFF.split('\n').map((line) => {
+    const cols = line.split('\t');
+    if (cols.length === 9) return [cols[0] === CM ? 'WGS000001.1' : cols[0], ...cols.slice(1)].join('\t');
+    return line.replace(`##sequence-region ${CM} `, '##sequence-region WGS000001.1 ');
+  }).join('\n');
+  const { workDir, apiCommonData } = await surveyedWorkDir({ gff });
+  writeFileSync(join(workDir, 'ids.tsv'), `level\told\tnew\nsequence\tWGS000001.1\t${CM}\n`);
+  writeRecipe(workDir, { ...TINY_RECIPE, ids: 'ids.tsv' });
+  const record = await runBuild({ workDir, apiCommonData, now: FIXED_NOW });
+  assert.equal(read(workDir, 'build/normalized.gff3'), TINY_NORMALIZED);
+  assert.deepEqual(record.sequenceNames, [{ name: 'WGS000001.1', accession: CM, source: 'ids.tsv' }]);
+  assert.equal(record.ids.applied, 1);
+  assert.ok(!record.findings.some((f) => f.check === 'seqIdNotInFasta' || f.check === 'notInReport'));
 });
 
 test('dropFeaturesOn on a sequence missing from the FASTA leaves it out of the partitions', async () => {

@@ -140,6 +140,14 @@ instead of by accession. Survey and build map each such name to its row's
 GenBank or RefSeq accession in the FASTA (`sequenceNameResolved` info finding;
 `sequenceNames` in `survey.json` and `build/build.json`). From then on the
 accession is the sequence's input ID, so an `ids.tsv` sequence line names it.
+
+A provider GFF may instead name a sequence by another accession than the
+assembly's (a WGS contig ID for a chromosome the assembly gives as `CM…`).
+Confirm the two are the same sequence, then write an `ids.tsv` sequence line,
+GFF ID as `old` and the FASTA ID as `new`. Survey (when `ids.tsv` exists) and
+build resolve such a line before anything else, as they do a Sequence-Name
+(`source` `ids.tsv` in `sequenceNames`), and the GFF ID becomes a
+`PreviousSequenceIDs` alias.
 functional then writes an `aliases` dataset `PreviousSequenceIDs`
 (`idType` previous id, `target` NASequence, `viewName` ExternalNASequence),
 one row per sequence: its loaded ID (after `ids.tsv`) and the provider's name.
@@ -176,6 +184,13 @@ agrees to load those sequences unannotated, add
 `recipe.json`, listing them as the GFF names them. Never add it on your own:
 it removes annotation. The genome report shows what it removed as info drops.
 
+A `frameshiftCds` error (a CDS that shifts frame by 1 or 2 bases inside one
+exon, as RefSeq writes ribosomal frameshift genes) comes with
+`{ "name": "mergeFrameshiftCds" }` in the suggested recipe. It joins the
+segments (`frameshiftCdsMerged` info); the protein then comes from
+`addTranslations`, and without a protein file the transform warns
+`frameshiftWithoutProtein`.
+
 A `pseudogeneBareExons` warning (a pseudogene whose exons hang on the gene
 with no transcript, as RefSeq writes most pseudogenes; ISF drops them) comes
 with `{ "name": "addPseudogenicTranscript" }` in the suggested recipe. It adds a
@@ -188,6 +203,12 @@ loaded as EC, add `{ "name": "ecFromNote" }`. It moves each such Note to
 `EnzymeCommissionAssociations` dataset; a transcript with no CDS (a pseudogene
 loads no protein) keeps its Note as a comment (`ecNoteKept` info). The report
 names it as the cause of the fewer comments. Never add it on your own.
+
+When the user gives genes IDs of their own in `ids.tsv` and wants NCBI's IDs
+kept as aliases, add `"geneAliases": { "name": "<dataset name>", "dbxref":
+"GeneID", "prefix": "LOC" }` to `recipe.json` with the name they choose.
+functional writes it as a gene-level `aliases` dataset (`geneAliasMissing`
+warns about genes without that Dbxref).
 
 **ID prompt 1.** Ask the user: do any sequence, gene, transcript or protein IDs
 need changing before the trial? `ids.default.tsv` appears after the first build
@@ -274,6 +295,11 @@ When the trial passes, run:
 ```bash
 node scripts/genome/genome-pipeline.js functional --workDir <work>
 ```
+
+A coding transcript with no product is a `noProducts` error. When the data
+loader decides to load the genome without those products, run functional again
+with `--allowMissingProducts`: the finding becomes a warning to accept at review,
+and `functional.json` records `allowMissingProducts`. Never add it on your own.
 
 **ID prompt 2.** Show the user the built IDs (`final/<partition>/transcriptInfoAndIds`
 and the functional files) and ask the same question. A change goes back to

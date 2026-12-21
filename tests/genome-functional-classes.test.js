@@ -51,6 +51,13 @@ test('a coding transcript with no product is a noProducts error; an RNA without 
   assert.deepEqual(checks(r).filter(([severity]) => severity === 'error'), [['error', 'noProducts', 1, ['ECU10_0020_mRNA']]]);
 });
 
+test('allowMissingProducts turns noProducts into a warning naming the same transcripts', () => {
+  const { features, codingTranscripts } = resolveFeatures(parseGff(gffText(...codingGene('ECU10_0010', { cds: ';product=kinase' }), ...codingGene('ECU10_0020'))));
+  const r = extractDatasets(features, { source: 'GenBank', codingTranscripts, allowMissingProducts: true });
+  assert.deepEqual(checks(r).filter(([, check]) => check === 'noProducts'), [['warning', 'noProducts', 1, ['ECU10_0020_mRNA']]]);
+  assert.equal(text(r, 'productNames', 'GenBank'), 'ECU10_0010_mRNA\tkinase\t1\n');
+});
+
 test('geneName keeps the gene feature\'s own name, skips one equal to its ID or a locus_tag, and warns when its features disagree', () => {
   const r = extract(
     ...codingGene('ECU10_0010', { gene: ';gene=ECU10_0010', cds: ';gene=ECU10_0010;product=p' }),

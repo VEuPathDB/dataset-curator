@@ -38,8 +38,11 @@ function products(found, ctx, spec) {
   return {
     datasets: [{ name: spec.name(ctx.source), props: {}, rows }],
     findings: [
-      finding('functional', 'noProducts', 'error', ctx.codingTranscripts.filter((t) => !byTranscript.has(t)),
-        'coding transcripts with no product; productNames needs one for each'),
+      ctx.allowMissingProducts
+        ? finding('functional', 'noProducts', 'warning', ctx.codingTranscripts.filter((t) => !byTranscript.has(t)),
+          'coding transcripts with no product; allowed by --allowMissingProducts, so they load without one')
+        : finding('functional', 'noProducts', 'error', ctx.codingTranscripts.filter((t) => !byTranscript.has(t)),
+          'coding transcripts with no product; productNames needs one for each'),
       finding('functional', 'multipleProducts', 'info', [...byTranscript].filter(([, list]) => list.length > 1).map(([id]) => id),
         'transcripts with more than one product; the is_preferred one, else the first in GFF order, is preferred')
     ]
@@ -186,7 +189,7 @@ function occurrences(spec, features, ctx) {
 }
 
 /** Every dataset of the table with its rows, and the findings; a dataset without rows is left out and named in emptyClass. */
-export function extractDatasets(features, { source, codingTranscripts, provider = false }) {
+export function extractDatasets(features, { source, codingTranscripts, provider = false, allowMissingProducts = false }) {
   const transcripts = new Map();
   for (const f of features.filter(RNA)) transcripts.set(f.gene, [...(transcripts.get(f.gene) ?? []), f.transcript]);
   const locusTags = new Map();
@@ -199,6 +202,7 @@ export function extractDatasets(features, { source, codingTranscripts, provider 
   const ctx = {
     source,
     provider,
+    allowMissingProducts,
     codingTranscripts,
     transcriptsOf: (gene) => transcripts.get(gene) ?? [],
     locusTagsOf: (gene) => locusTags.get(gene) ?? new Set(),
