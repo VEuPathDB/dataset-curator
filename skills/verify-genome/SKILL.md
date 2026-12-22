@@ -365,7 +365,9 @@ everything else in `curated/organism.json`.
 The validators read the work area (`records`: the pipeline records agree and
 the trial passed, and the genome report is present and current; `matchesBuild`: master's entries and constants are the
 work area's; `ids`: every functional ID is one ISF loads;
-`pipelineFindings`: build, trial and functional findings) and the proposal
+`pipelineFindings`: build, trial and functional findings; `productNames`: an
+annotated genome has a productNames entry, unless `functional.json` records
+`allowMissingProducts`) and the proposal
 (`entryShape`, `organismRecord`). The report records the pipeline records'
 sha256s; prepare-delivery refuses a work area that changed since. The genome
 report's findings appear tagged `[report]`, and its summary is a section of
