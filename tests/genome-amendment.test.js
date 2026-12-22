@@ -12,8 +12,9 @@ import { genomeWorkArea, genomeProposal, amendedProposal, editJson, FETCH_URLS, 
 
 const classes = readFileSync(join(fixtures, 'classes.xml'), 'utf-8');
 const classOf = (className) => parseDatasetClass(classes, className);
-const amend = (workArea, { given = { orthomclAbbrev: 'tfak' }, ...options } = {}) => {
+const amend = (workArea, { given = { orthomclAbbrev: 'tfak' }, project, ...options } = {}) => {
   const { dir, manifest } = genomeProposal(options);
+  if (project) manifest.organisms[0].project = project;
   return genome.preprocessedAmendment({ workArea, proposalDir: dir, manifest, given });
 };
 const SEQUENCE_SOURCE = { type: 'url', urls: [FETCH_URLS.fasta, FETCH_URLS.report] };
@@ -78,7 +79,7 @@ test('preprocessedAmendment derives the constants and organism props, each with 
   assert.equal(a.sources['constants.functAnnotVersion'], 'report annotation_info.release_date');
   assert.equal(a.sources['organism.annotationIncludesTRNAs'], 'genome-build.json featureTypes: 1 tRNA');
   assert.equal(a.sources['organism.maxIntronSize'], 'genome-build.json maxIntron 599, rounded up to a multiple of 500, at least 1000');
-  assert.equal(a.sources['organism.isHugeGenome'], 'report assembly_stats.total_sequence_length 12000000');
+  assert.equal(a.sources['organism.isHugeGenome'], 'project FungiDB');
   assert.equal(a.sources['organism.isCore'], 'rule');
   assert.equal(a.sources['organism.isFamilyRepresentative'], 'curated/organism.json familyRepOrganismAbbrev "tfakST1"');
   assert.equal(a.sources['organism.orthomclAbbrev'], 'given (--organism orthomclAbbrev)');
@@ -89,7 +90,6 @@ test('derived props follow the build and the report', () => {
   const plain = amend(genomeWorkArea({ partitions: primaryWith({ featureTypes: { exon: 2, gene: 2, mRNA: 1 }, maxIntron: 1234 }) }));
   assert.equal(plain.organism.annotationIncludesTRNAs, 'false');
   assert.equal(plain.organism.maxIntronSize, '1500');
-  assert.equal(amend(genomeWorkArea(), { report: { assembly_stats: { total_sequence_length: '1000000001' } } }).organism.isHugeGenome, 'true');
   const undated = amend(genomeWorkArea(), { report: { annotation_info: undefined } });
   assert.equal(undated.constants.functAnnotVersion, '2024-03-05');
   assert.equal(undated.sources['constants.functAnnotVersion'], 'genomeVersion (the report has no annotation_info.release_date)');
@@ -113,7 +113,6 @@ test('preprocessedAmendment refuses organism props it cannot settle, naming the 
   assert.throws(() => amend(workArea, { given: { orthomclAbbrev: 'tfak', colour: 'red' } }), /--organism takes annotationIncludesTRNAs, .*; not colour/);
   const rep = amend(workArea, { record: { familyRepOrganismAbbrev: 'tfakST-1' }, given: { orthomclAbbrev: 'tfak', familyNcbiTaxonIds: '999000', familyNameForFiles: 'Testus' } });
   assert.equal(rep.organism.isFamilyRepresentative, 'true');
-  assert.throws(() => amend(workArea, { report: { assembly_stats: {} } }), /no assembly_stats\.total_sequence_length; pass --organism isHugeGenome=true or false/);
   assert.throws(() => amend(workArea, { record: { isAnnotatedGenome: 'false' } }),
     /GCA_000001\.1 has annotation source "none"; unannotated genomes are not handled by verify-genome/);
 });
@@ -168,10 +167,13 @@ test('a re-run re-derives what an earlier --organism set, and keeps what was ask
   assert.equal(again.organism.familyNameForFiles, 'Testus');
 });
 
-test('isHugeGenome is true only above a billion bases, and maxIntronSize rounds up to 500 from 1000', () => {
-  const total = (n) => amend(genomeWorkArea(), { report: { assembly_stats: { total_sequence_length: String(n) } } }).organism.isHugeGenome;
-  assert.equal(total(1_000_000_000), 'false');
-  assert.equal(total(1_000_000_001), 'true');
+test('isHugeGenome is true for HostDB and false for every other project, whatever the size', () => {
+  const huge = (project, n) => amend(genomeWorkArea(), { project, report: { assembly_stats: { total_sequence_length: String(n) } } }).organism.isHugeGenome;
+  assert.equal(huge('HostDB', 120_000_000), 'true');
+  assert.equal(huge('VectorBase', 2_151_890_035), 'false');
+});
+
+test('maxIntronSize rounds up to 500 from 1000', () => {
   const intron = (maxIntron) => amend(genomeWorkArea({ partitions: PARTITIONS.map((p, i) => (i === 0 ? { ...p, maxIntron } : p)) })).organism.maxIntronSize;
   assert.equal(intron(0), '1000');
   assert.equal(intron(1000), '1000');
