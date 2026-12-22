@@ -1173,6 +1173,12 @@
     "scripts/genome/transforms/merge-frameshift-cds.js": [
       "verify-genome"
     ],
+    "scripts/genome/transforms/keep-longest-protein.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/identical-exons.js": [
+      "verify-genome"
+    ],
     "scripts/genome/frameshift.js": [
       "verify-genome"
     ],

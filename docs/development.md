@@ -622,6 +622,17 @@ counts its changes as the cause of the fewer `misc_feature` genes and
 transcripts. Survey never suggests it: whether these segments are genes is the
 data loader's call.
 
+`keepLongestProtein` (no args) keeps, of the transcripts of one gene with the same
+exon coordinates, the one with the longest CDS (the first in the GFF on a tie)
+and drops the rest with their children. ISF keys a gene's transcripts by exon
+coordinates alone, so it merges such a set into one transcript with doubled
+exons, a doubled sequence and every protein, which the trial's
+`multipleProteins` refuses. Survey reports the sets as `identicalExons` and
+suggests it; it warns `identicalExonsDropped` with each dropped and kept ID. A
+dropped transcript's protein then shows as `unclaimedProtein`. Its build record
+carries `removed`, the exons and CDS lines dropped, which bounds what `report`
+lets it explain.
+
 `ecFromNote` (no args) moves a transcript `Note` that is exactly an EC number
 and a name in parentheses (Companion's form) to `EC_number` on that
 transcript's CDS, appending to any there, and keeps the Note's other values. A

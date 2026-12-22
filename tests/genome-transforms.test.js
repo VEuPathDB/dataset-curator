@@ -12,6 +12,7 @@ import { collapseSplitGenes } from '../shared/scripts/genome/transforms/collapse
 import { stripAttributes, stripAttributesProblems } from '../shared/scripts/genome/transforms/strip-attributes.js';
 import { missingAsDot } from '../shared/scripts/genome/transforms/missing-as-dot.js';
 import { ecFromNote, ecFromNoteProblems } from '../shared/scripts/genome/transforms/ec-from-note.js';
+import { keepLongestProtein } from '../shared/scripts/genome/transforms/keep-longest-protein.js';
 import { mergeFrameshiftCds } from '../shared/scripts/genome/transforms/merge-frameshift-cds.js';
 import { addPseudogenicTranscript } from '../shared/scripts/genome/transforms/add-pseudogenic-transcript.js';
 import { segmentToMrna } from '../shared/scripts/genome/transforms/segment-to-mrna.js';
@@ -156,9 +157,9 @@ test('runTransforms attaches the root input ID to a created-ID collision', () =>
 });
 
 test('transformProblems names unknown transforms and bad args', () => {
-  assert.deepEqual(CANONICAL_ORDER, ['missingAsDot', 'dropFeaturesOn', 'collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addPseudogenicTranscript', 'addExonPerCds', 'mergeFrameshiftCds', 'segmentToMrna', 'ecFromNote', 'addTranslations', 'stripAttributes']);
+  assert.deepEqual(CANONICAL_ORDER, ['missingAsDot', 'dropFeaturesOn', 'collapseSplitGenes', 'addMrnaToGeneCds', 'parentOrphanRnas', 'addPseudogenicTranscript', 'addExonPerCds', 'mergeFrameshiftCds', 'segmentToMrna', 'keepLongestProtein', 'ecFromNote', 'addTranslations', 'stripAttributes']);
   assert.deepEqual(transformProblems([{ name: 'addMrnaToGeneCds' }, { name: 'renameEverything' }, { name: 'addExonPerCds', args: { x: 1 } }, { name: 'stripAttributes', args: { type: 'gene' } }]), [
-    'transforms[1]: unknown transform renameEverything; known: missingAsDot, dropFeaturesOn, collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addPseudogenicTranscript, addExonPerCds, mergeFrameshiftCds, segmentToMrna, ecFromNote, addTranslations, stripAttributes',
+    'transforms[1]: unknown transform renameEverything; known: missingAsDot, dropFeaturesOn, collapseSplitGenes, addMrnaToGeneCds, parentOrphanRnas, addPseudogenicTranscript, addExonPerCds, mergeFrameshiftCds, segmentToMrna, keepLongestProtein, ecFromNote, addTranslations, stripAttributes',
     'transforms[2] addExonPerCds: takes no args',
     'transforms[3] stripAttributes: args.keys must be a non-empty list of attribute keys'
   ]);
@@ -452,4 +453,47 @@ test('segmentToMrna makes V and C segments mRNAs and moves the CDS exception to 
   assert.deepEqual([byId('id-C1').type, getAttr(byId('id-C1'), 'Note')], ['mRNA', 'kept']);
   assert.equal(getAttr(byId('t'), 'Note'), null);
   assert.equal(features(graph).find((f) => idOf(f) === 'id-V1').type, 'V_gene_segment');
+});
+
+const twoExons = (t, cds) => [
+  gffLine('c', 'mRNA', 1, 90, '+', `ID=${t};Parent=g`),
+  gffLine('c', 'exon', 1, 30, '+', `ID=${t}-e1;Parent=${t}`), gffLine('c', 'exon', 50, 90, '+', `ID=${t}-e2;Parent=${t}`),
+  ...cds.map(([start, end]) => gffLine('c', 'CDS', start, end, '+', `ID=cds-${t};Parent=${t}`))
+];
+
+test('keepLongestProtein keeps the longest protein of transcripts with identical exons', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'gene', 1, 90, '+', 'ID=g'),
+    ...twoExons('short', [[10, 30], [50, 55]]), ...twoExons('long', [[10, 30], [50, 80]]), ...twoExons('none', []),
+    gffLine('c', 'mRNA', 1, 90, '+', 'ID=other;Parent=g'), gffLine('c', 'exon', 1, 90, '+', 'ID=other-e1;Parent=other'),
+    gffLine('c', 'gene', 1, 90, '+', 'ID=g2'), gffLine('c', 'mRNA', 1, 90, '+', 'ID=elsewhere;Parent=g2'),
+    gffLine('c', 'exon', 1, 90, '+', 'ID=elsewhere-e1;Parent=elsewhere')
+  ));
+  const { graph: out, changes, findings, removed } = keepLongestProtein(graph);
+  assert.deepEqual(changes, [{ id: 'short', kept: 'long' }, { id: 'none', kept: 'long' }]);
+  assert.deepEqual(features(out).map(idOf), ['g', 'long', 'long-e1', 'long-e2', 'cds-long', 'cds-long', 'other', 'other-e1', 'g2', 'elsewhere', 'elsewhere-e1']);
+  assert.deepEqual(removed, { exons: 4, cds: 2 });
+  assert.deepEqual(findings.map((f) => [f.check, f.severity, f.sample]), [['identicalExonsDropped', 'warning', ['short (kept long)', 'none (kept long)']]]);
+  assert.equal(features(graph).length, 19);
+  assert.deepEqual(keepLongestProtein(out).changes, []);
+});
+
+test('keepLongestProtein keeps the first on a tie and leaves exon lines the kept transcript shares', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'gene', 1, 90, '-', 'ID=g'),
+    gffLine('c', 'mRNA', 1, 90, '-', 'ID=a;Parent=g'), gffLine('c', 'mRNA', 1, 90, '-', 'ID=b;Parent=g'),
+    gffLine('c', 'exon', 1, 90, '-', 'ID=e;Parent=a,b'),
+    gffLine('c', 'CDS', 1, 60, '-', 'ID=ca;Parent=a'), gffLine('c', 'CDS', 31, 90, '-', 'ID=cb;Parent=b')
+  ));
+  const { graph: out, changes, removed } = keepLongestProtein(graph);
+  assert.deepEqual(changes, [{ id: 'b', kept: 'a' }]);
+  assert.deepEqual(features(out).map((f) => [idOf(f), getAttr(f, 'Parent')]), [['g', null], ['a', 'g'], ['e', 'a'], ['ca', 'a']]);
+  assert.deepEqual(removed, { exons: 1, cds: 1 });
+  assert.equal(getAttr(features(graph).find((f) => idOf(f) === 'e'), 'Parent'), 'a,b');
+});
+
+test('runTransforms records what keepLongestProtein removed', () => {
+  const graph = parseGff(gffText(gffLine('c', 'gene', 1, 90, '+', 'ID=g'), ...twoExons('x', [[1, 30]]), ...twoExons('y', [[1, 15]])));
+  assert.deepEqual(runTransforms(graph, [{ name: 'keepLongestProtein' }]).results,
+    [{ name: 'keepLongestProtein', changes: 1, sample: ['y'], removed: { exons: 2, cds: 1 } }]);
 });

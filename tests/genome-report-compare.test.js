@@ -243,3 +243,18 @@ test('functional ids on dropped sequences are info, with strips counted after th
   assert.equal(drops[0].cause, 'on sequences dropped by recipe (dropFeaturesOn) to 1100; stripped by recipe (gene: gene) to 1000');
   assert.deepEqual(findings.map((f) => f.severity), ['info']);
 });
+
+test('keepLongestProtein explains transcript drops by its changes and exon drops by what it removed', () => {
+  const provider = { counts: { transcripts: { mRNA: 120 }, proteins: 110 } };
+  const st = stages({ provider, delivered: { counts: { transcripts: { mRNA: 119 }, proteins: 109 } } });
+  st.provider.nuclear.counts.structure.exons = 500;
+  st.delivered.nuclear.counts.structure.exons = 498;
+  const compare = (exons) => compareStages({
+    stages: st, recipe: { transforms: [{ name: 'keepLongestProtein' }] },
+    transformResults: [{ name: 'keepLongestProtein', changes: 1, removed: { exons, cds: 2 } }]
+  });
+  const { drops, findings } = compare(2);
+  assert.deepEqual(drops.map((d) => d.metric), ['transcripts', 'transcripts.mRNA', 'exons', 'proteins']);
+  assert.ok(findings.every((f) => f.severity === 'info'));
+  assert.match(compare(1).findings.find((f) => f.sample[0] === 'nuclear exons').message, /1 unexplained$/);
+});
