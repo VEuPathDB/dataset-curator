@@ -18,7 +18,7 @@ import { memoClassOf, sameDatasetName } from './dataset-classes.js';
 import { datasetFileRelativePath, entryDatasetExists, namePatternClash, usesNamePattern } from './dataset-file.js';
 import { likeToRegExp } from './presenter-file.js';
 import { readOrganismIndex, pendingGenomeProposals, crossCheckOrganisms, pendingReferenceStrainFlag } from './organisms.js';
-import { readProjectOrganisms, organismDatasetProps, projectFileRelativePath } from './project-organisms.js';
+import { readProjectOrganisms, readOrthomclCore, organismDatasetProps, projectFileRelativePath } from './project-organisms.js';
 
 export { PROPOSALS_DIR, proposalRelativePath, proposalBranch };
 
@@ -548,9 +548,13 @@ export async function writeProposal({ git, repoPath, rebuildBranch, manifestInpu
 
     let organism;
     if (datasetType.deriveOrganismRecord) {
-      const projectFile = projectFileRelativePath(homeProject(full));
-      const projectOrganisms = git.fileExistsOnRef(rebuildRef, projectFile) ? readProjectOrganisms(git.showFile(rebuildRef, projectFile)) : [];
-      organism = datasetType.deriveOrganismRecord(staged, { projectOrganisms, claims, checkedAgainst: rebuildRef }, overrideValues.organism, warn);
+      const datasetFile = (project) => {
+        const path = projectFileRelativePath(project);
+        return git.fileExistsOnRef(rebuildRef, path) ? git.showFile(rebuildRef, path) : '';
+      };
+      const projectOrganisms = readProjectOrganisms(datasetFile(homeProject(full)));
+      const orthomclCore = readOrthomclCore(datasetFile('OrthoMCL'));
+      organism = datasetType.deriveOrganismRecord(staged, { projectOrganisms, claims, checkedAgainst: rebuildRef, orthomclCore }, overrideValues.organism, warn);
       if (kept?.amended) {
         const { familyRepOrganismAbbrev: keptRep, ...amended } = kept.amended;
         organism = { ...organism, ...amended, ...(keptRep && !organism.familyRepOrganismAbbrev ? { familyRepOrganismAbbrev: keptRep } : {}) };

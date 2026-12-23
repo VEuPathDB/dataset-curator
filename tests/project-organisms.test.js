@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readProjectOrganisms, referenceStrainFor, familyRepFor } from '../shared/scripts/lib/project-organisms.js';
+import { readProjectOrganisms, referenceStrainFor, familyRepFor, readOrthomclCore, orthomclCoreFor } from '../shared/scripts/lib/project-organisms.js';
 
 const organism = (props) => `  <dataset class="organism">\n${Object.entries(props).map(([k, v]) => `    <prop name="${k}">${v}</prop>`).join('\n')}\n  </dataset>`;
 const projectXml = (...blocks) => `<?xml version="1.0"?>\n<datasets>\n${blocks.join('\n\n')}\n</datasets>\n`;
@@ -37,4 +37,28 @@ test('familyRepFor names every representative when one taxon has several', () =>
   const twin = organism({ organismAbbrev: 'fxyzA', speciesNcbiTaxonId: '1', isReferenceStrain: 'true', isFamilyRepresentative: 'true', familyNcbiTaxonIds: '5506' });
   const organisms = readProjectOrganisms(projectXml(fgra, twin));
   assert.deepEqual(familyRepFor(organisms, ['101028', '5506']), { abbrev: null, taxonId: '5506', ambiguous: ['fgraPH-1', 'fxyzA'] });
+});
+
+const coreEntry = (props, className = 'orthomclCoreFromUniprot') => organism(props).replace('class="organism"', `class="${className}"`);
+const maize = { proteomeId: 'UP000007305', organismName: 'Zea mays', ncbiTaxonId: '4577', abbrev: 'zmay' };
+const rice = { proteomeId: 'UP000059680', organismName: 'Oryza sativa Japonica Group', ncbiTaxonId: '39947', abbrev: 'osat' };
+
+test('readOrthomclCore reads live UniProt core entries, not commented-out, EC or peripheral ones', () => {
+  const xml = projectXml(coreEntry(maize), coreEntry({ ncbiTaxonId: '4577', abbrev: 'zmay' }, 'orthomclCoreFromUniprotEC'),
+    `<!-- load in HostDB as core\n${coreEntry(rice)}\n-->`, coreEntry({ ...rice, abbrev: 'peri' }, 'orthomclUniprotProteomeForPeripheral'));
+  assert.deepEqual(readOrthomclCore(xml), [maize]);
+  assert.deepEqual(readOrthomclCore(''), []);
+});
+
+test('orthomclCoreFor matches the species by taxon, or by name when the core entry has a subspecies taxon', () => {
+  const core = [maize, rice];
+  assert.equal(orthomclCoreFor(core, { species: 'renamed', taxonIds: ['4577'] }), maize);
+  assert.equal(orthomclCoreFor(core, { species: 'Oryza sativa', taxonIds: ['4530'] }), rice);
+  assert.equal(orthomclCoreFor(core, { species: 'Oryza glaberrima', taxonIds: ['4538'] }), null);
+});
+
+test('orthomclCoreFor never matches an unnamed species by name', () => {
+  const core = [{ ...maize, organismName: 'Leishmania sp. A', ncbiTaxonId: '1' }];
+  assert.equal(orthomclCoreFor(core, { species: 'Leishmania sp.', taxonIds: ['2'] }), null);
+  assert.equal(orthomclCoreFor(core, { species: undefined, taxonIds: ['2'] }), null);
 });
