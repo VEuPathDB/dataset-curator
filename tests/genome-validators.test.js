@@ -13,7 +13,8 @@ import { records } from '../shared/scripts/dataset-types/genome-assembly/validat
 import { ids } from '../shared/scripts/dataset-types/genome-assembly/validators/ids.js';
 import { matchesBuild } from '../shared/scripts/dataset-types/genome-assembly/validators/matches-build.js';
 import { pipelineFindings } from '../shared/scripts/dataset-types/genome-assembly/validators/pipeline-findings.js';
-import { genomeWorkArea, amendedProposal, editJson, REPORT_SUMMARY } from './genome-work-area.js';
+import { productNames } from '../shared/scripts/dataset-types/genome-assembly/validators/product-names.js';
+import { genomeWorkArea, amendedProposal, editJson, FUNCTIONAL, REPORT_SUMMARY } from './genome-work-area.js';
 
 const messages = async (validator, { dir, manifest }, ctx = {}) => (await validator.run({ proposalDir: dir, manifest, ...ctx })).map((f) => f.message);
 const AMEND = 'run amend-proposal.js and publish';
@@ -21,6 +22,7 @@ const AMEND = 'run amend-proposal.js and publish';
 test('genome-assembly registers its validators, the work-area ones first', async () => {
   assert.deepEqual((await validatorsFor('genome-assembly')).map((v) => [v.name, v.kind]), [
     ['records', 'preprocess'], ['annotationSource', 'preprocess'], ['matchesBuild', 'preprocess'], ['ids', 'preprocess'], ['pipelineFindings', 'preprocess'],
+    ['productNames', 'preprocess'],
     ['entryShape', 'content'], ['organismRecord', 'content']
   ]);
 });
@@ -39,12 +41,29 @@ test('entryShape refuses each shape a genome cannot load', () => {
   assert.deepEqual(annotated([primary, mito, mito, primaryFeatures, products]), ['two fasta_organelle_genome entries are for organelle mitochondrion']);
   assert.deepEqual(annotated([primary, contigFeatures, primaryFeatures, products]),
     ['NoPreprocess_secondary_genome_features $$genomeSource$$ (contig) has no secondary sequence entry with soTerm contig']);
-  assert.deepEqual(annotated([primary, primaryFeatures]), [`an annotated genome needs a productNames entry; ${AMEND}`]);
+  assert.deepEqual(annotated([primary, primaryFeatures]), []);
   assert.deepEqual(annotated([primary, products]), [`an annotated genome needs at least one features entry; ${AMEND}`]);
   const unannotated = (list) => entryShapeProblems(list, { source: 'none' });
   assert.deepEqual(unannotated([primary, contig, mito]), []);
   assert.deepEqual(unannotated([primary, primaryFeatures]),
     ['an unannotated genome loads sequence entries only, not NoPreprocess_primary_genome_features $$genomeSource$$ (chromosome)']);
+});
+
+test('productNames asks for an entry unless functional.json records allowMissingProducts', async () => {
+  const workArea = genomeWorkArea({ functionalDatasets: FUNCTIONAL.filter((d) => d.datasetClass !== 'productNames') });
+  const proposal = amendedProposal(workArea);
+  assert.deepEqual(await messages(productNames, proposal, { workArea }), [`an annotated genome needs a productNames entry; ${AMEND}`]);
+  editJson(join(workArea, 'functional.json'), (r) => ({ ...r, allowMissingProducts: true }));
+  assert.deepEqual(await messages(productNames, proposal, { workArea }), []);
+  assert.deepEqual(await messages(entryShape, proposal), []);
+});
+
+test('productNames passes a genome with products, and leaves unreadable records to the records validator', async () => {
+  const workArea = genomeWorkArea();
+  const proposal = amendedProposal(workArea);
+  assert.deepEqual(await messages(productNames, proposal, { workArea }), []);
+  rmSync(join(workArea, 'functional.json'));
+  assert.deepEqual(await messages(productNames, proposal, { workArea }), []);
 });
 
 test('organismRecord passes an amended record', async () => {
