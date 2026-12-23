@@ -19,12 +19,12 @@ export function keepLongestProtein(input) {
       if (others.length) { setRawAttr(child, 'Parent', others.join(',')); continue; }
       drop.add(child);
       if (child.type === 'CDS') removed.cds += 1;
+      if (child.type === 'exon') removed.exons += 1;
       if (idOf(child) !== null) detach(idOf(child));
     }
   };
   for (const [kept, ...rest] of identicalExonSets(featureGroups(graph), childrenOf)) {
     for (const t of rest) {
-      removed.exons += childrenOf(t.id).filter((f) => f.type === 'exon').length;
       t.lines.forEach((f) => drop.add(f));
       detach(t.id);
       changes.push({ id: t.id, kept: kept.id });

@@ -488,7 +488,7 @@ test('keepLongestProtein keeps the first on a tie and leaves exon lines the kept
   const { graph: out, changes, removed } = keepLongestProtein(graph);
   assert.deepEqual(changes, [{ id: 'b', kept: 'a' }]);
   assert.deepEqual(features(out).map((f) => [idOf(f), getAttr(f, 'Parent')]), [['g', null], ['a', 'g'], ['e', 'a'], ['ca', 'a']]);
-  assert.deepEqual(removed, { exons: 1, cds: 1 });
+  assert.deepEqual(removed, { exons: 0, cds: 1 });
   assert.equal(getAttr(features(graph).find((f) => idOf(f) === 'e'), 'Parent'), 'a,b');
 });
 
