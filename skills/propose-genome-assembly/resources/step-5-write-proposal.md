@@ -52,6 +52,12 @@ are already loaded or proposed, is refused: the organism is redundant or the
 abbreviation is wrong. Ask the curator which. Phase 2 settles the final
 abbreviation, which may differ from the proposal.
 
+An annotated genome whose species is a core organism in `OrthoMCL.xml` on the
+rebuild branch prints a warning, and the proposal is still written. Loading it
+replaces the core organism, which only a build with a full rebuild can do. Have
+the curator ask the data loading team which build that is before publishing
+with `--build` (Step 6).
+
 `presenter.json` is the complete record of the presenter: names, attribution,
 summary, description, methodology, PubMed IDs, links and the injector props
 chosen for this dataset. Phase 2 renders the XML from it and the manifest

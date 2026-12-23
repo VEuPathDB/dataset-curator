@@ -406,6 +406,38 @@ test('writeProposal derives curated/organism.json against the rebuild branch, wi
   await assert.rejects(write({ curated: [handMade] }), /organism\.json is derived by this script; pass curator edits with --overrides/);
 });
 
+test('writeProposal warns when the species is a live OrthoMCL core organism on the rebuild branch, and only for an annotated genome', async () => {
+  const { repo, root } = setupRepo();
+  const git = createGit(repo);
+  const file = join(repo, 'Datasets/lib/xml/datasets/OrthoMCL.xml');
+  const entry = '<dataset class="orthomclCoreFromUniprot">\n<prop name="proteomeId">UP000000001</prop>\n<prop name="organismName">Testus fakeus</prop>\n<prop name="ncbiTaxonId">777</prop>\n<prop name="abbrev">tfak</prop>\n</dataset>';
+  const commitCore = (body) => {
+    writeFileSync(file, `<datasets>\n${body}\n</datasets>\n`);
+    execFileSync('git', ['-C', repo, 'add', '.']);
+    execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'core']);
+  };
+  commitCore(entry);
+  execFileSync('git', ['-C', repo, 'push', '-q']);
+  refreshRebuild(repo);
+  await startProposal({ git, ticket: stubTicket(), accession: 'GCA_000001.1', datasetType: 'genome-assembly' });
+  const overrides = join(root, 'overrides.json');
+  const coreWarnings = async (source) => {
+    const warnings = [];
+    writeFileSync(overrides, JSON.stringify({ annotation: { source } }));
+    await writeProposal({ rebuildBranch: REBUILD, git, repoPath: repo, manifestInput, curator: 'someone@apidb.org', inputs: genomeInputs(root), curated: [], overrides, warn: (m) => warnings.push(m) });
+    return warnings.filter((w) => w.includes('OrthoMCL core'));
+  };
+  const [warning, ...rest] = await coreWarnings('genbank');
+  assert.deepEqual(rest, []);
+  assert.match(warning, /^Warning: Testus fakeus is already an OrthoMCL core organism on origin\/rebuild02 \(tfak, Testus fakeus, taxon 777, UniProt UP000000001\); .*needs a full rebuild/);
+  assert.deepEqual(await coreWarnings('none'), []);
+
+  commitCore(`<!-- load in FungiDB as core\n${entry}\n-->`);
+  execFileSync('git', ['-C', repo, 'push', '-q', '-f', 'origin', `HEAD:${REBUILD}`]);
+  git.fetch();
+  assert.deepEqual(await coreWarnings('genbank'), []);
+});
+
 test('writeProposal refuses an "update" override for a type that takes none', async () => {
   const { repo, root } = setupRepo();
   const git = createGit(repo);

@@ -184,7 +184,9 @@ The organism is checked against `origin/rebuild<RR>` and pending genome
 proposals against `origin/master`. An abbreviation that already exists in any
 project, or whose taxon and strain are already loaded or proposed, is a hard
 stop: the organism is redundant or the abbreviation is wrong. Ask the curator
-which.
+which. A warning that the species is an OrthoMCL core organism means the genome
+can load only in a build with a full rebuild: settle the target build with the
+data loading team before Step 6.
 
 **Detailed instructions:** [Step 5 - Write Proposal](resources/step-5-write-proposal.md)
 

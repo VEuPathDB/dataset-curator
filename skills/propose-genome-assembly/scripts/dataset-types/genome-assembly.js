@@ -3,7 +3,7 @@ import { join, basename } from 'node:path';
 import { DATASET_TYPE_META } from './meta.js';
 import { organismsOf, homeProject } from '../lib/manifest.js';
 import { strainAbbrevOf } from '../lib/organisms.js';
-import { referenceStrainFor, familyRepFor } from '../lib/project-organisms.js';
+import { referenceStrainFor, familyRepFor, orthomclCoreFor } from '../lib/project-organisms.js';
 import {
   loadManifest, parseJson, readInputJson, readCuratedJson, readPresenter, applyOverrides, PRESENTER_SCHEMA_VERSION,
   escapeForCDATA, escapeXml, contactElements, pubmedElements, linkElements, injectorProps, requireBuild, ORGANISM_RECORD_KEYS, ORGANISM_RECORD_FILENAME,
@@ -128,7 +128,7 @@ function assertValidRecord(r) {
  * from. Nothing derived from the abbreviation is stored, since Phase 2 settles
  * it; reference strain and family representative are as of checkedAgainst.
  */
-export function deriveOrganismRecord(proposalDir, { projectOrganisms, claims, checkedAgainst }, overrides = {}, warn = () => {}) {
+export function deriveOrganismRecord(proposalDir, { projectOrganisms, claims, checkedAgainst, orthomclCore = [] }, overrides = {}, warn = () => {}) {
   if (overrides.isAnnotatedGenome !== undefined) {
     throw new Error('isAnnotatedGenome follows manifest "annotation"; set "annotation": { "source": ... } in --overrides instead');
   }
@@ -151,6 +151,12 @@ export function deriveOrganismRecord(proposalDir, { projectOrganisms, claims, ch
     }
   }
 
+  const isAnnotated = annotationOf(proposalDir).source !== 'none';
+  const core = isAnnotated ? orthomclCoreFor(orthomclCore, { species: o.species, taxonIds: [taxId, speciesTaxId] }) : null;
+  if (core) {
+    warn(`Warning: ${o.species} is already an OrthoMCL core organism on ${checkedAgainst} (${core.abbrev}, ${core.organismName}, taxon ${core.ncbiTaxonId}, UniProt ${core.proteomeId}); this genome would replace it, which needs a full rebuild. Ask the data loading team which build can take it before choosing the target build`);
+  }
+
   const chosen = Object.fromEntries(Object.entries(overrides).filter(([k]) => ORGANISM_RECORD_KEYS.includes(k)));
   const record = {
     schemaVersion: PHASE1_RECORD_SCHEMA_VERSION,
@@ -162,7 +168,7 @@ export function deriveOrganismRecord(proposalDir, { projectOrganisms, claims, ch
     hasTemporaryNcbiTaxonId: String(isTemporary),
     genomeSource: (report.source_database ?? '').includes('REFSEQ') ? 'RefSeq' : 'GenBank',
     genomeVersion: report.assembly_info?.release_date ?? '',
-    isAnnotatedGenome: String(annotationOf(proposalDir).source !== 'none'),
+    isAnnotatedGenome: String(isAnnotated),
     taxonFilterForNRProteinsAlignedToGenome: genus,
     isReferenceStrain: String(!reference),
     ...(reference ? { referenceStrainOrganismAbbrev: reference } : {}),
