@@ -921,6 +921,10 @@
       "load-proposals",
       "verify-genome"
     ],
+    "scripts/dataset-types/genome-assembly/validators/product-names.js": [
+      "load-proposals",
+      "verify-genome"
+    ],
     "scripts/dataset-types/genome-assembly/validators/organism-record.js": [
       "load-proposals",
       "verify-genome"
@@ -1171,6 +1175,12 @@
       "verify-genome"
     ],
     "scripts/genome/transforms/merge-frameshift-cds.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/transforms/keep-longest-protein.js": [
+      "verify-genome"
+    ],
+    "scripts/genome/identical-exons.js": [
       "verify-genome"
     ],
     "scripts/genome/frameshift.js": [

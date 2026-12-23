@@ -131,7 +131,7 @@ amendment.
 |---|---|
 | `annotationIncludesTRNAs` | any partition's `featureTypes` has `tRNA` |
 | `maxIntronSize` | max `maxIntron`, rounded up to a multiple of 500, at least 1000 |
-| `isHugeGenome` | total sequence length from the assembly report over 1 Gb |
+| `isHugeGenome` | `"true"` for HostDB, `"false"` for every other project |
 | `isNotEbiGenome` | `"true"` |
 | `isCore` | `"false"` |
 | `runExportPred` | `"false"` |

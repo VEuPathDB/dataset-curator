@@ -27,7 +27,6 @@ export function entryShapeProblems(entries, annotation) {
     if (others.length) problems.push(`an unannotated genome loads sequence entries only, not ${others.map(entryLabel).join(', ')}`);
     return problems;
   }
-  if (!entries.some((e) => e.datasetClass === 'productNames')) problems.push(`an annotated genome needs a productNames entry; ${AMEND}`);
   if (!features.length) problems.push(`an annotated genome needs at least one features entry; ${AMEND}`);
   return problems;
 }

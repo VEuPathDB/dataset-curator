@@ -4,7 +4,7 @@ import { organismValueProblems } from './organism-values.js';
 import { annotationProblems, preprocessedProblems, readPreprocessed } from './preprocess.js';
 
 export const ORGANISM_RECORD_SCHEMA_VERSION = 2;
-const HUGE_GENOME = 1_000_000_000;
+const HUGE_GENOME_PROJECT = 'HostDB';
 const RULES = { isNotEbiGenome: 'true', isCore: 'false' };
 const EXPORT_PRED_PROJECT = 'PlasmoDB';
 const ASKED = ['familyNcbiTaxonIds', 'familyNameForFiles', 'orthomclAbbrev'];
@@ -38,8 +38,8 @@ export function constantsFrom(record, report, annotation = { source: 'genbank' }
   };
 }
 
-/** Each amended prop as [value, source]: derived from the build or the report, by rule, kept from the record, or given. */
-function organismFrom({ records, record, report, proposed, project, given, orthomclAbbrevProblem }) {
+/** Each amended prop as [value, source]: derived from the build or the project, by rule, kept from the record, or given. */
+function organismFrom({ records, record, proposed, project, given, orthomclAbbrevProblem }) {
   const problems = [];
   const parts = records.genomeBuild.partitions;
   if (parts.some((p) => p.featureTypes === undefined || p.maxIntron === undefined)) {
@@ -47,13 +47,12 @@ function organismFrom({ records, record, report, proposed, project, given, ortho
   }
   const tRNAs = parts.reduce((n, p) => n + (p.featureTypes?.tRNA ?? 0), 0);
   const longest = Math.max(0, ...parts.map((p) => p.maxIntron ?? 0));
-  const total = Number(report.assembly_stats?.total_sequence_length);
   const rep = given.familyRepOrganismAbbrev ?? record.familyRepOrganismAbbrev ?? '';
   const repValue = rep && given.familyRepOrganismAbbrev !== undefined ? [rep, 'given (--organism familyRepOrganismAbbrev)'] : null;
   const values = {
     annotationIncludesTRNAs: [String(tRNAs > 0), `genome-build.json featureTypes: ${tRNAs} tRNA`],
     maxIntronSize: [String(Math.max(1000, Math.ceil(longest / 500) * 500)), `genome-build.json maxIntron ${longest}, rounded up to a multiple of 500, at least 1000`],
-    ...(total > 0 ? { isHugeGenome: [String(total > HUGE_GENOME), `report assembly_stats.total_sequence_length ${total}`] } : {}),
+    isHugeGenome: [String(project === HUGE_GENOME_PROJECT), `project ${project}`],
     ...Object.fromEntries(Object.entries(RULES).map(([k, v]) => [k, [v, 'rule']])),
     runExportPred: [String(project === EXPORT_PRED_PROJECT), `project ${project}`],
     isFamilyRepresentative: [String(rep === proposed), `curated/organism.json familyRepOrganismAbbrev "${rep}"`],
@@ -64,7 +63,6 @@ function organismFrom({ records, record, report, proposed, project, given, ortho
   if (values.isFamilyRepresentative[0] !== 'true' && !rep) {
     problems.push('familyRepOrganismAbbrev is empty: pass --organism familyRepOrganismAbbrev=<abbrev>, or --organism isFamilyRepresentative=true if this organism represents its family');
   }
-  if (!values.isHugeGenome) problems.push('the assembly report has no assembly_stats.total_sequence_length; pass --organism isHugeGenome=true or false');
   const orthomcl = orthomclAbbrevProblem(values.orthomclAbbrev?.[0], record);
   if (orthomcl) problems.push(orthomcl);
   if (values.isFamilyRepresentative[0] === 'true' && !(values.familyNcbiTaxonIds[0] && values.familyNameForFiles[0])) {
@@ -106,7 +104,7 @@ export function preprocessedAmendment({ workArea, proposalDir, manifest, given =
   if (problems.length) throw new Error(`The work area ${workArea} cannot amend ${manifest.accession}:\n  - ${problems.join('\n  - ')}`);
   const record = readCuratedJson(proposalDir, ORGANISM_RECORD_FILENAME);
   const report = reportOf(proposalDir, manifest);
-  const organism = organismFrom({ records, record, report, proposed: manifest.organisms[0].proposedOrganismAbbrev, project: manifest.organisms[0].project, given, orthomclAbbrevProblem });
+  const organism = organismFrom({ records, record, proposed: manifest.organisms[0].proposedOrganismAbbrev, project: manifest.organisms[0].project, given, orthomclAbbrevProblem });
   if (organism.problems.length) throw new Error(`The organism record of ${manifest.accession} cannot be amended:\n  - ${organism.problems.join('\n  - ')}`);
   const constants = constantsFrom(record, report, annotation);
   return {

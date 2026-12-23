@@ -319,3 +319,18 @@ test('NA in strand is an invalidColumnValue error too', () => {
   assert.match(f.message, /strand NA 1/);
   assert.deepEqual(f.fix, { transforms: [{ name: 'missingAsDot' }] });
 });
+
+test('transcripts of one gene with the same exons are identicalExons, fixed by keepLongestProtein', () => {
+  const graph = parseGff(gffText(
+    gffLine('c', 'gene', 1, 90, '+', 'ID=g'),
+    gffLine('c', 'mRNA', 1, 90, '+', 'ID=t1;Parent=g'), gffLine('c', 'exon', 1, 90, '+', 'ID=e1;Parent=t1'), gffLine('c', 'CDS', 1, 30, '+', 'ID=p1;Parent=t1'),
+    gffLine('c', 'mRNA', 1, 90, '+', 'ID=t2;Parent=g'), gffLine('c', 'exon', 1, 90, '+', 'ID=e2;Parent=t2'), gffLine('c', 'CDS', 1, 60, '+', 'ID=p2;Parent=t2'),
+    gffLine('c', 'mRNA', 1, 80, '+', 'ID=t3;Parent=g'), gffLine('c', 'exon', 1, 80, '+', 'ID=e3;Parent=t3')
+  ));
+  const check = (g) => find(runChecks({ graph: g, isfMap: MINI_MAP, fastaIds: new Set(['c']), plan: NO_PLAN }), 'identicalExons');
+  const same = check(graph);
+  assert.equal(same.severity, 'error');
+  assert.deepEqual(same.sample, ['t2 = t1']);
+  assert.deepEqual(same.fix, { transforms: [{ name: 'keepLongestProtein' }] });
+  assert.equal(check(runTransforms(graph, same.fix.transforms).graph), undefined);
+});

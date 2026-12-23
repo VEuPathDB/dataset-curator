@@ -1,6 +1,7 @@
 import { featureGroups, features, getValues, idOf, indexGraph, parentsOf, seqIdsOf, spanLabel } from './gff.js';
 import { levelOf } from './feature-types.js';
 import { frameshiftRuns } from './frameshift.js';
+import { identicalExonSets } from './identical-exons.js';
 import { ALLOWED_EXTRA_KEYS, isfTrees } from './isf-map.js';
 import { MISSING } from './transforms/missing-as-dot.js';
 import { pseudogenesWithBareExons } from './transforms/add-pseudogenic-transcript.js';
@@ -118,6 +119,9 @@ function structureFindings(groups, childrenOf) {
     finding('structure', 'frameshiftCds', 'error', transcripts.filter((g) => cdsOutsideExons(g) && frameshifted(g)).map(groupLabel),
       'transcripts whose CDS shifts frame by 1 or 2 bases inside one exon (ribosomal frameshift); ISF dies on them',
       { transforms: [{ name: 'mergeFrameshiftCds' }] }),
+    finding('structure', 'identicalExons', 'error', identicalExonSets(groups, childrenOf).map((set) => set.map(groupLabel).join(' = ')),
+      'transcripts of one gene with the same exons; ISF merges them into one with doubled exons and every protein',
+      { transforms: [{ name: 'keepLongestProtein' }] }),
     finding('structure', 'cdsOutsideExons', 'error', transcripts.filter((g) => cdsOutsideExons(g) && !frameshifted(g)).map(groupLabel),
       'transcripts with a CDS segment outside their exons or several CDS segments in one exon; ISF dies on them, fix the input GFF')
   ].filter((f) => f.count);
