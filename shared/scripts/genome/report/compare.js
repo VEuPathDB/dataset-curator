@@ -4,14 +4,16 @@ import { DATASETS } from '../functional/classes.js';
 const isGeneCount = (metric) => /^genes(\.|$)/.test(metric);
 /**
  * The structural counts each transform can lower from provider to delivered. parentOrphanRnas puts orphans sharing
- * a span under one gene; addMrnaToGeneCds only adds; segmentToMrna moves V and C segments from misc_feature to coding.
+ * a span under one gene; addMrnaToGeneCds only adds; segmentToMrna moves V and C segments from misc_feature to coding;
+ * keepLongestProtein drops transcripts with their exons and CDSs, never a gene.
  */
 const LOWERS = {
   collapseSplitGenes: (metric) => isGeneCount(metric) || /^transcripts(\.|$)/.test(metric) || metric === 'exons',
   parentOrphanRnas: isGeneCount,
-  segmentToMrna: (metric) => metric === 'genes.misc_feature_gene' || metric === 'transcripts.misc_feature'
+  segmentToMrna: (metric) => metric === 'genes.misc_feature_gene' || metric === 'transcripts.misc_feature',
+  keepLongestProtein: (metric) => /^transcripts(\.|$)/.test(metric) || ['exons', 'cds', 'codingTranscripts', 'proteins'].includes(metric)
 };
-const NAMED_ON_FUNCTIONAL = { collapseSplitGenes: new Set(['geneName', 'productNames']) };
+const NAMED_ON_FUNCTIONAL = { collapseSplitGenes: new Set(['geneName', 'productNames']), keepLongestProtein: new Set(['productNames']) };
 const UNALIGNED_CLASSES = new Set(['dbxref_simple', 'comments']);
 const STAGE_PHRASE = { provider: 'in the provider GFF', delivered: 'delivered', trial: 'in the trial load' };
 
@@ -65,9 +67,10 @@ function stripCause(datasetClass, transforms, expected) {
 }
 
 /** The recipe's transforms that can lower a metric, and how much build says they changed (unbounded if it did not record it). */
-function transformCause(names, results) {
+function transformCause(names, results, metric) {
   if (!names.length) return { cause: null, bound: 0 };
-  const changes = names.map((name) => results?.find((r) => r.name === name)?.changes);
+  const recorded = names.map((name) => results?.find((r) => r.name === name));
+  const changes = recorded.map((r) => r?.removed?.[metric] ?? r?.changes);
   const known = changes.every((n) => typeof n === 'number');
   const total = known ? changes.reduce((a, b) => a + b, 0) : Infinity;
   const counted = known ? ` (${total} change${total === 1 ? '' : 's'})` : '';
@@ -131,11 +134,11 @@ export function compareStages({ stages, recipe, afterStrips = null, afterDrops =
   const transforms = recipe?.transforms ?? [];
   const inRecipe = (names) => names.filter((name) => transforms.some((t) => t.name === name));
   const structural = (d, partition) => {
-    const byTransforms = transformCause(inRecipe(Object.keys(LOWERS).filter((name) => LOWERS[name](d.metric))), transformResults);
+    const byTransforms = transformCause(inRecipe(Object.keys(LOWERS).filter((name) => LOWERS[name](d.metric))), transformResults, d.metric);
     const byDrops = dropBound(d, partition, afterDrops?.structure);
     return { cause: [byDrops.cause, byTransforms.cause].filter(Boolean).join('; ') || null, bound: byDrops.bound + byTransforms.bound };
   };
-  const named = (metric) => transformCause(inRecipe(Object.keys(NAMED_ON_FUNCTIONAL).filter((name) => NAMED_ON_FUNCTIONAL[name].has(metric))), transformResults).cause;
+  const named = (metric) => transformCause(inRecipe(Object.keys(NAMED_ON_FUNCTIONAL).filter((name) => NAMED_ON_FUNCTIONAL[name].has(metric))), transformResults, metric).cause;
   const unexplained = () => ({ cause: null, bound: 0 });
 
   const entries = [

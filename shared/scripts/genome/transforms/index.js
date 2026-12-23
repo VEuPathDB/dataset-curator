@@ -7,6 +7,7 @@ import { addTranslations, addTranslationsProblems } from './add-translations.js'
 import { collapseSplitGenes } from './collapse-split-genes.js';
 import { dropFeaturesOn, dropFeaturesOnProblems } from './drop-features-on.js';
 import { ecFromNote, ecFromNoteProblems } from './ec-from-note.js';
+import { keepLongestProtein } from './keep-longest-protein.js';
 import { mergeFrameshiftCds } from './merge-frameshift-cds.js';
 import { missingAsDot } from './missing-as-dot.js';
 import { parentOrphanRnas } from './parent-orphan-rnas.js';
@@ -29,6 +30,7 @@ export const TRANSFORMS = {
   addExonPerCds: { kind: 'structural', run: addExonPerCds, argProblems: noArgs, handFixCodes: [] },
   mergeFrameshiftCds: { kind: 'structural', run: mergeFrameshiftCds, argProblems: noArgs, handFixCodes: [] },
   segmentToMrna: { kind: 'structural', run: segmentToMrna, argProblems: noArgs, handFixCodes: [] },
+  keepLongestProtein: { kind: 'structural', run: keepLongestProtein, argProblems: noArgs, handFixCodes: [] },
   ecFromNote: { kind: 'attributes', run: ecFromNote, argProblems: ecFromNoteProblems, handFixCodes: [] },
   addTranslations: { kind: 'attributes', run: addTranslations, argProblems: addTranslationsProblems, handFixCodes: [] },
   stripAttributes: { kind: 'attributes', run: stripAttributes, argProblems: stripAttributesProblems, handFixCodes: [] }
@@ -58,7 +60,8 @@ function sourceLevel(graph, id) {
 /**
  * `created` maps each created ID to the root input `{ level, id }` it derives from, through any chain of created IDs.
  * A thrown error is tagged: `from` on an ID_COLLISION, `handFix` on one of the transform's handFixCodes.
- * Each transform gets `context` plus `created` so far; its `findings` are collected.
+ * Each transform gets `context` plus `created` so far; its `findings` are collected. `removed` counts the exons and
+ * CDS lines it dropped, where that differs from its number of changes.
  */
 export function runTransforms(graph, steps, context = {}) {
   let current = graph;
@@ -76,12 +79,12 @@ export function runTransforms(graph, steps, context = {}) {
       if (transform.handFixCodes.includes(e.code)) e.handFix = true;
       throw e;
     }
-    const { graph: next, changes, findings: stepFindings = [], via } = outcome;
+    const { graph: next, changes, findings: stepFindings = [], via, removed } = outcome;
     current = next;
     findings.push(...stepFindings);
     for (const change of changes) for (const id of change.created ?? []) created.set(id, created.get(change.from.id) ?? change.from);
     if (!changes.length) warnings.push(`${step.name} changed nothing; the recipe declares a transform this genome does not need`);
-    results.push({ name: step.name, ...(step.args && { args: step.args }), changes: changes.length, sample: changes.slice(0, 20).map((c) => c.id), ...(via && { via }) });
+    results.push({ name: step.name, ...(step.args && { args: step.args }), changes: changes.length, sample: changes.slice(0, 20).map((c) => c.id), ...(via && { via }), ...(removed && { removed }) });
   }
   return { graph: current, results, warnings, findings, created };
 }

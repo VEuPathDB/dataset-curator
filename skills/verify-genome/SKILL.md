@@ -196,6 +196,14 @@ with no transcript, as RefSeq writes most pseudogenes; ISF drops them) comes
 with `{ "name": "addPseudogenicTranscript" }` in the suggested recipe. It adds a
 `pseudogenic_transcript` `<gene>.1` over the exons, so the pseudogenes load.
 
+An `identicalExons` error (transcripts of one gene with the same exons but
+different proteins, as RefSeq writes PEG10; ISF would merge them into one broken
+transcript) comes with `{ "name": "keepLongestProtein" }` in the suggested
+recipe. It keeps the transcript with the longest protein and drops the others.
+This removes annotation, so show the user the IDs before building and record
+the `identicalExonsDropped` warning on the ticket. Each dropped protein also
+shows as `unclaimedProtein`, which is expected.
+
 Immunoglobulin and T-cell receptor `V_gene_segment` and `C_gene_segment`
 features load by default as `misc_feature` RNAs (SO ncRNA, no protein). When
 the user wants them loaded as coding genes, add `{ "name": "segmentToMrna" }`
