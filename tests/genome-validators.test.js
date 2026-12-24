@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tempDir } from './genome-helpers.js';
 import { join } from 'node:path';
 import { validatorsFor } from '../shared/scripts/dataset-types/validators.js';
@@ -13,6 +13,7 @@ import { records } from '../shared/scripts/dataset-types/genome-assembly/validat
 import { ids } from '../shared/scripts/dataset-types/genome-assembly/validators/ids.js';
 import { matchesBuild } from '../shared/scripts/dataset-types/genome-assembly/validators/matches-build.js';
 import { pipelineFindings } from '../shared/scripts/dataset-types/genome-assembly/validators/pipeline-findings.js';
+import { reviewValidationLog } from '../shared/scripts/dataset-types/genome-assembly/validators/validation-log.js';
 import { productNames } from '../shared/scripts/dataset-types/genome-assembly/validators/product-names.js';
 import { genomeWorkArea, amendedProposal, editJson, FUNCTIONAL, REPORT_SUMMARY } from './genome-work-area.js';
 
@@ -142,6 +143,33 @@ test('report findings tagged [report]', async () => {
   assert.deepEqual((await pipelineFindings.run({ workArea })).map((x) => [x.severity, x.message]), [
     ['warning', '[report] report/genesLost (1): primary_chromosome genes: 3 provided, 2 delivered [TST_0099]']
   ]);
+});
+
+const mismatch = (id, provided, translated) =>
+  `***ERROR********* Partial transcript ${id} protein sequence does not match with the annotation sequence.\n The provided sequence: ${provided}\n The translated sequence ${translated}\n\n`;
+
+test('reviewValidationLog ignores protein mismatches of equal length only', () => {
+  assert.deepEqual(reviewValidationLog(mismatch('A-RA', 'MKL', 'MKX')), { otherLength: [], otherLines: [] });
+  assert.deepEqual(reviewValidationLog(`${mismatch('A-RA', 'MKL', 'MKX')}${mismatch('B-RA', 'MKL', 'MK')}something else\n`),
+    { otherLength: ['B-RA (3 and 2 aa)'], otherLines: ['something else'] });
+});
+
+test('pipelineFindings drops a validation log that holds only equal-length mismatches', async () => {
+  const key = 'isfSet:primary_chromosome';
+  const run = async (text, count = text.trimEnd().split('\n').length) => {
+    const workArea = genomeWorkArea({ trial: {
+      steps: [{ key, partition: 'primary_chromosome', status: 'done' }],
+      findings: [{ group: 'trial', check: 'validationLog', severity: 'warning', count, sample: [], message: `primary_chromosome: ${key} wrote ${count} lines to its validation.log`, fix: null }]
+    } });
+    mkdirSync(join(workArea, 'trial/primary_chromosome'), { recursive: true });
+    writeFileSync(join(workArea, 'trial/primary_chromosome/isfSet.validation.log'), text);
+    return (await pipelineFindings.run({ workArea })).map((f) => f.message);
+  };
+  const same = mismatch('A-RA', 'MKL', 'MKX');
+  assert.deepEqual(await run(same), []);
+  assert.deepEqual(await run(same + mismatch('B-RA', 'MKL', 'MK')),
+    [`[trial] trial/proteinLength (1): primary_chromosome: ${key}: provided and translated proteins of different lengths [B-RA (3 and 2 aa)]`]);
+  assert.deepEqual(await run(same, 99), [`[trial] trial/validationLog (99): primary_chromosome: ${key} wrote 99 lines to its validation.log`]);
 });
 
 test('the other preprocess validators leave an unreadable work area to records', async () => {

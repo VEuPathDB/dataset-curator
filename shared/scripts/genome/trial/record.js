@@ -5,6 +5,13 @@ import { PipelineError, readJson, sha256File, writeJsonAtomic } from '../workdir
 import { parseAlgInvocationId } from './gus.js';
 import { partitionName } from '../genome-build.js';
 
+export const ISF_KINDS = new Set(['isfPrint', 'isfSet']);
+export const stepKey = (kind, partition) => `${kind}:${partition}`;
+export const isfFiles = (kind, partition) => ({
+  validationLog: `trial/${partition}/${kind}.validation.log`,
+  bioperlTree: `trial/${partition}/${kind}.bioperlTree.out`
+});
+
 /** The trial.json contract; bump when its shape changes. */
 export const TRIAL_SCHEMA_VERSION = 4;
 

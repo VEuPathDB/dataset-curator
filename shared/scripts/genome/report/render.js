@@ -47,16 +47,24 @@ function partitionNames(record) {
   return [...listed, ...Object.keys(record.stages.provider).filter((name) => !listed.includes(name))];
 }
 
-function partitionSection(record, name, level) {
-  const part = record.partitions.find((p) => p.name === name);
-  const title = part ? `${name} (${[part.role, part.soTerm, part.organelle].filter(Boolean).join(', ')})` : `${name} (not delivered)`;
+const describePartition = (part) => `${part.name} (${[part.role, part.soTerm, part.organelle].filter(Boolean).join(', ')})`;
+
+/** The sum over partitions that record the metric; undefined when none does. */
+const total = (values) => values.filter((v) => v !== undefined).reduce((n, v) => (n ?? 0) + v, undefined);
+
+function countsSection(record, level) {
+  const names = partitionNames(record);
+  const listed = names.map((name) => {
+    const part = record.partitions.find((p) => p.name === name);
+    return part ? describePartition(part) : `${name} (not delivered)`;
+  });
   const stages = stageNames(record);
-  const present = stages.map((s) => record.stages[s][name] ?? null);
-  const dropped = new Set(record.drops.filter((d) => d.partition === name).map((d) => `${d.metric}\t${d.to}`));
-  const rows = metrics(present.filter(Boolean)).map(([metric, label, value]) =>
-    [label, ...stages.map((s, i) => (present[i] ? cell(value(present[i]), dropped.has(`${metric}\t${s}`)) : '–'))])
+  const present = stages.map((s) => names.map((name) => record.stages[s][name]).filter(Boolean));
+  const dropped = new Set(record.drops.filter((d) => d.partition !== null).map((d) => `${d.metric}\t${d.to}`));
+  const rows = metrics(present.flat()).map(([metric, label, value]) =>
+    [label, ...stages.map((s, i) => cell(total(present[i].map(value)), dropped.has(`${metric}\t${s}`)))])
     .filter((cells) => cells.slice(1).some((c) => c !== '–'));
-  return [`${level} ${title}`, '', ...table(['metric', ...stages], rows), ''];
+  return [`${level} Whole genome`, '', `All partitions together: ${listed.join('; ')}.`, '', ...table(['metric', ...stages], rows), ''];
 }
 
 function functionalSection(record, level) {
@@ -83,23 +91,32 @@ function dropsSection(record, level) {
     ...(findings.length ? [...findings, ''] : [])];
 }
 
-function qualifierSection(record, level) {
-  const out = [`${level} Qualifier inventory`, '', 'Features per type, and how many carry each qualifier; provider GFF against the delivered build GFF3.', ''];
-  for (const name of partitionNames(record)) {
-    const provider = record.qualifiers.provider[name] ?? {};
-    const delivered = record.qualifiers.delivered[name] ?? {};
-    const types = [...new Set([...Object.keys(provider), ...Object.keys(delivered)])].sort();
-    if (!types.length) continue;
-    const rows = types.flatMap((type) => {
-      const p = provider[type];
-      const d = delivered[type];
-      const line = (label, before, after) => [type, label, cell(before ?? 0), cell(after ?? 0, (after ?? 0) < (before ?? 0))];
-      const keys = [...new Set([...Object.keys(p?.qualifiers ?? {}), ...Object.keys(d?.qualifiers ?? {})])].sort();
-      return [line('(features)', p?.features, d?.features), ...keys.map((k) => line(k, p?.qualifiers[k], d?.qualifiers[k]))];
-    });
-    out.push(`${level}# ${name}`, '', ...table(['type', 'qualifier', 'provider', 'delivered'], rows), '');
+/** { type: { features, qualifiers } } summed over partitions. */
+function sumQualifiers(byPartition) {
+  const out = {};
+  for (const types of Object.values(byPartition)) {
+    for (const [type, { features, qualifiers }] of Object.entries(types)) {
+      const into = (out[type] ??= { features: 0, qualifiers: {} });
+      into.features += features;
+      for (const [key, n] of Object.entries(qualifiers)) into.qualifiers[key] = (into.qualifiers[key] ?? 0) + n;
+    }
   }
   return out;
+}
+
+function qualifierSection(record, level) {
+  const provider = sumQualifiers(record.qualifiers.provider);
+  const delivered = sumQualifiers(record.qualifiers.delivered);
+  const types = [...new Set([...Object.keys(provider), ...Object.keys(delivered)])].sort();
+  const rows = types.flatMap((type) => {
+    const p = provider[type];
+    const d = delivered[type];
+    const line = (label, before, after) => [type, label, cell(before ?? 0), cell(after ?? 0, (after ?? 0) < (before ?? 0))];
+    const keys = [...new Set([...Object.keys(p?.qualifiers ?? {}), ...Object.keys(d?.qualifiers ?? {})])].sort();
+    return [line('(features)', p?.features, d?.features), ...keys.map((k) => line(k, p?.qualifiers[k], d?.qualifiers[k]))];
+  });
+  return [`${level} Qualifier inventory`, '', 'Features per type, and how many carry each qualifier; provider GFF against the delivered build GFF3.', '',
+    ...table(['type', 'qualifier', 'provider', 'delivered'], rows), ''];
 }
 
 function header(record) {
@@ -113,7 +130,7 @@ function header(record) {
 
 function body(record, level) {
   return [
-    ...partitionNames(record).flatMap((name) => partitionSection(record, name, level)),
+    ...countsSection(record, level),
     ...functionalSection(record, level),
     ...dropsSection(record, level)
   ];
