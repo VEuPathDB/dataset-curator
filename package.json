@@ -921,6 +921,10 @@
       "load-proposals",
       "verify-genome"
     ],
+    "scripts/dataset-types/genome-assembly/validators/validation-log.js": [
+      "load-proposals",
+      "verify-genome"
+    ],
     "scripts/dataset-types/genome-assembly/validators/product-names.js": [
       "load-proposals",
       "verify-genome"

@@ -63,8 +63,12 @@ test('report writes json, md and summary', async () => {
 
   const md = readFileSync(paths.reportMd, 'utf-8');
   assert.match(md, /^# Genome report: GCA_000001\.1$/m);
-  assert.match(md, /^## primary_chromosome \(primary, chromosome\)$/m);
-  assert.match(md, /^\| genes \| 3 \| \*\*2\*\* \|/m);
+  assert.match(md, /^## Whole genome$/m);
+  assert.match(md, /All partitions together: primary_chromosome \(primary, chromosome\); secondary_contig \(secondary, contig\); organelle_mitochondrion/);
+  assert.doesNotMatch(md, /^#+ (primary_chromosome|secondary_contig|organelle_mitochondrion)/m);
+  assert.equal(md.match(/^\| genes \|/gm).length, 1);
+  const genesIn = (stage) => Object.values(record.stages[stage]).flatMap((c) => Object.values(c.structure.genesByType)).reduce((n, v) => n + v, 0);
+  assert.ok(md.includes(`| genes | ${genesIn('provider')} | **${genesIn('delivered')}** |`));
   assert.match(md, /^## Qualifier inventory$/m);
   assert.doesNotMatch(md, /\bids\b.*fewer|fewer.*\bids\b/);
   const summary = readFileSync(paths.summaryMd, 'utf-8');

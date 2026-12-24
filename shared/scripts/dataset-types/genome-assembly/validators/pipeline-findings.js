@@ -1,4 +1,5 @@
 import { recordsOrNull } from './records.js';
+import { reviewedTrialFindings } from './validation-log.js';
 
 const NAME = 'pipelineFindings';
 const SEVERITIES = ['error', 'warning', 'info'];
@@ -16,7 +17,7 @@ export const pipelineFindings = {
     return [
       ...(genomeBuild.warnings ?? []).map((w) => ({ validator: NAME, severity: 'warning', message: `[build] ${w}` })),
       ...(genomeBuild.findings ?? []).map((f) => tagged('build', f)),
-      ...trial.findings.map((f) => tagged('trial', f)),
+      ...reviewedTrialFindings(trial, workArea).map((f) => tagged('trial', f)),
       ...functional.findings.map((f) => tagged('functional', f)),
       ...report.findings.map((f) => tagged('report', f))
     ];

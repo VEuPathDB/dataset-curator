@@ -3,6 +3,9 @@ import { partitionName } from '../genome-build.js';
 import { MAP_PATH } from '../preprocess-gff3.js';
 import { PipelineError } from '../workdir.js';
 import { inWork } from './gus.js';
+import { isfFiles, stepKey } from './record.js';
+
+export { ISF_KINDS, isfFiles, stepKey } from './record.js';
 
 export const PLUGINS = Object.freeze({
   externalDatabase: 'GUS::Supported::Plugin::InsertExternalDatabase',
@@ -11,18 +14,12 @@ export const PLUGINS = Object.freeze({
   isfPrint: 'GUS::Supported::Plugin::InsertSequenceFeatures',
   isfSet: 'GUS::Supported::Plugin::InsertSequenceFeatures'
 });
-export const ISF_KINDS = new Set(['isfPrint', 'isfSet']);
 export const TRANSCRIPT_IDS = 'transcriptIds';
 export const TRANSCRIPT_INFO = 'transcriptInfoAndIds';
 
 export const trialDatabaseName = (accession, part) => `curatorTrial_${accession}_${partitionName(part)}_RSRC`;
 export const releaseVersion = (date) => date.toISOString().slice(0, 19).replace(/[-:]/g, '');
 export const isfMapIn = (gusHome) => posix.join(gusHome, 'lib/xml/isf', posix.basename(MAP_PATH));
-export const stepKey = (kind, partition) => `${kind}:${partition}`;
-export const isfFiles = (kind, partition) => ({
-  validationLog: `trial/${partition}/${kind}.validation.log`,
-  bioperlTree: `trial/${partition}/${kind}.bioperlTree.out`
-});
 
 /** Sequences for every partition, then ISF run 1 and run 2 where ISF loads anything: cheap failures first. */
 export function planSteps(build, { taxonId, release, gusHome }) {
